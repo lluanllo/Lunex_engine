@@ -42,7 +42,7 @@ namespace Lunex::UI {
 		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth" || name == "Cable" || name == "Soft Body" || name == "Water" || name == "Ragdoll" || name == "Destructible") return ComponentCategory::Physics;
 		if (Has(name, "Script") || name == "Blueprint" || name == "Behavior Tree" || name == "Sequence" || name == "Gameplay Tags" || Has(name, "Interact")
 			|| Has(name, "Nav ") || name == "Perception" || name == "Network Object" || name == "Curve" || name == "Route") return ComponentCategory::Logic;
-		if (name == "Animator" || name == "Bone Attachment" || name == "Rig" || name == "Skin Weights" || name == "Shape Keys" || name == "Armature") return ComponentCategory::Animation;
+		if (name == "Animator" || name == "Bone Attachment" || name == "Rig" || name == "Vertex Groups" || name == "Shape Keys" || name == "Armature") return ComponentCategory::Animation;
 		if (Has(name, "Audio") || name == "Music" || name == "Footsteps") return ComponentCategory::Audio;
 		if (Has(name, "UI")) return ComponentCategory::Interface;
 		if (name == "Transform") return ComponentCategory::Object;

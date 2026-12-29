@@ -7,6 +7,7 @@
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
 #include "Asset/Prefab.h"
+#include "Animation/Skin/VertexGroups.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Physics/Components/RigidBodyComponent.h"
 #include "Renderer/Particles/ParticleProgram.h"
@@ -24,7 +25,85 @@ namespace Lunex {
 
 	using PSC = ParticleSystemComponent;
 
+	// The points of an emitter on a mesh: sampled when the mesh, its groups or the settings change, moved into the
+	// emitter's space when one of the two entities moves against the other
+	struct SurfaceEmission {
+		uint64_t Sampled = 0, Made = 0;
+		std::vector<Anim::SurfacePoint> Points;
+	};
+
 	namespace {
+		constexpr size_t kSurfacePoints = 4096;
+
+		void Mix(uint64_t& hash, const void* data, size_t size) {
+			const auto* bytes = static_cast<const uint8_t*>(data);
+			for (size_t i = 0; i < size; i++) hash = (hash ^ bytes[i]) * 1099511628211ull;
+		}
+		template<typename T> void Mix(uint64_t& hash, const T& value) { Mix(hash, &value, sizeof(T)); }
+
+		// Emitter shape Surface: the table of births (the one emitters made with nodes use, on the CPU and the GPU)
+		void UpdateSurface(Scene* scene, Entity entity, PSC& ps, const glm::mat4& emitter) {
+			if (ps.Shape != PSC::EmitterShape::Surface) {
+				if (ps.Surface) { ps.Surface.reset(); ps.Program.reset(); }
+				return;
+			}
+			if (!ps.Surface) { ps.Surface = std::make_shared<SurfaceEmission>(); ps.Program.reset(); }
+			SurfaceEmission& surface = *ps.Surface;
+
+			Entity of;
+			if (ps.SurfaceEntity) of = scene->GetEntityByUUID(ps.SurfaceEntity);
+			else of = entity.HasComponent<MeshComponent>() ? entity : scene->GetParent(entity);
+			const Ref<Model> model = of && of.HasComponent<MeshComponent>() ? of.GetComponent<MeshComponent>().MeshModel : nullptr;
+			if (!model) { surface.Sampled = surface.Made = 0; surface.Points.clear(); ps.Program.reset(); return; }
+			const SkinWeightsComponent* groups = of.HasComponent<SkinWeightsComponent>() ? &of.GetComponent<SkinWeightsComponent>() : nullptr;
+
+			uint64_t sampled = 1469598103934665603ull;
+			Mix(sampled, model.get());
+			for (const auto& mesh : model->GetMeshes()) { Mix(sampled, mesh->GetUniqueID()); Mix(sampled, mesh->GetVertexVersion()); }
+			Mix(sampled, groups ? groups->Revision : 0ull);
+			Mix(sampled, ps.DensityGroup.data(), ps.DensityGroup.size()); Mix(sampled, '|'); Mix(sampled, ps.SizeGroup.data(), ps.SizeGroup.size());
+			Mix(sampled, ps.DensityInvert);
+			if (sampled != surface.Sampled) {
+				surface.Sampled = sampled;
+				const auto meshes = Anim::GroupMeshes(*model);
+				const auto counts = Anim::VertexCounts(meshes);
+				// (weights made for another mesh are kept but not used: as without a group)
+				const bool fits = groups && Anim::Fits(groups->Weights, counts);
+				const auto layer = [&](const std::string& name, bool invert) {
+					return !name.empty() && fits ? Anim::GroupValues(groups->Weights, counts, name, invert) : Anim::GroupLayer{};
+				};
+				surface.Points = Anim::SampleSurface(meshes, layer(ps.DensityGroup, ps.DensityInvert), layer(ps.SizeGroup, false), kSurfacePoints, 0x51F2A9u);
+			}
+
+			const glm::mat4 toEmitter = glm::inverse(emitter) * scene->GetWorldTransform(of);
+			uint64_t made = sampled;
+			// (rounded: two entities that move together are not different by the last bits)
+			for (int c = 0; c < 4; c++) Mix(made, glm::ivec3(glm::round(glm::vec3(toEmitter[c]) * 10000.0f)));
+			Mix(made, ps.StartColor); Mix(made, ps.EndColor); Mix(made, ps.MidColor); Mix(made, ps.MidPoint); Mix(made, ps.Intensity);
+			Mix(made, ps.FadeIn); Mix(made, ps.EndSizeScale);
+			if (made == surface.Made && ps.Program) return;
+			surface.Made = made;
+			ps.Program.reset();
+			if (surface.Points.empty() || !(std::abs(glm::determinant(glm::mat3(toEmitter))) > 1e-12f)) return;
+
+			auto program = std::make_shared<ParticleProgram>();
+			const glm::mat3 normals = glm::transpose(glm::inverse(glm::mat3(toEmitter)));
+			program->Births.reserve(surface.Points.size());
+			for (const Anim::SurfacePoint& p : surface.Points) {
+				ParticleProgram::Birth& birth = program->Births.emplace_back();
+				birth.Position = glm::vec3(toEmitter * glm::vec4(p.Position, 1.0f));
+				birth.Normal = birth.Velocity = glm::normalize(normals * p.Normal);
+				birth.Size = p.Size;
+			}
+			// (ps.Program is empty here: the colors of the settings)
+			for (int i = 0; i < ParticleProgram::kLifeSamples; i++) {
+				const float t = static_cast<float>(i) / static_cast<float>(ParticleProgram::kLifeSamples - 1);
+				program->Color[i] = ParticleSystem::ColorAt(ps, t);
+				program->Size[i] = glm::mix(1.0f, ps.EndSizeScale, t);
+			}
+			ps.Program = std::move(program);
+		}
+
 		float Rand01(uint32_t& state) {
 			// xorshift32
 			state ^= state << 13; state ^= state >> 17; state ^= state << 5;
@@ -343,6 +422,9 @@ namespace Lunex {
 				else ps.Playing = false;
 			}
 		}
+		UpdateSurface(scene, entity, ps, emitter);
+		if (ps.Shape == PSC::EmitterShape::Surface && !ps.Program) toEmit = 0;   // no mesh, or nothing of it is in the group
+
 		if (ps.UsesGpu()) {
 			// The renderer takes the step when it draws the emitter (one that is not drawn does not pile them up)
 			static uint64_t s_NextId = 0;
@@ -353,7 +435,7 @@ namespace Lunex {
 			return;
 		}
 		for (int i = 0; i < toEmit; i++) Spawn(scene, ps, emitter, spawnEntities);
-		for (const auto& spray : sprays) for (int i = 0; i < spray.Count; i++) {
+		if (ps.Shape != PSC::EmitterShape::Surface || ps.Program) for (const auto& spray : sprays) for (int i = 0; i < spray.Count; i++) {
 			const size_t before = ps.Particles.size();
 			Spawn(scene, ps, emitter, false);
 			if (ps.Particles.size() == before) break;    // (there is no place for more)

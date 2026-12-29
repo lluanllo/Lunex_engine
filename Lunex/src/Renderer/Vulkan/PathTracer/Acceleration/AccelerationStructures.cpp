@@ -52,11 +52,12 @@ namespace Lunex::PathTrace {
 		if (b.Omm) { const VkMicromapEXT old = b.Omm; VulkanContext::Get().DeferDelete([dev, old] { Ext.DestroyMicromap(dev, old, nullptr); }); }
 		Drop(b.OmmStorage);
 		Drop(b.OmmIndices);
-		const uint64_t used = b.LastUsed;
+		const uint64_t used = b.LastUsed, mesh = b.Mesh;
 		const Buf vertices = b.Vertices, indices = b.Indices;
 		const bool refined = b.Refined;
 		b = {};
 		b.LastUsed = used;
+		b.Mesh = mesh;
 		b.Vertices = vertices;
 		b.Indices = indices;
 		b.Refined = refined;
@@ -64,7 +65,9 @@ namespace Lunex::PathTrace {
 
 	void AccelerationStructures::Replace(Blas& target, const Blas& made) {
 		DropBlas(target);
+		const uint64_t mesh = target.Mesh;
 		target = made;
+		target.Mesh = mesh;
 		m_BlasBytes += made.Storage.Size;
 		m_Generation++;
 	}
@@ -200,6 +203,17 @@ namespace Lunex::PathTrace {
 			b.Address = Ext.ASAddress(dev, &ai);
 			m_Generation++;
 			copies++;
+		}
+	}
+
+	void AccelerationStructures::Forget(const std::vector<uint64_t>& meshes) {
+		for (auto it = m_Meshes.begin(); it != m_Meshes.end();) {
+			if (it->second.Mesh && std::find(meshes.begin(), meshes.end(), it->second.Mesh) != meshes.end()) {
+				DropBlas(it->second); Drop(it->second.Vertices); Drop(it->second.Indices);
+				it = m_Meshes.erase(it);
+				m_Generation++;
+			}
+			else ++it;
 		}
 	}
 

@@ -79,6 +79,7 @@ namespace Lunex {
 				view.WeightEntity = static_cast<int>(static_cast<uint32_t>(weights.GetEntity()));
 				view.WeightBone = weights.ActiveBone();
 				view.WeightZeroBlack = weights.ShowZeroBlack;
+				view.WeightValues = weights.StaticValues();
 			}
 		}
 

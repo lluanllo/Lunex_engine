@@ -59,10 +59,10 @@ float SunContactShadow(vec3 P, vec3 N, vec3 L) {
 		ivec2 at = ivec2(uv * size);
 		float scene = ContactViewDistance(texelFetch(gDepth, at, 0).r * 2.0 - 1.0);
 		float behind = ContactViewDistance(ndc.z) - scene;
-		if (behind > bias && behind < thickness && ContactIsDeep(gDepth, at, scene, behind, behind / max(pixel, 1e-6), ivec2(size))) {
+		if (behind > bias && behind < thickness && (u_ContactStrength < 0.0 || ContactIsDeep(gDepth, at, scene, behind, behind / max(pixel, 1e-6), ivec2(size)))) {
 			vec2 edge = min(uv, 1.0 - uv) * 20.0;
 			float fade = (1.0 - t * t) * clamp(min(edge.x, edge.y), 0.0, 1.0) * reach;
-			return 1.0 - u_ContactStrength * fade;
+			return 1.0 - abs(u_ContactStrength) * fade;
 		}
 	}
 	return 1.0;

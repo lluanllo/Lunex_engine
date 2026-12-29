@@ -35,13 +35,13 @@ namespace Lunex::VulkanScene {
 		}
 
 		// The sun of the scene as the Day Night Sky of the World says
-		void ApplyDaySky(SceneFrameData& data) {
+		void ApplyDaySky(SceneFrameData& data, bool preview) {
 			int sun = data.SunIndex;
 			for (size_t i = 0; sun < 0 && i < data.Lights.size(); i++) if (static_cast<int>(data.Lights[i].DirType.w) == kDirectional) sun = static_cast<int>(i);
 			if (sun < 0) return;
 			GPULight& l = data.Lights[sun];
 			glm::vec3 direction(l.DirType), color(l.Color);
-			WorldDaySky::ApplyToSun(direction, color, l.Color.w);
+			WorldDaySky::ApplyToSun(direction, color, l.Color.w, preview);
 			l.DirType = glm::vec4(direction, l.DirType.w);
 			l.Color = glm::vec4(color, l.Color.w);
 		}
@@ -75,7 +75,7 @@ namespace Lunex::VulkanScene {
 				data.Lights.push_back(l);
 				if (data.Lights.size() >= kMaxPunctualLights) break;
 			}
-			if (view.DrawSky) ApplyDaySky(data);
+			if (view.DrawSky) ApplyDaySky(data, view.ViewID >= kPreviewFirstView);
 		}
 
 		// Emissive meshes light the scene too (box lights). The ones that light the view most get shadow

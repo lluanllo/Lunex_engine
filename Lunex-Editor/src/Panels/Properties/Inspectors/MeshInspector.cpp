@@ -42,6 +42,10 @@ namespace Lunex::Inspectors {
 				TextStyled("Nature makes this mesh, and its materials", TextVariant::Muted);
 				return;
 			}
+			if (entity.HasComponent<HairComponent>()) {
+				TextStyled("Hair makes this mesh, and its material", TextVariant::Muted);
+				return;
+			}
 			ComponentDrawer::DrawSectionHeader("", "Model");
 			ComponentDrawer::BeginIndent();
 

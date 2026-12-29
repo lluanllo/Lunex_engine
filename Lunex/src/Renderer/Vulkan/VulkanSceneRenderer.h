@@ -80,6 +80,8 @@ namespace Lunex {
 		int WeightEntity = -1;
 		int WeightBone = -1;
 		bool WeightZeroBlack = false;
+		// Set for a mesh without skeleton: the painted group, one value per vertex of each submesh (Mesh::GetUniqueID)
+		std::shared_ptr<const std::vector<std::pair<uint64_t, std::vector<float>>>> WeightValues;
 	};
 
 	// Renderer2D batch captured under Vulkan (vertices in world space, drawn by the next Render)
@@ -179,6 +181,7 @@ namespace Lunex {
 			uint32_t Instances = 0, ShadowInstances = 0;   // meshes drawn by those calls (instancing: several per call)
 			uint32_t FullTriangles = 0;   // what Triangles would be without levels of detail
 			uint32_t Clusters = 0, ShadowClusters = 0, HiddenClusters = 0;   // of the large meshes: drawn, and left out behind something (a few frames ago)
+			uint32_t ClusteredMeshes = 0;   // different meshes that have groups
 			float CpuMs = 0.0f;
 			float GpuMs = -1.0f;
 			static constexpr uint32_t kPassGroups = 16;

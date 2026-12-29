@@ -64,6 +64,7 @@ namespace Lunex {
 		uint32_t SubKey = 0;                  // submesh: entity + submesh identify the instance over frames
 		bool Skinned = false;
 		uint32_t BoneOffset = 0, BoneCount = 0;
+		int Wind = -1;                        // a plant: its record of the wind (shared/nature_wind.glsl), in the matrices of the bones
 		// Material: a node graph, or a classic one (index in the materials buffer)
 		const MaterialGraph::CompiledGraph* Graph = nullptr;
 		uint32_t ParamsOffset = 0, ParamsSize = 0;
@@ -188,6 +189,8 @@ namespace Lunex {
 		void PrepareMesh(VkCommandBuffer cmd, const PathTraceItem& item);
 		// A mesh that waits to be shown is not forgotten
 		void KeepMesh(uint64_t meshKey);
+		// Those of these meshes are freed now (after the frames that use them)
+		void ForgetMeshes(const std::vector<uint64_t>& meshKeys);
 		// Luminance of the environment (w x h, equirectangular) for importance sampling
 		void SetEnvironment(PathTrace::EnvironmentTables&& tables);
 

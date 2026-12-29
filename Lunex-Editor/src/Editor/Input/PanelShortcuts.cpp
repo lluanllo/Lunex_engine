@@ -58,6 +58,8 @@ namespace Lunex::PanelShortcuts {
 			Add("AnimGraph.Save", "Save the animation graph", ShortcutScope::AnimGraphEditor, { { Key::S, Ctrl } });
 			Add("BehaviorTree.Save", "Save the behavior tree", ShortcutScope::BehaviorEditor, { { Key::S, Ctrl } });
 			Add("Nature.Save", "Save the plant or the rock", ShortcutScope::NatureEditor, { { Key::S, Ctrl } });
+			Add("Nature.Undo", "Undo the last change of the plant or rock", ShortcutScope::NatureEditor, { { Key::Z, Ctrl } });
+			Add("Nature.Redo", "Redo the change of the plant or rock", ShortcutScope::NatureEditor, { { Key::Y, Ctrl }, { Key::Z, Ctrl | Shift } });
 			Add("DataTable.Save", "Save the data table", ShortcutScope::DataTableEditor, { { Key::S, Ctrl } });
 			Add("AudioEditor.Save", "Save the audio asset", ShortcutScope::AudioEditor, { { Key::S, Ctrl } });
 			Add("SoundGraph.Save", "Save the sound graph", ShortcutScope::SoundEditor, { { Key::S, Ctrl } });

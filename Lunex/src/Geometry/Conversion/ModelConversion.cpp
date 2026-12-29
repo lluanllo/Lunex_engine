@@ -2,6 +2,7 @@
 #include "ModelConversion.h"
 #include "ModelNormals.h"
 
+#include "Animation/Skin/VertexGroups.h"
 #include "Geometry/Data/GeoMath.h"
 #include "Resources/Mesh/Model.h"
 
@@ -145,14 +146,31 @@ namespace Lunex::Geo::ModelConversion {
 		return result;
 	}
 
-	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials) {
+	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials, const Anim::SkinWeights* groups) {
 		std::vector<Triangles> parts;
 		const auto& slots = model.GetSubmeshMaterialIndices();
 		for (size_t m = 0; m < model.GetMeshes().size(); m++) {
 			const Mesh& source = *model.GetMeshes()[m];
 			parts.push_back({ source.GetVertices().data(), source.GetVertices().size(), &source.GetIndices(), m < slots.size() ? slots[m] : 0 });
 		}
-		return FromTriangles(parts, materials);
+		GeoMesh mesh = FromTriangles(parts, materials);
+		if (!groups || groups->Groups.empty() || !Anim::Fits(*groups, model)) return mesh;
+
+		// The points were welded by position: the largest weight of the vertices of each
+		std::map<std::tuple<float, float, float>, size_t> at;
+		for (size_t i = 0; i < mesh.Positions.size(); i++) at.try_emplace({ mesh.Positions[i].x, mesh.Positions[i].y, mesh.Positions[i].z }, i);
+		std::vector<std::vector<float>> values(groups->Groups.size(), std::vector<float>(mesh.Positions.size(), 0.0f));
+		for (size_t m = 0; m < model.GetMeshes().size(); m++) {
+			const auto& vertices = model.GetMeshes()[m]->GetVertices();
+			for (size_t v = 0; v < vertices.size(); v++) {
+				const auto found = at.find({ vertices[v].Position.x, vertices[v].Position.y, vertices[v].Position.z });
+				if (found == at.end()) continue;
+				for (const Anim::Influence& i : groups->Meshes[m][v])
+					if (i.Group >= 0 && i.Group < static_cast<int>(values.size())) values[i.Group][found->second] = std::max(values[i.Group][found->second], i.Weight);
+			}
+		}
+		for (size_t g = 0; g < values.size(); g++) mesh.PointAttributes.Set(groups->Groups[g], std::move(values[g]));
+		return mesh;
 	}
 
 	GeoMesh FromTriangles(const std::vector<Triangles>& parts, const std::vector<std::string>& materials) {

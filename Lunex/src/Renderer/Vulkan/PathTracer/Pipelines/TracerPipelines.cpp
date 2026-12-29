@@ -57,7 +57,7 @@ namespace Lunex::PathTrace {
 			info.pushConstantRangeCount = 2;
 			info.pPushConstantRanges = push;
 			vkCreatePipelineLayout(dev, &info, nullptr, &Layout);
-			VkPushConstantRange skin{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 40 };
+			VkPushConstantRange skin{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 96 };
 			VkPipelineLayoutCreateInfo si{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 			si.pushConstantRangeCount = 1;
 			si.pPushConstantRanges = &skin;
@@ -70,6 +70,7 @@ namespace Lunex::PathTrace {
 			return CreateComputePipeline(TracerSource(file), name, layout, defines);
 		};
 		SkinPipe = compute("geometry/skin.comp", "pt_skin.comp", SkinLayout);
+		WindPipe = compute("geometry/wind.comp", "pt_wind.comp", SkinLayout);
 		TemporalPipe = compute("denoise/temporal.comp", "pt_temporal.comp", Layout);
 		CompositePipe = compute("output/composite.comp", "pt_composite.comp", Layout);
 		DetectPipe = compute("denoise/detect.comp", "pt_detect.comp", Layout);

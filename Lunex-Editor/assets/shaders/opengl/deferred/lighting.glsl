@@ -61,7 +61,7 @@ layout(std140, binding = 6) uniform PostProcessControl {
 	int u_SkipToneMapGamma;  // 1 = output linear HDR (post-process will handle it)
 	float u_ContactLength;    // contact shadows (lib/contact_shadow.glsl): ray length in world units, 0 = off
 	float u_ContactThickness; // thickness given to what the depth buffer shows (world)
-	float u_ContactStrength;
+	float u_ContactStrength;  // below 0: the same, and thin things count as thick
 };
 
 

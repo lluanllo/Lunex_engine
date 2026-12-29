@@ -87,6 +87,7 @@ namespace Lunex::Nature {
 	void MakeRock(Workshop& w, const Part& part, const Site& site, std::vector<Piece>& pieces);
 	// The levels of a surface whose pieces are loose, once they are all made
 	void MakeFar(const Part& part, Surface& surface, size_t index, const std::vector<Piece>& pieces);
+	void MakeModel(Workshop& w, const Part& part, const Site& site, std::vector<Piece>& pieces);
 	void MakeCrystal(Workshop& w, const Part& part, const Site& site, std::vector<Piece>& pieces);
 
 }

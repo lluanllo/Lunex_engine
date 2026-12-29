@@ -2,8 +2,8 @@
 
 /**
  * @file WeightPaintSession.h
- * @brief Blender's Weight Paint mode on a skinned model: the weights of the active vertex group
- * shown as colors and painted with brushes.
+ * @brief Blender's Weight Paint mode on a mesh: the weights of the active vertex group shown as
+ * colors and painted with brushes.
  *
  * Works on the mesh as it is posed (pose it in Pose mode, then paint where it bends). The weights
  * live in the entity's SkinWeightsComponent (added on entering), so they are saved with the scene
@@ -18,6 +18,7 @@
 
 #include <glm/glm.hpp>
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -49,8 +50,12 @@ namespace Lunex {
 	public:
 		static WeightPaintSession& Get();
 
-		// A skinned model (its weights can be shown and painted)
+		// A mesh whose weights can be shown and painted: a skinned model, or any mesh that is not rebuilt (terrain,
+		// Nature, geometry nodes) and whose vertices the groups it has were made for
 		static bool CanPaint(Entity entity);
+		// For a mesh without skeleton: the active group, one value per vertex of each submesh (Mesh::GetUniqueID), for
+		// the viewport. Null for skinned models (the renderer reads their bones)
+		std::shared_ptr<const std::vector<std::pair<uint64_t, std::vector<float>>>> StaticValues() const;
 
 		void Begin(Entity entity);
 		void End();

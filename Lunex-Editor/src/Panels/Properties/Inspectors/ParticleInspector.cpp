@@ -5,6 +5,7 @@
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
+#include "UI/Controls/VertexGroupField.h"
 #include "UI/Graph/MaterialSurfaceUI.h"
 #include "UI/Graph/NodeWidgets.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
@@ -40,7 +41,7 @@ namespace Lunex::Inspectors {
 		using namespace UI;
 		using PSC = ParticleSystemComponent;
 
-		ComponentDrawer::Draw<PSC>("Particle System", entity, [](auto& ps) {
+		ComponentDrawer::Draw<PSC>("Particle System", entity, [entity](auto& ps) mutable {
 			// Live controls
 			{
 				if (Button(ps.Playing ? "Stop" : "Play", ButtonVariant::Primary, ButtonSize::Small)) { if (ps.Playing) ps.Stop(); else ps.Play(); }
@@ -89,10 +90,20 @@ namespace Lunex::Inspectors {
 
 			ComponentDrawer::DrawSectionHeader("", "Shape");
 			ComponentDrawer::BeginIndent();
-			static const char* shapes[] = { "Point", "Sphere", "Box", "Cone" };
+			static const char* shapes[] = { "Point", "Sphere", "Box", "Cone", "Surface" };
 			int shape = static_cast<int>(ps.Shape);
-			if (PropertyDropdown("Shape", shape, shapes, 4)) ps.Shape = static_cast<PSC::EmitterShape>(shape);
-			if (ps.Shape == PSC::EmitterShape::Box) PropertyVec3("Size", ps.BoxSize, 0.05f);
+			if (PropertyDropdown("Shape", shape, shapes, 5)) ps.Shape = static_cast<PSC::EmitterShape>(shape);
+			if (ps.Shape == PSC::EmitterShape::Surface) {
+				Scene* scene = entity.GetScene();
+				PropertyEntity("Mesh Of", scene, ps.SurfaceEntity, "This entity or its parent", false);
+				Entity of = ps.SurfaceEntity ? scene->GetEntityByUUID(ps.SurfaceEntity)
+					: entity.HasComponent<MeshComponent>() ? entity : scene->GetParent(entity);
+				if (!of || !of.HasComponent<MeshComponent>()) TextWrapped("No mesh to emit from: choose an entity with one.", TextVariant::Warning);
+				VertexGroupField("Density Group", ps.DensityGroup, &ps.DensityInvert, of, "Vertex group: how many are born where. A skinned mesh emits from its rest pose, moved by the entity");
+				VertexGroupField("Size Group", ps.SizeGroup, nullptr, of, "Vertex group: scales the size at birth");
+				PropertySlider("Angle", ps.ConeAngle, 0.0f, 90.0f, "%.0f deg", "Spread around the normal of the surface (a skinned mesh emits from its rest pose)");
+			}
+			else if (ps.Shape == PSC::EmitterShape::Box) PropertyVec3("Size", ps.BoxSize, 0.05f);
 			else if (ps.Shape != PSC::EmitterShape::Point) PropertyFloat("Radius", ps.ShapeRadius, 0.01f, 0.0f, 1000.0f);
 			if (ps.Shape == PSC::EmitterShape::Cone) PropertySlider("Angle", ps.ConeAngle, 0.0f, 90.0f, "%.0f deg");
 			ComponentDrawer::EndIndent();

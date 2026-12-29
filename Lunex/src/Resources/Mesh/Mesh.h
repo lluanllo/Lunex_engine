@@ -17,6 +17,7 @@
 #include <glm/glm.hpp>
 #include <vector>
 #include <string>
+#include <memory>
 
 namespace Lunex {
 
@@ -33,6 +34,17 @@ namespace Lunex {
 	struct MeshLods;
 	struct Foliage;
 
+	// OpenGL: what a level of detail is chosen for. MaxPixels: the error it may show (0: whole meshes)
+	struct LodView {
+		glm::vec3 Eye{ 0.0f };
+		float PixelsPerUnit = 0.0f, MaxPixels = 0.0f;   // pixels of a unit at distance 1
+		bool Flat = false;                              // parallel rays: the same at any distance
+		// A camera of a view `height` pixels high
+		static LodView ForCamera(const glm::mat4& projection, const glm::vec3& eye, float height);
+		// A shadow map, `pixelsPerUnit` in its texels
+		static LodView ForShadow(const glm::vec3& eye, float pixelsPerUnit, bool flat);
+	};
+
 	/**
 	 * @class Mesh
 	 * @brief GPU-ready mesh with vertex/index buffers
@@ -43,9 +55,15 @@ namespace Lunex {
 			const std::vector<MeshTexture>& textures = {});
 		~Mesh() = default;
 
-		void Draw(const Ref<Shader>& shader);
+		// Both return the indices drawn. level: of LevelFor, -1 the whole mesh
+		uint32_t Draw(const Ref<Shader>& shader, int level = -1);
 		// Draw without binding the imported textures (graph materials bind their own)
-		void DrawGeometry();
+		uint32_t DrawGeometry(int level = -1);
+		// OpenGL: the level `view` may draw, -1 the whole mesh (skinned and dynamic ones always). Levels are made on the
+		// first ask: those of SetLods at once, else on an idle job, the whole mesh being drawn meanwhile
+		int LevelFor(const glm::mat4& model, const LodView& view);
+		// Those the jobs made are uploaded a few per frame
+		static void NewFrame();
 		void SetEntityID(int entityID);
 
 		const std::vector<Vertex>& GetVertices() const { return m_Vertices; }
@@ -71,12 +89,18 @@ namespace Lunex {
 		void SetSways() { m_Sways = true; }
 		bool Sways() const { return m_Sways; }
 
+		// Strands of hair: thousands of thin triangles that are not worth cutting for the rays
+		void SetStrands() { m_Strands = true; }
+		bool IsStrands() const { return m_Strands; }
+
 		// Meshes rewritten every frame (cloth). Vertex / index counts stay the same
 		void SetDynamic() { m_Dynamic = true; }
 		bool IsDynamic() const { return m_Dynamic; }
 		// Never the same for two meshes, even when one takes the memory of another that was freed:
 		// what caches of GPU copies are keyed by
 		uint64_t GetUniqueID() const { return m_UniqueID; }
+		// Expires with the mesh: a cache lets go of its copies then
+		std::weak_ptr<const void> GetLife() const { return m_Life; }
 		void UpdateVertices(std::vector<Vertex>&& vertices);
 		void UpdateIndices(std::vector<uint32_t>&& indices);
 		uint64_t GetVertexVersion() const { return m_VertexVersion; }
@@ -116,16 +140,26 @@ namespace Lunex {
 
 	private:
 		void SetupMesh();
+		bool MakeLevels();
+		void UploadLevels(const Ref<const MeshLods>& lods);
+		void DropLevels() { m_LodArray.reset(); m_DrawnLods.reset(); m_LodJob.reset(); }
 
 	private:
 		static uint64_t NextUniqueID();
 
 		uint64_t m_UniqueID = NextUniqueID();
+		std::shared_ptr<const void> m_Life = std::make_shared<char>();
 		std::vector<Vertex> m_Vertices;
 		std::vector<uint32_t> m_Indices;
 		std::vector<MeshTexture> m_Textures;
 		Ref<const MeshLods> m_Lods;
 		Ref<const Foliage> m_Foliage;
+
+		// OpenGL: the same vertices with the indices of the levels
+		struct LodJob;
+		std::shared_ptr<LodJob> m_LodJob;
+		Ref<const MeshLods> m_DrawnLods;
+		Ref<VertexArray> m_LodArray;
 
 		Ref<VertexArray> m_VertexArray;
 		Ref<VertexBuffer> m_VertexBuffer;
@@ -142,6 +176,7 @@ namespace Lunex {
 		bool m_Skinned = false;
 		bool m_Dynamic = false;
 		bool m_Sways = false;
+		bool m_Strands = false;
 		uint64_t m_VertexVersion = 1, m_IndexVersion = 1;
 
 		glm::vec3 m_AABBMin = glm::vec3(0.0f);

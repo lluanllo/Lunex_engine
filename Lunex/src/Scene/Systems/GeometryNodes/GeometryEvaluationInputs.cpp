@@ -44,6 +44,8 @@ namespace Lunex::GeometryEvaluation {
 		void NamesInGraph(const Graph::NodeGraph& graph, std::set<std::string>& names, bool& ownTerrain) {
 			for (const Graph::Node& node : graph.GetNodes()) {
 				if (node.Subgraph) NamesInGraph(*node.Subgraph, names, ownTerrain);
+				if (node.TypeName == "Geo.Nature")
+					if (const Graph::Pin* recipe = node.FindInput("Recipe"); recipe && !recipe->StringValue.empty()) names.insert(recipe->StringValue);
 				const bool terrain = node.TypeName == "Geo.SampleTerrain";
 				if (!terrain && node.TypeName != "Geo.ObjectInfo") continue;
 				const Graph::Pin* pin = node.FindInput("Object");
@@ -68,6 +70,8 @@ namespace Lunex::GeometryEvaluation {
 			Hasher version;
 			version.Add(VersionOf(curve));
 			if (const auto* terrain = registry.try_get<TerrainComponent>(object.Entity)) version.Add(terrain->Heights.GetRevision());
+			const auto* groups = registry.try_get<SkinWeightsComponent>(object.Entity);
+			if (groups) version.Add(groups->Revision);
 			object.Version = version.Value;
 			if (!withGeometry) return object;
 			object.Heights = HeightsOf(registry, object.Entity);
@@ -78,7 +82,7 @@ namespace Lunex::GeometryEvaluation {
 				object.ReadsBack = std::find(deps.begin(), deps.end(), selfName) != deps.end();
 			}
 			if (object.ReadsBack) return object;
-			if (mesh && mesh->MeshModel) object.Geometry = GeometryOf(mesh->MeshModel, mesh->SubmeshMaterials());
+			if (mesh && mesh->MeshModel) object.Geometry = GeometryOf(mesh->MeshModel, mesh->SubmeshMaterials(), groups ? &groups->Weights : nullptr);
 			if (curve) {
 				auto set = object.Geometry ? std::make_shared<Geo::GeometrySet>(*object.Geometry) : std::make_shared<Geo::GeometrySet>();
 				set->SetCurves(CurvesOf(*curve));
@@ -88,9 +92,10 @@ namespace Lunex::GeometryEvaluation {
 		}
 	}
 
-	std::shared_ptr<const Geo::GeometrySet> GeometryOf(const Ref<Model>& model, const std::vector<Ref<MaterialAsset>>& materials) {
+	std::shared_ptr<const Geo::GeometrySet> GeometryOf(const Ref<Model>& model, const std::vector<Ref<MaterialAsset>>& materials,
+		const Anim::SkinWeights* groups) {
 		auto set = std::make_shared<Geo::GeometrySet>();
-		if (model) set->SetMesh(Geo::ModelConversion::FromModel(*model, MaterialPaths(materials)));
+		if (model) set->SetMesh(Geo::ModelConversion::FromModel(*model, MaterialPaths(materials), groups));
 		return set;
 	}
 
@@ -125,6 +130,7 @@ namespace Lunex::GeometryEvaluation {
 		in.GraphVersion = asset.Graph->GetVersion();
 		in.Source = state.Source.get();
 		in.SourceVersion = VersionOf(registry.try_get<CurveComponent>(entity));
+		if (const auto* groups = registry.try_get<SkinWeightsComponent>(entity)) in.SourceGroups = groups->Revision;
 		in.Values = component.Values;
 		in.Texts = component.Texts;
 		in.Time = state.Time;
@@ -149,7 +155,10 @@ namespace Lunex::GeometryEvaluation {
 		const std::string selfName = tag ? tag->Tag : std::string();
 		for (const std::string& name : names) {
 			GeometryObject object;
-			if (Nature::IsRecipe(name)) object.Version = Nature::VersionOf(name);
+			if (Nature::IsRecipe(name)) {
+				object.Version = Nature::VersionOf(name);
+				if (forRun) Nature::OpenModelsOf(name);   // (the worker cannot)
+			}
 			else object = ObjectNamed(scene, registry, entity, selfName, name, forRun);
 			// Text values that name no entity are not objects (they are strings, material paths...)
 			if (object.Entity == entt::null && std::find(dependencies.begin(), dependencies.end(), name) == dependencies.end()) continue;
@@ -164,6 +173,7 @@ namespace Lunex::GeometryEvaluation {
 		h.Add(in.GraphVersion);
 		h.Add(in.Source);
 		h.Add(in.SourceVersion);
+		h.Add(in.SourceGroups);
 		for (const auto& [name, value] : in.Values) { h.Add(name); h.Add(value); }
 		for (const auto& [name, text] : in.Texts) { h.Add(name); h.Add(text); }
 		if (usesTime) h.Add(in.Time);

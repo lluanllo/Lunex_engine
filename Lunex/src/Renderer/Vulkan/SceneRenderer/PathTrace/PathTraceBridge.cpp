@@ -60,6 +60,7 @@ namespace Lunex::VulkanScene {
 		t.Bones = d.Skinned ? g.Bones.Handle : VK_NULL_HANDLE;
 		t.BoneOffset = static_cast<uint32_t>(d.BoneOffset);
 		t.BoneCount = boneCount;
+		t.Wind = d.PrevBones;
 		SetTraceMaterial(t, gb, material, classicTextures);
 		bool glows = false;
 		if (gb.Compiled) glows = gb.Compiled->Emissive;

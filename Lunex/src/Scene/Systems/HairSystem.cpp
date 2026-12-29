@@ -1,0 +1,260 @@
+#include "stpch.h"
+#include "HairSystem.h"
+
+#include "Animation/Skin/VertexGroups.h"
+#include "Core/JobSystem/JobSystem.h"
+#include "Nature/Chance.h"
+#include "Nature/Grown.h"
+#include "Nature/NatureAsset.h"
+#include "Nature/NatureGeometry.h"
+#include "Project/Project.h"
+#include "Resources/Mesh/Model.h"
+#include "Scene/Components.h"
+#include "Scene/DrawnMesh.h"
+#include "Scene/Scene.h"
+#include "Scene/Systems/ClothSystem.h"
+
+#include <atomic>
+
+namespace Lunex {
+
+	namespace {
+		// One growth, on a worker
+		struct Growing {
+			Nature::HairStyle Style;
+			Nature::HairSkin Skin;
+			Nature::Recipe Of;
+			Nature::HairGrowth Result;
+			std::atomic<bool> Done{ false }, Stop{ false };
+
+			static std::shared_ptr<Growing> Start(std::shared_ptr<Growing> job) {
+				// (it holds itself alive until it ends)
+				if (JobSystem::IsInitialized()) JobSystem::Get().Schedule([job] { job->Run(); }, nullptr, nullptr, JobPriority::Normal);
+				else job->Run();
+				return job;
+			}
+			void Run() {
+				if (!Stop) Result = Nature::GrowHair(Style, Skin, Of, [this] { return Stop.load(std::memory_order_relaxed); });
+				Done.store(true, std::memory_order_release);
+				Done.notify_all();
+			}
+			void Wait() const { Done.wait(false, std::memory_order_acquire); }
+		};
+
+		const Ref<Model>& Nothing() {
+			static const Ref<Model> model = CreateRef<Model>();
+			return model;
+		}
+
+		Nature::HairSkin MakeSkin(const Model& model, const Nature::HairStyle& style, const SkinWeightsComponent* groups, bool bones) {
+			Nature::HairSkin skin;
+			const auto meshes = Anim::GroupMeshes(model);
+			const auto counts = Anim::VertexCounts(meshes);
+			const bool fits = groups && Anim::Fits(groups->Weights, counts);
+			const auto layer = [&](const std::string& name, bool invert, std::vector<float>& out) {
+				if (name.empty() || !fits) return;
+				for (const auto& values : Anim::GroupValues(groups->Weights, counts, name, invert)) out.insert(out.end(), values.begin(), values.end());
+			};
+			layer(style.DensityGroup, style.DensityInvert, skin.Density);
+			layer(style.LengthGroup, style.LengthInvert, skin.Length);
+			for (size_t m = 0; m < meshes.size(); m++) {
+				const uint32_t first = static_cast<uint32_t>(skin.Positions.size());
+				skin.Positions.insert(skin.Positions.end(), meshes[m].Positions.begin(), meshes[m].Positions.end());
+				skin.Normals.insert(skin.Normals.end(), meshes[m].Normals.begin(), meshes[m].Normals.end());
+				if (meshes[m].Indices) for (const uint32_t i : *meshes[m].Indices) skin.Indices.push_back(first + i);
+				if (!bones) continue;
+				const Mesh& mesh = *model.GetMeshes()[m];
+				for (size_t v = 0; v < meshes[m].Positions.size(); v++) {
+					const bool has = v < mesh.GetBoneIDs().size() && v < mesh.GetBoneWeights().size(), more = v < mesh.GetBoneIDs2().size() && v < mesh.GetBoneWeights2().size();
+					skin.Bones.push_back({ has ? mesh.GetBoneIDs()[v] : glm::ivec4(0), more ? mesh.GetBoneIDs2()[v] : glm::ivec4(0) });
+					skin.Weights.push_back({ has ? mesh.GetBoneWeights()[v] : glm::vec4(0.0f), more ? mesh.GetBoneWeights2()[v] : glm::vec4(0.0f) });
+				}
+			}
+			return skin;
+		}
+	}
+
+	struct HairRuntime {
+		// What it was grown from, or is growing
+		Nature::HairStyle Style;
+		std::string Material;
+		const Model* Skin = nullptr;
+		uint64_t Version = 0, Groups = 0, File = 0;
+		uint64_t Seen = 0;                     // the version of the mesh in the last frame
+		std::shared_ptr<Growing> Job;
+		std::shared_ptr<MeshPieces> Posed;     // on a skinned mesh
+		float Meter = 1.0f;
+		bool Boned = false, Started = false;
+
+		~HairRuntime() { if (Job) Job->Stop = true; }
+	};
+
+	void HairSystem::OnAttach(SceneContext& context) {
+		m_Context = &context;
+		m_First = true;
+		if (m_Context->Registry) m_Context->Registry->on_destroy<HairComponent>().connect<&HairSystem::OnRemoved>(this);
+	}
+
+	void HairSystem::OnDetach() {
+		if (m_Context && m_Context->Registry) m_Context->Registry->on_destroy<HairComponent>().disconnect<&HairSystem::OnRemoved>(this);
+		m_Context = nullptr;
+	}
+
+	// The component went away: the mesh is its own again
+	void HairSystem::OnRemoved(entt::registry& registry, entt::entity e) {
+		auto* mesh = registry.try_get<MeshComponent>(e);
+		if (!mesh || !mesh->Generated) return;
+		mesh->Generated = false;
+		mesh->Wind = nullptr;
+		mesh->Pieces.reset();
+		mesh->GeneratedMaterials.clear();
+		if (mesh->Type != ModelType::FromFile) mesh->CreatePrimitive(mesh->Type);
+	}
+
+	PreloadStep HairSystem::OnPreload() { return Show(false) ? PreloadStep::Waiting : PreloadStep::Done; }
+
+	void HairSystem::OnRuntimePrepare(SceneMode) { Show(true); }
+
+	void HairSystem::OnUpdate(Timestep, SceneMode) {
+		if (m_First) Show(false);
+		Show(m_First);
+		m_First = false;
+	}
+
+	Ref<Model> HairSystem::SkinOf(Entity host) {
+		if (!host || !host.HasComponent<MeshComponent>()) return nullptr;
+		const auto& mesh = host.GetComponent<MeshComponent>();
+		if (host.HasComponent<GeometryNodesComponent>()) {
+			const auto& state = host.GetComponent<GeometryNodesComponent>().State;
+			if (state.Result && mesh.MeshModel == state.Result) return state.Source;
+		}
+		if (host.HasComponent<ClothComponent>()) {
+			const auto& runtime = host.GetComponent<ClothComponent>().Runtime;
+			if (runtime && mesh.MeshModel == runtime->Render) return runtime->Source;
+		}
+		return mesh.MeshModel;
+	}
+
+	bool HairSystem::Show(bool wait) {
+		if (!m_Context || !m_Context->Registry || !m_Context->OwningScene) return false;
+		Scene& scene = *m_Context->OwningScene;
+		auto& registry = *m_Context->Registry;
+		bool busy = false;
+		for (auto e : registry.view<HairComponent, MeshComponent>()) {
+			auto& hair = registry.get<HairComponent>(e);
+			Entity entity{ e, &scene };
+			if (!hair.Runtime) hair.Runtime = std::make_shared<HairRuntime>();
+			HairRuntime& rt = *hair.Runtime;
+			Entity host = scene.GetParent(entity);
+			const Ref<Model> skin = SkinOf(host);
+			const auto nothing = [&](const char* why) {
+				auto& mesh = registry.get<MeshComponent>(e);
+				hair.Trouble = why;
+				hair.Shown = nullptr;
+				if (rt.Job) rt.Job->Stop = true;
+				rt.Job = nullptr;
+				rt.Started = false;
+				mesh.MeshModel = Nothing();
+				mesh.Generated = true;
+				mesh.Pieces.reset();
+				mesh.GeneratedMaterials.clear();
+			};
+			if (!skin) { nothing("It grows on the mesh of its parent: put it under an entity with one"); continue; }
+
+			const auto take = [&] {
+				if (!rt.Job || !rt.Job->Done) return;
+				const std::shared_ptr<Growing> job = std::move(rt.Job);
+				rt.Job = nullptr;
+				if (rt.Skin != skin.get()) return;   // (its bones are those of another mesh)
+				auto bones = std::move(job->Result.Bones);
+				auto weights = std::move(job->Result.Weights);
+				std::vector<std::pair<uint32_t, Nature::Skin>> surfaces;
+				for (const Nature::Surface& s : job->Result.Made.Surfaces) surfaces.push_back({ s.Part, s.Of });
+				hair.Shown = Nature::Finish(job->Result.Of, std::move(job->Result.Made), hair.Shown.get());
+				hair.Trouble = hair.Shown->Warning;
+				if (hair.Shown->Shown && !bones.empty()) {
+					const auto& meshes = hair.Shown->Shown->GetMeshes();
+					for (size_t m = 0; m < meshes.size(); m++) {
+						const size_t s = std::find(surfaces.begin(), surfaces.end(), hair.Shown->Parts[m]) - surfaces.begin();
+						if (s >= bones.size() || bones[s].size() != meshes[m]->GetVertices().size()) continue;
+						std::vector<glm::ivec4> ids[2];
+						std::vector<glm::vec4> shares[2];
+						for (int k = 0; k < 2; k++) {
+							for (const auto& one : bones[s]) ids[k].push_back(one[k]);
+							for (const auto& one : weights[s]) shares[k].push_back(one[k]);
+						}
+						meshes[m]->SetBoneData(ids[0], shares[0], ids[1], shares[1]);
+					}
+				}
+			};
+			take();   // (also when something changed meanwhile: it is newer than what is seen)
+
+			// Does it have to grow again?
+			const auto* groups = host.HasComponent<SkinWeightsComponent>() ? &host.GetComponent<SkinWeightsComponent>() : nullptr;
+			const bool grouped = !hair.Style.DensityGroup.empty() || !hair.Style.LengthGroup.empty();
+			const bool boned = host.HasComponent<AnimatorComponent>() && std::any_of(skin->GetMeshes().begin(), skin->GetMeshes().end(), [](const Ref<Mesh>& m) { return m->IsSkinned(); });
+			uint64_t version = 0;
+			for (const auto& mesh : skin->GetMeshes()) version = Nature::Mix(version, Nature::Mix(mesh->GetUniqueID(), mesh->GetVertexVersion()));
+			// (a mesh that something deforms every frame: once it is still)
+			const bool deforming = version != rt.Seen && hair.Shown && !wait;
+			rt.Seen = version;
+			// (painted bones change what it follows, a painted group where it grows)
+			const uint64_t revision = groups && (grouped || boned) ? groups->Revision : 0;
+			const uint64_t file = hair.Style.Is == Nature::HairShape::Nature && !hair.Style.Source.empty() ? Nature::VersionOf(hair.Style.Source) : 0;
+			const glm::mat4 at = scene.GetWorldTransform(host);
+			const float size = (glm::length(glm::vec3(at[0])) + glm::length(glm::vec3(at[1])) + glm::length(glm::vec3(at[2]))) / 3.0f, meter = size > 1e-6f ? 1.0f / size : 1.0f;
+			const bool same = rt.Started && std::abs(meter / rt.Meter - 1.0f) < 0.02f && rt.Style == hair.Style && rt.Material == hair.Material && rt.Skin == skin.get() && (rt.Version == version || deforming) && rt.Groups == revision && rt.File == file && rt.Boned == boned;
+			if (!same && (!rt.Job || wait)) {   // (one at a time: while a slider moves, the last ones shown are never far behind)
+				if (rt.Job) rt.Job->Stop = true;
+				rt.Job = nullptr;
+				rt.Style = hair.Style; rt.Material = hair.Material; rt.Skin = skin.get(); rt.Version = version; rt.Groups = revision; rt.File = file; rt.Boned = boned; rt.Meter = meter;
+				rt.Started = true;
+				Ref<Nature::NatureAsset> plant;
+				if (hair.Style.Is == Nature::HairShape::Nature) {
+					plant = hair.Style.Source.empty() ? nullptr : Nature::NatureAsset::GetOrLoad(Project::ResolveAssetPath(hair.Style.Source));
+					if (!plant) { nothing("Choose the thing of nature that grows"); rt.Started = true; continue; }
+				}
+				if (hair.Style.Is == Nature::HairShape::Models && hair.Style.Source.empty()) { nothing("Choose the model that grows"); rt.Started = true; continue; }
+				auto job = std::make_shared<Growing>();
+				job->Style = hair.Style;
+				job->Skin = MakeSkin(*skin, hair.Style, groups, boned);
+				job->Skin.Meter = meter;
+				job->Of = Nature::HairRecipe(hair.Style, plant ? &plant->Of : nullptr);
+				if (!hair.Material.empty()) for (Nature::Part& part : job->Of.Parts) part.Material = hair.Material;
+				Nature::OpenAll(job->Of);
+				rt.Job = Growing::Start(std::move(job));
+			}
+			if (rt.Job && wait) rt.Job->Wait();
+			take();
+			busy |= rt.Job != nullptr;
+
+			auto& mesh = registry.get<MeshComponent>(e);
+			const Ref<Model>& model = hair.Shown && hair.Shown->Shown ? hair.Shown->Shown : Nothing();
+			if (mesh.MeshModel != model || !mesh.Generated) {
+				mesh.MeshModel = model;
+				mesh.Generated = true;
+				mesh.GeneratedMaterials = hair.Shown ? hair.Shown->Materials : std::vector<Ref<MaterialAsset>>();
+			}
+			// In the pose of the skin
+			const AnimatorComponent* animator = boned ? &host.GetComponent<AnimatorComponent>() : nullptr;
+			if (!animator || animator->BoneMatrices.empty() || !hair.Shown || !hair.Shown->Shown) { mesh.Pieces.reset(); continue; }
+			if (!rt.Posed) rt.Posed = std::make_shared<MeshPieces>();
+			MeshPieces& posed = *rt.Posed;
+			const glm::mat4 world = scene.GetWorldTransform(entity);
+			const std::vector<glm::mat4>& palette = animator->SkinPalette();
+			if (posed.Shown != model || posed.Transform != world || posed.Palette != palette) {
+				posed.Shown = model;
+				posed.Materials = mesh.GeneratedMaterials;
+				posed.Transform = world;
+				posed.Palette = palette;
+				posed.Version++;
+				// (the limbs may go beyond the rest pose: as much as it is large)
+				const glm::vec3 middle = (hair.Shown->Min + hair.Shown->Max) * 0.5f, half = glm::vec3(glm::length(hair.Shown->Max - hair.Shown->Min));
+				Mesh::TransformAABB(world, middle - half, middle + half, posed.Min, posed.Max);
+			}
+			mesh.Pieces = rt.Posed;
+		}
+		return busy;
+	}
+
+}

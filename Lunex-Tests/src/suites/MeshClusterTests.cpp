@@ -169,6 +169,17 @@ namespace Suite_MeshCluster {
 			Check(SaveMeshClusters(file, m) && LoadMeshClusters(file, back), "written and read");
 			Check(back.Indices == m.Indices && back.Clusters.size() == m.Clusters.size() && back.FinestCount == m.FinestCount
 				&& std::memcmp(back.Clusters.data(), m.Clusters.data(), m.Clusters.size() * sizeof(MeshCluster)) == 0, "the same");
+			{
+				const auto now = std::filesystem::file_time_type::clock::now();
+				const uint64_t size = std::filesystem::file_size(file);
+				for (int i = 0; i < 4; i++) {
+					const auto copy = file.parent_path() / ("old" + std::to_string(i) + ".lcl");
+					std::filesystem::copy_file(file, copy, std::filesystem::copy_options::overwrite_existing);
+					std::filesystem::last_write_time(copy, now - std::chrono::hours(10 - i));
+				}
+				Check(TrimMeshClusters(file.parent_path(), size * 5) == 0, "a cache that fits stays");
+				Check(TrimMeshClusters(file.parent_path(), size * 2) == 3 && std::filesystem::exists(file) && std::filesystem::exists(file.parent_path() / "old3.lcl"), "the oldest files go first");
+			}
 			std::filesystem::resize_file(file, std::filesystem::file_size(file) - 8);
 			Check(!LoadMeshClusters(file, back) && back.Empty(), "a file cut short is not read");
 			Check(!LoadMeshClusters(file.parent_path() / "none.lcl", back), "nor one that is not there");

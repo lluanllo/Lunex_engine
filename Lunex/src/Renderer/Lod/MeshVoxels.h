@@ -24,6 +24,7 @@ namespace Lunex {
 	struct Foliage {
 		float Voxel = 0.0f;                      // size of the smallest ones, mesh units (0: from the size of its triangles)
 		float Cover = 1.0f;                      // how much of its triangles is there (leaves cut out of an image)
+		float Fine = 1.0f;                       // how much smaller on screen: a bare twig is a row of dots where leaves are a crown
 	};
 
 	struct FoliageSource {
@@ -37,6 +38,6 @@ namespace Lunex {
 	};
 
 	// Empty: too small, or its indices are wrong. MeshClusters::TriangleClusters says where the bricks begin
-	MeshClusters BuildVoxelClusters(const FoliageSource& source);
+	MeshClusters BuildVoxelClusters(const FoliageSource& source, size_t least = kMinClusterMeshTriangles);
 
 }

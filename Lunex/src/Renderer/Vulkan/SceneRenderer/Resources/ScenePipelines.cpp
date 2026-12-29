@@ -166,6 +166,7 @@ namespace Lunex::VulkanScene {
 		VkShaderModule localVS = CompileModule(depthVS, VS, "shadow_local.vert", { "LOCAL" });
 		VkShaderModule localSkinVS = CompileModule(depthVS, VS, "shadow_local_skinned.vert", { "SKINNED", "LOCAL" });
 		VkShaderModule weightVS = CompileModule(RasterShaderSource("editor/weights.vert"), VS, "weights_skinned.vert", { "SKINNED" });
+		VkShaderModule weightStaticVS = CompileModule(RasterShaderSource("editor/weights.vert"), VS, "weights.vert");
 		VkShaderModule weightFS = CompileModule(RasterShaderSource("editor/weights.frag"), FS, "weights.frag");
 		const char* kinds2D[kKinds2D] = { "quad", "circle", "line", "text" };
 		for (int i = 0; i < kKinds2D * 2; i++) {
@@ -286,8 +287,13 @@ namespace Lunex::VulkanScene {
 			w.ClipControl = true;
 			w.WriteEntity = true;
 			WeightPipe = CreatePipeline(w);
+			if (weightStaticVS) {
+				w.VS = weightStaticVS;
+				w.Input = VertexInput::MeshWeights;
+				WeightStaticPipe = CreatePipeline(w);
+			}
 		}
-		for (VkShaderModule m : { meshFS, skyFS, lightingFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, wireFS, localVS, localSkinVS, weightVS, weightFS })
+		for (VkShaderModule m : { meshFS, skyFS, lightingFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, wireFS, localVS, localSkinVS, weightVS, weightStaticVS, weightFS })
 			DestroyModule(m);
 		return true;
 	}

@@ -69,8 +69,8 @@ namespace Lunex {
 		};
 		step(m_Breeze, kBreeze);
 		const ForceFields fields = ForceFieldSystem::Gather(scene, ForceField::Plants);
-		for (auto [e, nature, mesh] : m_Context->Registry->view<NatureComponent, MeshComponent>().each()) {
-			if (!nature.Shown || !nature.Shown->Sways || nature.Wind <= 0.0f || mesh.MeshModel != nature.Shown->Shown) { mesh.Wind = nullptr; continue; }
+		const auto blow = [&](entt::entity e, const auto& nature, MeshComponent& mesh) {
+			if (!nature.Shown || !nature.Shown->Sways || nature.Wind <= 0.0f || mesh.MeshModel != nature.Shown->Shown) { mesh.Wind = nullptr; return; }
 			glm::vec3 speed = kBreeze;
 			if (!fields.Empty()) {
 				const glm::mat4 world = scene.GetWorldTransform(Entity{ e, &scene });
@@ -79,11 +79,13 @@ namespace Lunex {
 				speed = (glm::mix(kBreeze, effect.Air, glm::clamp(effect.Blow, 0.0f, 1.0f)) + effect.Push) / (1.0f + effect.Thick);
 			}
 			speed *= nature.Wind;
-			if (speed == kBreeze) { mesh.Wind = m_Breeze; m_Airs.erase(e); continue; }
+			if (speed == kBreeze) { mesh.Wind = m_Breeze; m_Airs.erase(e); return; }
 			std::shared_ptr<Air>& own = m_Airs[e];
 			step(own, speed);
 			mesh.Wind = own;
-		}
+		};
+		for (auto [e, nature, mesh] : m_Context->Registry->view<NatureComponent, MeshComponent>().each()) blow(e, nature, mesh);
+		for (auto [e, hair, mesh] : m_Context->Registry->view<HairComponent, MeshComponent>().each()) blow(e, hair, mesh);
 	}
 
 	bool NatureSystem::Show(bool wait) {

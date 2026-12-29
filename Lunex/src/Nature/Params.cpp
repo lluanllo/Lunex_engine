@@ -7,17 +7,17 @@ namespace Lunex::Nature {
 
 	namespace {
 		constexpr uint32_t Bit(Kind k) { return 1u << static_cast<int>(k); }
-		constexpr uint32_t S = Bit(Kind::Stem), L = Bit(Kind::Leaf), B = Bit(Kind::Body), T = Bit(Kind::Plate), R = Bit(Kind::Rock), C = Bit(Kind::Crystal);
-		constexpr uint32_t All = S | L | B | T | R | C;
+		constexpr uint32_t S = Bit(Kind::Stem), L = Bit(Kind::Leaf), B = Bit(Kind::Body), T = Bit(Kind::Plate), R = Bit(Kind::Rock), C = Bit(Kind::Crystal), M = Bit(Kind::Model);
+		constexpr uint32_t Look = S | L | B | T | R | C, All = Look | M;
 
 		constexpr const char* kPlaces[] = { "On the ground", "Along it", "At its tip", "On its surface" };
 		constexpr const char* kArrange[] = { "Spiral", "Two rows", "By chance" };
 		constexpr const char* kEnds[] = { "Point", "Round", "Sawn", "Broken" };
 		constexpr const char* kOutlines[] = { "Strip", "Oval", "Lance", "Drop", "Heart", "Disc", "Fan", "Needle", "Lobed", "Hand", "Petal", "Spoon" };
-		constexpr const char* kForms[] = { "Ball", "Drawn", "Cap", "Cup" };
+		constexpr const char* kForms[] = { "Ball", "Drawn", "Cap", "Cup", "Shelf" };
 		constexpr const char* kRocks[] = { "Boulder", "Pebble", "Shard", "Slab", "Cliff", "Column", "Spire" };
 		constexpr const char* kHabits[] = { "Quartz", "Double ended", "Blade", "Cube", "Octahedron", "Splinter" };
-		constexpr const char* kPatterns[] = { "Bark", "Smooth bark", "Wood", "Leaf", "Petal", "Flesh", "Stone", "Layers", "Crystal", "Ore", "Needles" };
+		constexpr const char* kPatterns[] = { "Bark", "Smooth bark", "Wood", "Leaf", "Petal", "Flesh", "Stone", "Layers", "Crystal", "Ore", "Needles", "Bands" };
 		constexpr const char* kGlowAt[] = { "Everywhere", "Tips", "Veins", "Spots", "Edges" };
 
 		constexpr const char* kMeters = "%.3f m";
@@ -37,11 +37,11 @@ namespace Lunex::Nature {
 			{ P::AngleEnd, "AngleEnd", "Angle at the tip", "Place", "How far it opens at the tip", 0, 180, 45, All, kDegrees },
 			{ P::AngleVary, "AngleVary", "Disorder", "Place", "Up to how much each piece leaves its angle", 0, 90, 8, All, kDegrees },
 			{ P::SizeVary, "SizeVary", "Variety", "Place", "How different they are from one another", 0, 1, 0.15f, All },
-			{ P::Sink, "Sink", "Sunk", "Place", "How much of it is inside what it grows on", 0, 1, 0, B | T | R | C | S },
+			{ P::Sink, "Sink", "Sunk", "Place", "How much of it is inside what it grows on", 0, 1, 0, B | T | R | C | S | M },
 
 			{ P::Shade, "Shade", "Fight for light", "Place", "Those that others cover do not grow: bare inside, full where the light is", 0, 1, 0, S | L },
 
-			{ P::Length, "Length", "Length", "Shape", "How long it is. A stem on another stem: times the length of that one", 0.001f, 100, 1, All, "%.3f" },
+			{ P::Length, "Length", "Length", "Shape", "How long it is. A stem on another stem: times the length of that one. A model: its height, whatever it had", 0.001f, 100, 1, All, "%.3f" },
 			{ P::Radius, "Radius", "Radius", "Shape", "At its base. A stem on another stem: times the radius that one has there", 0.0002f, 10, 0.05f, S | C | T, "%.4f" },
 			{ P::Width, "Width", "Width", "Shape", "Across. A leaf: times its length", 0.002f, 60, 0.5f, L | B | T | R, "%.3f" },
 			{ P::Depth, "Depth", "Depth", "Shape", "From front to back", 0.01f, 60, 1, R, kMeters },
@@ -63,6 +63,19 @@ namespace Lunex::Nature {
 			{ P::ForkAngle, "ForkAngle", "Fork angle", "Shape", "Between the two arms", 5, 120, 40, S, kDegrees },
 			{ P::End, "End", "End", "Shape", "How it finishes", 0, 3, 0, S, "%.0f", kEnds, true },
 			{ P::Hollow, "Hollow", "Hollow", "Shape", "Empty inside, seen from its cut end", 0, 0.95f, 0, S },
+			{ P::Tunnel, "Tunnel", "How deep", "Shape", "How far the hollow goes: 0 a hole at its end, 1 from one end to the other", 0, 1, 0, S },
+			{ P::Splinters, "Splinters", "Splinters", "Shape", "How uneven a broken end is, times its radius", 0, 6, 0, S },
+			{ P::Twist, "Twist", "Twisted grain", "Shape", "Turns that its fibres give from the base to the tip", -3, 3, 0, S },
+
+			{ P::Knots, "Knots", "Knots", "Wood", "Scars of the branches it lost; the grain goes around them", 0, 80, 0, S, "%.0f", {}, true },
+			{ P::KnotSize, "KnotSize", "Knot size", "Wood", "Times its radius", 0.05f, 1.2f, 0.3f, S },
+			{ P::KnotHoles, "KnotHoles", "Rotten knots", "Wood", "How many of them are holes", 0, 1, 0.25f, S },
+			{ P::Splits, "Splits", "Splits", "Wood", "Cracks along it, from drying", 0, 24, 0, S, "%.0f", {}, true },
+			{ P::SplitDepth, "SplitDepth", "Split depth", "Wood", "", 0, 1, 0.5f, S },
+			{ P::Bare, "Bare", "Without bark", "Wood", "How much of its bark fell off", 0, 1, 0, S },
+			{ P::Open, "Open", "Open wall", "Wood", "Its wall is gone and the hollow is seen: a crevice, a cave at its foot, half a trunk. It needs Hollow", 0, 1, 0, S },
+			{ P::OpenAt, "OpenAt", "Opening at", "Wood", "Where along it", 0, 1, 0.5f, S },
+			{ P::OpenLength, "OpenLength", "Opening length", "Wood", "Of its length", 0.03f, 2, 0.4f, S },
 
 			{ P::Ridges, "Ridges", "Ridges", "Relief", "Folds along it: a fluted trunk, buttress roots, a cactus", 0, 40, 0, S, "%.0f", {}, true },
 			{ P::RidgeDepth, "RidgeDepth", "Ridge depth", "Relief", "", 0, 1, 0.2f, S },
@@ -82,7 +95,9 @@ namespace Lunex::Nature {
 			{ P::FaceLight, "FaceLight", "Faces the light", "Shape", "It turns its face to the sky", 0, 1, 0.4f, L },
 			{ P::Round, "Round", "Soft crown", "Shape", "The light sees the whole crown as one round thing, not every leaf", 0, 1, 0.5f, L },
 
-			{ P::Form, "Form", "Form", "Shape", "A ball, what the curve draws, a mushroom cap or an open cup", 0, 3, 0, B, "%.0f", kForms, true },
+			{ P::Cross, "Cross", "Crossed", "Shape", "Sheets of the same leaf through each other: a flat twig of a photograph gets volume", 1, 4, 1, L, "%.0f", {}, true },
+
+			{ P::Form, "Form", "Form", "Shape", "A ball, what the curve draws, a mushroom cap, an open cup, or a shelf that comes out of what it grows on", 0, 4, 0, B, "%.0f", kForms, true },
 			{ P::Ribs, "Ribs", "Ribs", "Relief", "Folds from its base to its top", 0, 40, 0, B, "%.0f", {}, true },
 			{ P::RibDepth, "RibDepth", "Rib depth", "Relief", "", 0, 1, 0.2f, B },
 
@@ -90,8 +105,12 @@ namespace Lunex::Nature {
 			{ P::Ragged, "Ragged", "Ragged", "Shape", "How torn its edges are", 0, 1, 0.5f, T },
 
 			{ P::RockForm, "RockForm", "Form", "Shape", "What it starts from", 0, 6, 0, R, "%.0f", kRocks, true },
+			{ P::Fused, "Fused", "Masses", "Shape", "Stones grown into one: an outcrop, not an egg", 1, 8, 1, R, "%.0f", {}, true },
 			{ P::Cuts, "Cuts", "Cuts", "Shape", "Flat faces where it broke", 0, 40, 12, R, "%.0f", {}, true },
 			{ P::Edge, "Edge", "Worn edges", "Shape", "0 sharp, 1 rounded by water and wind", 0, 1, 0.2f, R },
+			{ P::Flakes, "Flakes", "Broken in steps", "Relief", "Plates that came off and left ledges behind", 0, 1, 0, R },
+			{ P::FlakeSize, "FlakeSize", "Step size", "Relief", "Times the rock", 0.05f, 1, 0.35f, R },
+			{ P::Chips, "Chips", "Chipped edges", "Relief", "Bites out of its edges", 0, 1, 0, R },
 			{ P::Tilt, "Tilt", "Leaning layers", "Relief", "Of the layers of the stone", -90, 90, 8, R, kDegrees },
 			{ P::Rough, "Rough", "Rough", "Relief", "Bumps and hollows, large and small", 0, 1, 0.3f, R },
 			{ P::RoughSize, "RoughSize", "Bump size", "Relief", "Of the largest ones, times the rock", 0.05f, 1.5f, 0.5f, R },
@@ -112,18 +131,18 @@ namespace Lunex::Nature {
 			{ P::Uneven, "Uneven", "Uneven faces", "Shape", "No two faces grew the same", 0, 1, 0.35f, C },
 			{ P::Steps, "Steps", "Growth lines", "Relief", "Lines across its sides", 0, 1, 0.3f, C },
 
-			{ P::Tint, "Tint", "Its own colour", "Look", "Over a scan: 0 the photograph as it is, 1 the colours below with its light and dark", 0, 1, 0, All },
-			{ P::Pattern, "Pattern", "Surface", "Look", "What it is made of. Needles: a whole twig of a conifer cut out of one leaf", 0, 10, 0, All, "%.0f", kPatterns, true },
-			{ P::PatternSize, "PatternSize", "Grain", "Look", "Size of its drawing", 0.05f, 10, 1, All },
-			{ P::Relief, "Relief", "Fine relief", "Look", "", 0, 3, 1, All },
-			{ P::Roughness, "Roughness", "Roughness", "Look", "0 a mirror, 1 dull", 0, 1, 0.8f, All },
-			{ P::Translucent, "Translucent", "Lets light through", "Look", "A leaf against the sun; the inside of a crystal", 0, 1, 0, All },
+			{ P::Tint, "Tint", "Its own colour", "Look", "Over a scan: 0 the photograph as it is, 1 the colours below with its light and dark", 0, 1, 0, Look },
+			{ P::Pattern, "Pattern", "Surface", "Look", "What it is made of. Needles: a whole twig of a conifer cut out of one leaf. Bands: a ring for each season", 0, 11, 0, Look, "%.0f", kPatterns, true },
+			{ P::PatternSize, "PatternSize", "Grain", "Look", "Size of its drawing", 0.05f, 10, 1, Look },
+			{ P::Relief, "Relief", "Fine relief", "Look", "", 0, 3, 1, Look },
+			{ P::Roughness, "Roughness", "Roughness", "Look", "0 a mirror, 1 dull", 0, 1, 0.8f, Look },
+			{ P::Translucent, "Translucent", "Lets light through", "Look", "A leaf against the sun; the inside of a crystal", 0, 1, 0, Look },
 			{ P::Growth, "Growth", "Moss or snow", "Look", "The second colour, where it looks at the sky", 0, 1, 0, S | R | T },
-			{ P::Glow, "Glow", "Glow", "Look", "Light of its own", 0, 60, 0, All, "%.1f" },
-			{ P::GlowAt, "GlowAt", "It glows", "Look", "Where", 0, 4, 0, All, "%.0f", kGlowAt, true },
-			{ P::Pulse, "Pulse", "Pulse", "Look", "Its light comes and goes", 0, 4, 0, All },
+			{ P::Glow, "Glow", "Glow", "Look", "Light of its own", 0, 60, 0, Look, "%.1f" },
+			{ P::GlowAt, "GlowAt", "It glows", "Look", "Where", 0, 4, 0, Look, "%.0f", kGlowAt, true },
+			{ P::Pulse, "Pulse", "Pulse", "Look", "Its light comes and goes", 0, 4, 0, Look },
 
-			{ P::Detail, "Detail", "Detail", "Detail", "Triangles of this part", 0.05f, 4, 1, All },
+			{ P::Detail, "Detail", "Detail", "Detail", "Triangles of this part", 0.05f, 4, 1, Look },
 		};
 		static_assert(std::size(kTable) == kParams, "every number has its line");
 	}
@@ -145,7 +164,7 @@ namespace Lunex::Nature {
 	}
 
 	const char* KindName(Kind kind) {
-		constexpr const char* names[] = { "Stem", "Leaf", "Body", "Plate", "Rock", "Crystal" };
+		constexpr const char* names[] = { "Stem", "Leaf", "Body", "Plate", "Rock", "Crystal", "Model" };
 		return names[static_cast<int>(kind)];
 	}
 
@@ -157,6 +176,7 @@ namespace Lunex::Nature {
 			"A loose piece of bark, a scale",
 			"A boulder, a pebble, a cliff, with its layers, cracks and veins",
 			"A crystal, alone or in a cluster",
+			"A 3D model of the project: a branch, a mushroom, a nest, a stone you made",
 		};
 		return help[static_cast<int>(kind)];
 	}
@@ -188,6 +208,7 @@ namespace Lunex::Nature {
 				part.Set(P::Length, 0.3f).Set(P::Radius, 0.05f).Set(P::Pattern, Pattern::Crystal).Set(P::Roughness, 0.08f).Set(P::Translucent, 0.75f).Set(P::Sink, 0.12f).Set(P::Angle, 5.0f).Set(P::AngleEnd, 50.0f);
 				part.Colors[0] = { 0.86f, 0.9f, 0.95f }; part.Colors[1] = { 0.75f, 0.78f, 0.82f }; part.Colors[2] = { 0.95f, 0.95f, 0.95f };
 				break;
+			case Kind::Model: part.Set(P::Angle, 0.0f).Set(P::AngleEnd, 0.0f); break;
 			default: break;
 		}
 		return part;

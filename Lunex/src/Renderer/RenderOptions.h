@@ -19,6 +19,15 @@ namespace Lunex {
 		// (Lod/MeshClusters.h), and foliage as voxels from afar (Lod/MeshVoxels.h). Without them, whole levels of detail
 		bool VirtualGeometry = true;
 		bool VoxelFoliage = true;
+		// Pixels that what is drawn may be away from the real surface, times those of Quality.Detail: meshes by groups, and foliage
+		float ClusterError = 1.0f, VoxelError = 1.0f;
+		// The same for shadow maps, in texels of the map
+		float ShadowError = 1.5f, FoliageShadowError = 4.0f;
+		bool ClusterOcclusion = true;      // groups hidden behind something are left out
+		int ClusterMinTriangles = 4096;    // from how many triangles a mesh gets groups (GpuMeshCache makes its meshes again)
+		// Path tracer: the plants move with the wind, and the most triangles (millions) it bends in a frame for it
+		bool TracedWind = true;
+		float TracedWindBudget = 3.0f;
 
 		static RenderOptions& Get() {
 			static RenderOptions s_Options;

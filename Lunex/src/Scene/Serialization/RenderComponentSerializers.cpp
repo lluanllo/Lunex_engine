@@ -220,6 +220,27 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Hair() {
+		return ComponentSerializer::For<HairComponent>("HairComponent",
+			[](YAML::Emitter& out, HairComponent& component) {
+				Nature::HairStyle c = component.Style;
+				c.Source = Project::StoredAssetPath(c.Source);
+				YamlFields::WriteEnum(out, "Shape", c.Is);
+				LNX_HAIR_FIELDS(LNX_YAML_WRITE_FIELD)
+				if (!component.Material.empty()) out << YAML::Key << "Material" << YAML::Value << Project::StoredAssetPath(component.Material);
+				if (component.Wind != 1.0f) out << YAML::Key << "Wind" << YAML::Value << component.Wind;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "HairComponent";
+				auto& component = entity.AddOrReplaceComponent<HairComponent>();
+				Nature::HairStyle& c = component.Style;
+				YamlFields::ReadEnum(node, "Shape", c.Is);
+				LNX_HAIR_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::Read(node, "Material", component.Material, kName);
+				YamlFields::Read(node, "Wind", component.Wind, kName);
+			});
+	}
+
 	ComponentSerializer Terrain() {
 		namespace Codec = ::Lunex::Terrain::HeightfieldCodec;
 		return ComponentSerializer::For<TerrainComponent>("TerrainComponent",

@@ -21,6 +21,7 @@ namespace Lunex::PathTrace {
 		Buf Storage;
 		VkDeviceAddress Address = 0;
 		uint64_t LastUsed = 0, Built = 0, Version = 0;
+		uint64_t Mesh = 0;                    // GPUMesh::Key of the mesh it is of
 		uint32_t Updates = 0, Triangles = 0;
 		Buf Vertices, Indices;                // of its own (refined), else those of the mesh
 		bool Refined = false;                 // looked at
@@ -76,6 +77,8 @@ namespace Lunex::PathTrace {
 		// Structures built a few frames ago are copied to their compacted size
 		void Compact(VkCommandBuffer cmd);
 		void Purge(uint64_t tick);
+		// The structures of meshes that are gone (GPUMesh::Key), without waiting for Purge
+		void Forget(const std::vector<uint64_t>& meshes);
 
 		// Of the contents of the bottom level structures (a top level structure built with another is out of date)
 		uint64_t GetGeneration() const { return m_Generation; }

@@ -72,8 +72,7 @@ namespace Lunex {
 		m_Distance = 0.0f;
 		m_Drawn = false;
 		if (m_Renderer) { m_Renderer->SetPreviewModel(Model::CreateSphere(4)); m_Renderer->SetSubmeshMaterials({}); }
-		m_Yaw = 0.6f; m_Pitch = 0.35f; m_Zoom = 1.0f;
-		m_Pan = glm::vec2(0.0f);
+		LookAgain();
 	}
 
 	void ModelPreview::Draw(const glm::mat4& transform, const ImVec2& size, bool useMaterials) {
@@ -111,11 +110,16 @@ namespace Lunex {
 		const float distance = shown / std::sin(glm::radians(MaterialPreviewRenderer::kFieldOfView) * 0.5f) * 1.15f / std::min(aspect, 1.0f) * m_Zoom;
 
 		HandleMouse(distance);
+		if (m_Spin != 0.0f && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_Yaw += glm::radians(m_Spin) * ImGui::GetIO().DeltaTime;
+		const bool outdoors = m_Outdoors.On && RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;
+		const float ground = m_Min.y < 0.0f && m_Max.y > 0.0f ? 0.0f : m_Min.y;
+		// (over the ground, not under it)
+		if (outdoors && m_Outdoors.Ground) m_Pitch = std::max(m_Pitch, std::asin(glm::clamp((ground + distance * 0.02f - (m_Min.y + m_Max.y) * 0.5f) / distance, -1.0f, 1.0f)));
 
 		// The camera stays and the model turns, so the light is always on the side one sees
 		const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), m_Pitch, glm::vec3(1, 0, 0)) * glm::rotate(glm::mat4(1.0f), -m_Yaw, glm::vec3(0, 1, 0));
 		const glm::mat4 place = glm::translate(glm::mat4(1.0f), glm::vec3(m_Pan * radius, 0.0f)) * turn * glm::translate(glm::mat4(1.0f), -(m_Min + m_Max) * 0.5f);
-		const float nearClip = std::max(distance - radius * 1.6f, distance * 0.01f), farClip = distance + radius * 2.5f;
+		const float nearClip = outdoors ? distance * 0.02f : std::max(distance - radius * 1.6f, distance * 0.01f), farClip = outdoors ? std::max(distance + radius * 8.0f, 600.0f) : distance + radius * 2.5f;
 		m_ViewProjection = glm::perspective(glm::radians(MaterialPreviewRenderer::kFieldOfView), aspect, nearClip, farClip) *
 			glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -distance)) * place;
 		const glm::mat3 back = glm::transpose(glm::mat3(turn));
@@ -123,7 +127,9 @@ namespace Lunex {
 		m_Toward = back * glm::vec3(0, 0, 1);
 
 		const bool colored = useMaterials && m_ShowMaterials && !m_Materials.empty();
-		m_Renderer->SetResolution(static_cast<uint32_t>(m_Size.x), static_cast<uint32_t>(m_Size.y));
+		// (leaves and twigs are thinner than a pixel: outdoors each one is the middle of several)
+		const float finer = outdoors ? std::clamp(std::sqrt(4.0e6f / std::max(m_Size.x * m_Size.y, 1.0f)), 1.0f, 2.0f) : 1.0f;
+		m_Renderer->SetResolution(static_cast<uint32_t>(m_Size.x * finer), static_cast<uint32_t>(m_Size.y * finer));
 		const float scale = std::cbrt(std::abs(glm::determinant(glm::mat3(transform))));
 		if (m_ShowDetail && !m_Detail.HasModel()) m_Detail.Start(m_Model);
 		m_Renderer->SetPreviewModel(m_ShowDetail ? m_Detail.At(m_Distance, scale) : m_Model);
@@ -132,6 +138,26 @@ namespace Lunex {
 		m_Renderer->SetWireframe(m_ShowTriangles);
 		m_Renderer->SetSubmeshMaterials(colored ? m_Materials : std::vector<Ref<MaterialAsset>>{});
 		m_Renderer->SetView(place * glm::translate(glm::mat4(1.0f), -walked) * transform, distance, nearClip, farClip);
+		if (outdoors) {
+			// There the camera moves, not the world
+			MaterialPreviewRenderer::Stage stage;
+			stage.View = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -distance)) * place;
+			stage.Near = nearClip; stage.Far = farClip;
+			stage.Ground = m_Outdoors.Ground;
+			stage.GroundHeight = ground;
+			stage.GroundSize = std::max(radius * 14.0f, 40.0f);
+			if (glm::length(m_Outdoors.Wind) > 0.01f) {
+				m_AirTime = std::fmod(m_AirTime + ImGui::GetIO().DeltaTime, 7200.0);
+				const glm::vec4 now(m_Outdoors.Wind, static_cast<float>(m_AirTime));
+				const glm::vec4 before = m_Air ? (*m_Air)[0][0] : now;
+				m_Air = std::make_shared<std::vector<glm::mat4>>(1, glm::mat4(0.0f));   // (the frame before still has its own)
+				(*m_Air)[0][0] = now; (*m_Air)[0][1] = before;
+				stage.Wind = m_Air;
+			}
+			m_Renderer->SetView(glm::translate(glm::mat4(1.0f), -walked) * transform, distance, nearClip, farClip);
+			m_Renderer->SetStage(stage);
+		}
+		else m_Renderer->SetStage(std::nullopt);
 		m_Renderer->RenderPreview(m_Gray);
 		if (const uint32_t image = m_Renderer->GetPreviewTextureID())
 			dl->AddImageRounded((ImTextureID)(intptr_t)image, m_Origin, end, ImVec2(0, 1), ImVec2(1, 0), IM_COL32_WHITE, 4.0f);
@@ -147,6 +173,7 @@ namespace Lunex {
 		// What is shown
 		const ImVec2 after = ImGui::GetCursorScreenPos();
 		ImGui::SetCursorScreenPos(ImVec2(m_Origin.x + 8.0f, m_Origin.y + 8.0f));
+		if (m_ShowButtons) {
 		ImGui::BeginDisabled(!useMaterials || m_Materials.empty());
 		Toggle("Materials", m_ShowMaterials, "The materials of the file, or plain gray to look at the shape");
 		ImGui::EndDisabled();
@@ -159,6 +186,7 @@ namespace Lunex {
 			Toggle("Triangles", m_ShowTriangles, "The edges of its triangles");
 			ImGui::SameLine(0, 4);
 			Toggle("Distance", m_ShowDetail, "How it is drawn from far away: with fewer triangles, where the difference is less than a pixel");
+		}
 		}
 		float bottom = m_Origin.y + m_Size.y - ImGui::GetTextLineHeight() - 14.0f;   // (over the line of help)
 		if (m_ShowDetail) DrawDetailBar(scale, bottom);
@@ -251,7 +279,7 @@ namespace Lunex {
 		}
 		if (!ImGui::IsItemHovered()) return;
 		if (io.MouseWheel != 0.0f) m_Zoom = std::clamp(m_Zoom * std::pow(0.88f, io.MouseWheel), 0.05f, 20.0f);
-		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { m_Yaw = 0.6f; m_Pitch = 0.35f; m_Zoom = 1.0f; m_Pan = glm::vec2(0.0f); }
+		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) LookAgain();
 	}
 
 	// ============================================================================

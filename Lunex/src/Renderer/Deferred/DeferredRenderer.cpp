@@ -145,6 +145,7 @@ namespace Lunex {
 
 		// Meshes of the view as drawn, for the motion blur of the next frame
 		MeshMotionTracker Motion;
+		LodView Lod;   // of the camera
 
 		// ========== STATISTICS ==========
 		DeferredRenderer::Statistics Stats;
@@ -257,6 +258,8 @@ namespace Lunex {
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(DeferredRendererData::CameraData));
 		s_Data.CameraFrustum = ViewFrustum::FromViewProjection(s_Data.CameraBuffer.ViewProjection);
 		s_Data.Motion.BeginView();
+		Mesh::NewFrame();
+		s_Data.Lod = LodView::ForCamera(s_Data.ProjectionMatrix, s_Data.CameraPosition, static_cast<float>(s_Data.GBuffer.GetHeight()));
 
 		// Bind shadow atlas for reading
 		ShadowSystem::Get().BindForSceneRendering();
@@ -276,6 +279,8 @@ namespace Lunex {
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(DeferredRendererData::CameraData));
 		s_Data.CameraFrustum = ViewFrustum::FromViewProjection(s_Data.CameraBuffer.ViewProjection);
 		s_Data.Motion.BeginView();
+		Mesh::NewFrame();
+		s_Data.Lod = LodView::ForCamera(s_Data.ProjectionMatrix, s_Data.CameraPosition, static_cast<float>(s_Data.GBuffer.GetHeight()));
 
 		ShadowSystem::Get().BindForSceneRendering();
 	}
@@ -323,11 +328,11 @@ namespace Lunex {
 					continue;
 				}
 			}
-			if (bindMeshTextures) mesh->Draw(shader);
-			else mesh->DrawGeometry();
+			const int level = mesh->LevelFor(transform, s_Data.Lod);
+			const uint32_t drawn = bindMeshTextures ? mesh->Draw(shader, level) : mesh->DrawGeometry(level);
 			s_Data.Stats.GeometryDrawCalls++;
 			s_Data.Stats.MeshCount++;
-			s_Data.Stats.TriangleCount += static_cast<uint32_t>(mesh->GetIndices().size()) / 3;
+			s_Data.Stats.TriangleCount += drawn / 3;
 		}
 	}
 
@@ -502,6 +507,7 @@ namespace Lunex {
 		for (size_t i = 0; i < meshes.size(); i++) {
 			if (IsSubmeshCulled(meshes[i], transform)) continue;
 
+			const int level = meshes[i]->LevelFor(transform, s_Data.Lod);
 			Ref<MaterialAsset> submeshMaterial = meshComponent.GetSubmeshMaterial(static_cast<uint32_t>(i));
 			if (submeshMaterial && IsForwardMaterial(submeshMaterial)) {
 				QueueForward(transform, meshComponent, submeshMaterial, nullptr, static_cast<int>(i), entityID, bones);
@@ -510,7 +516,7 @@ namespace Lunex {
 			if (submeshMaterial) {
 				FillMaterialBuffer(submeshMaterial->GetUniformData());
 				if (Ref<Shader> graphShader = BindGraphMaterial(submeshMaterial, nullptr)) {
-					meshes[i]->DrawGeometry();
+					meshes[i]->DrawGeometry(level);
 					s_Data.Stats.GeometryDrawCalls++;
 					s_Data.Stats.MeshCount++;
 					continue;
@@ -521,7 +527,7 @@ namespace Lunex {
 			else if (fallback) {
 				FillMaterialBuffer(fallback->GetUniformData());
 				if (Ref<Shader> graphShader = BindGraphMaterial(fallback->GetBaseAsset(), fallback)) {
-					meshes[i]->DrawGeometry();
+					meshes[i]->DrawGeometry(level);
 					s_Data.Stats.GeometryDrawCalls++;
 					s_Data.Stats.MeshCount++;
 					continue;
@@ -534,10 +540,10 @@ namespace Lunex {
 				for (int slot = 0; slot < 8; slot++) Texture2D::UnbindSlot(slot);
 			}
 
-			meshes[i]->Draw(s_Data.GeometryShader);
+			const uint32_t drawn = meshes[i]->Draw(s_Data.GeometryShader, level);
 			s_Data.Stats.GeometryDrawCalls++;
 			s_Data.Stats.MeshCount++;
-			s_Data.Stats.TriangleCount += static_cast<uint32_t>(meshes[i]->GetIndices().size()) / 3;
+			s_Data.Stats.TriangleCount += drawn / 3;
 		}
 	}
 
@@ -680,7 +686,7 @@ namespace Lunex {
 		const bool contact = postProcessActive && pp.EnableContactShadows;
 		s_Data.PostProcessControlBuffer.ContactLength = contact ? pp.ContactShadowLength : 0.0f;
 		s_Data.PostProcessControlBuffer.ContactThickness = pp.ContactShadowThickness;
-		s_Data.PostProcessControlBuffer.ContactStrength = 1.0f;
+		s_Data.PostProcessControlBuffer.ContactStrength = pp.ContactShadowThin ? pp.ContactShadowStrength : -pp.ContactShadowStrength;
 		s_Data.PostProcessControlUniformBuffer->SetData(&s_Data.PostProcessControlBuffer, sizeof(DeferredRendererData::PostProcessControlData));
 
 		// Bind G-Buffer textures for sampling
@@ -753,10 +759,10 @@ namespace Lunex {
 	static void DrawForwardItem(const DeferredRendererData::ForwardItem& item) {
 		const auto& meshes = item.Mesh->DrawnModel()->GetMeshes();
 		auto draw = [&](const Ref<Mesh>& mesh) {
-			mesh->DrawGeometry();
+			const uint32_t drawn = mesh->DrawGeometry(mesh->LevelFor(item.Transform, s_Data.Lod));
 			s_Data.Stats.GeometryDrawCalls++;
 			s_Data.Stats.MeshCount++;
-			s_Data.Stats.TriangleCount += static_cast<uint32_t>(mesh->GetIndices().size()) / 3;
+			s_Data.Stats.TriangleCount += drawn / 3;
 		};
 		if (item.Submesh >= 0) {
 			if (item.Submesh < static_cast<int>(meshes.size())) draw(meshes[item.Submesh]);
@@ -998,8 +1004,10 @@ namespace Lunex {
 				if (!item.Mesh || !item.Mesh->DrawnModel()) continue;
 				UploadTransform(item.Transform, *item.Mesh, item.EntityID, item.HasBones ? &item.Bones : nullptr);
 				const auto& meshes = item.Mesh->DrawnModel()->GetMeshes();
-				if (item.Submesh >= 0) { if (item.Submesh < static_cast<int>(meshes.size())) meshes[item.Submesh]->DrawGeometry(); }
-				else for (const auto& mesh : meshes) mesh->DrawGeometry();
+				// (the levels of the color pass: its depth must match)
+				const auto draw = [&](const Ref<Mesh>& mesh) { mesh->DrawGeometry(mesh->LevelFor(item.Transform, s_Data.Lod)); };
+				if (item.Submesh >= 0) { if (item.Submesh < static_cast<int>(meshes.size())) draw(meshes[item.Submesh]); }
+				else for (const auto& mesh : meshes) draw(mesh);
 			}
 			glNamedFramebufferDrawBuffers(fbo, 8, all);
 			glDepthMask(GL_TRUE);

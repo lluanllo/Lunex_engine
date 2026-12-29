@@ -61,7 +61,7 @@ Exported games rewrite absolute paths (see [Export](#export)).
 | `.lurig` | rig: constraints, IK, drivers | `RigAsset` | rig inspector | rig inspector | `RigComponent::RigAsset` |
 | `.luanimgraph` | animation graph | `AnimGraphAsset` | New > Animation Graph, Animator inspector | graph panel | `AnimatorComponent::Graph` |
 | `.lugeo` | geometry node graph | `Lunex/src/Geometry/Asset/GeometryNodesAsset.h` | New > Geometry Nodes | node panel | `GeometryNodesComponent::GraphPath` |
-| `.lunature` | recipe of a plant, a rock or a crystal | `Lunex/src/Nature/NatureAsset.h` | New > Nature, + Create > Nature (53 made) | Nature panel | `NatureComponent::Recipe`, scatter brush |
+| `.lunature` | recipe of a plant, a rock or a crystal | `Lunex/src/Nature/NatureAsset.h` | New > Nature, + Create > Nature (59 made) | Nature panel | `NatureComponent::Recipe`, scatter brush |
 | `.lublueprint` | visual script | `BlueprintAsset` in `Lunex/src/Scripting/Blueprint/Blueprint.h` | New > Blueprint | blueprint editor | `BlueprintComponent::BlueprintPath` |
 | `.lubehavior` | behavior tree and blackboard | `BehaviorTree` in `Lunex/src/AI/BehaviorTree.h` | New > Behavior Tree | tree editor | `BehaviorTreeComponent::Tree` |
 | `.lusequence` | cinematic | `Sequence` in `Lunex/src/Cinematics/Sequence.h` | New > Sequence | sequencer | `SequenceComponent::Sequence` |
@@ -187,7 +187,7 @@ Follow Decimate (`Geo.Decimate`): in the category's Register function (`Lunex/sr
 
 ## Nature: plants, rocks and crystals
 
-A `.lunature` is a `Nature::Recipe` (`Lunex/src/Nature/Recipe.h`): a tree of parts, each of a kind (`Kind`: Stem, Leaf, Body, Plate, Rock, Crystal) that puts its pieces on the ground or on the pieces of another part. A grass blade is one part; the oak is trunk, limbs, branches, twigs and leaves.
+A `.lunature` is a `Nature::Recipe` (`Lunex/src/Nature/Recipe.h`): a tree of parts, each of a kind (`Kind`: Stem, Leaf, Body, Plate, Rock, Crystal, Model) that puts its pieces on the ground or on the pieces of another part. A grass blade is one part; the oak is trunk, limbs, branches, twigs and leaves.
 
 - **Values.** `Lunex/src/Nature/Params.cpp` describes every one (name, group, limits, usual value, the kinds that have it). The panel, the file and the builder read that table: a new value is one line there and its use in `Lunex/src/Nature/Parts/`. The file has only what differs from the usual value.
 - **Building.** `Nature::Build` (`Lunex/src/Nature/Builder.h`) has no state and no GPU: it runs on a worker (`Nature::Growing`), can be stopped, and the same recipe and seed give the same shape. `Nature::Finish` makes the model on the graphics thread. `Nature::Garden` shares one result between all the entities with the same file and variation.
@@ -196,8 +196,14 @@ A `.lunature` is a `Nature::Recipe` (`Lunex/src/Nature/Recipe.h`): a tree of par
 - **A new species** is a function in `Lunex/src/Nature/Presets.cpp`; `Lunex-Tests/src/suites/NatureTests.cpp` builds them all. With `NATURE_OBJ=<folder>` the suite also writes each one as OBJ.
 - **Scans.** 44 folders `Lunex-Editor/assets/nature/<Name>/`, about 69 MB, all CC0 from ambientCG and Poly Haven, listed in `SOURCES.md`; `scan.yaml` says what each one is. 19 are skins (bark and stone): a repeating photograph with its `relief.pgm`, whose height shapes the mesh itself (`Parts/Stem.cpp`, `Parts/Rock.cpp`). 25 are cuts (leaves, petals, grass, twigs): their outlines in `cuts.txt` are real triangles in three levels, not cards.
 - **Photo of a part.** A part names its scan in `Part::Scan` (`Recipe.h`), chosen with Photo in the panel. "Its own colour" (`P::Tint`) goes from the photograph to the colors of the part. "None: drawn" uses the drawn `Pattern`.
-- **Your own scan.** A folder with those files anywhere in the assets of the project shows up in the picker (`ScanPicker::Look`). `scripts/nature/make_scans.py <downloads> <output> [name...]` made the built-in ones and documents the files. The export packs the folder of each scan in use (`GameExporter.cpp`).
+- **Your own scan.** A folder with those files anywhere in the assets of the project shows up in the picker (`ScanPicker::Look`). `scripts/nature/make_scans.py <downloads> <output> [name...]` made the built-in ones and documents the files. The export packs the folder of each scan in use (`GameExporter.cpp`). `assets/nature/Moss` (`Nature::kMossScan`) goes with any recipe, because the materials use it without naming it in a file.
+- **Wood.** What happened to a stem is in its values (`struct Wood` in `Parts/Stem.cpp`): knots and holes of lost branches, cracks of drying, bark that fell (`P::Bare`: that skin goes to a surface of its own, `Skin::Bare`), splinters, twisted fibres. Tunnel empties it from its ends and Open tears a side of it: both need an end that is Sawn or Broken (`IsOpen` in `Recipe.h`). The hollow ones give their walls to the collision (`Shape::Walls`), so one can crawl through.
+- **Rocks.** `Parts/Rock.cpp` carves a field; Fused, Flakes and Chips give joined stones, broken layers and struck edges. Only the largest piece is kept: nothing floats.
+- **3D models as parts.** `Kind::Model` puts a `.lumesh` (`Part::Mesh`) wherever a leaf could go (`Parts/Placed.cpp`), with its own materials.
+- **From an atlas.** In the photo picker, New From Pictures (`ScanMakerWindow`, `Lunex/src/Nature/ScanMaker.h`) makes a scan of your images: it finds the pieces of an atlas, cuts their outlines in three levels and writes the folder in the project. Flat twigs with `P::Cross` 2 or 3 make a whole branch of crossed cards.
+- **Careful with `Workshop::SurfaceOf`.** It may add a surface: a `Surface&` taken before is no longer good.
 - **Geometry nodes.** The node Nature (`Geo.Nature`, category Input: Recipe, Variation, Size, Detail, As Instance) gives the mesh of a recipe with its materials (`Lunex/src/Nature/NatureGeometry.h`); As Instance gives one instance to put on points. The result is one realized mesh, without wind and without the plant's own levels or voxels, so many copies weigh a lot: for a forest use the scatter brush.
+- **Hair.** `Lunex/src/Nature/Hair.h` (`GrowHair`) puts strands, cards of a scan, 3D models or a whole recipe on the skin of any mesh: see `HairComponent` in the [ECS guide](ECS_GUIDE.md).
 - **Foliage.** The leaves and stems of a plant are marked with `Mesh::SetFoliage`: see voxel foliage in the [Rendering guide](RENDERING_GUIDE.md).
 
 ## Animation

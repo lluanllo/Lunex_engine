@@ -89,6 +89,8 @@ namespace Lunex {
 		// its shadow map is too coarse for
 		bool  EnableContactShadows = true;
 		float ContactShadowLength = 0.3f;      // world units
+		float ContactShadowStrength = 1.0f;
+		bool  ContactShadowThin = true;        // leaves and grass are as thin as they look, instead of Thickness
 		float ContactShadowThickness = 0.2f;   // world units: what is thinner lets the light through behind it
 
 		// Screen-space global illumination (one bounce of the visible scene)
@@ -155,7 +157,7 @@ namespace Lunex {
 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) X(EnableVignette) X(VignetteIntensity) \
 		X(VignetteRoundness) X(VignetteSmoothness) X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) \
 		X(Exposure) X(Gamma) X(EnableEyeAdaptation) X(EyeAmount) X(EyeDarkStops) X(EyeBrightStops) X(EyeSpeedToLight) X(EyeSpeedToDark) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
-		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(ProbeGI) X(ProbeSpacing) X(ProbeRays) X(ProbeBudget) X(TracedCaustics) X(TracedReflections) X(TracedReflectionRoughness) X(TracedReflectionIntensity) X(TracedReflectionsFullSize) X(BloomSource) \
+		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(ContactShadowStrength) X(ContactShadowThin) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(ProbeGI) X(ProbeSpacing) X(ProbeRays) X(ProbeBudget) X(TracedCaustics) X(TracedReflections) X(TracedReflectionRoughness) X(TracedReflectionIntensity) X(TracedReflectionsFullSize) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \
 		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend) X(DlssQuality) X(DlssModel) X(FrameGeneration) \

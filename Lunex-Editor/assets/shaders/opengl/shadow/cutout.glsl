@@ -30,9 +30,10 @@ layout(std140, binding = 6) uniform ShadowDepthData {
 	vec4 u_Tint;
 };
 
+#include "../../shared/nature_wind.glsl"
 #include "../lib/dualquat.glsl"
 mat4 GetSkinMatrix() {
-	if (u_Skinned == 0) return mat4(1.0);
+	if (u_Skinned != 1) return mat4(1.0);   // 2: a plant in the wind, whose record is u_Bones[0]
 	if (dot(a_BoneWeights, vec4(1.0)) + dot(a_BoneWeights2, vec4(1.0)) <= 0.0) return mat4(1.0);   // unweighted: rigid
 	if (IsDualQuat(u_Bones[a_BoneIDs.x])) {   // Preserve Volume
 		DualBlend o = DualStart();
@@ -55,6 +56,7 @@ layout(location = 4) out mat3 v_TBN;
 void main() {
 	mat4 skin = GetSkinMatrix();
 	vec4 world = u_Model * (skin * vec4(a_Position, 1.0));
+	if (u_Skinned == 2) world.xyz += PlantWind(u_Bones[0][0], world.xyz, u_Model[3].xyz, length(u_Model[1].xyz), a_Color);
 	v_Pos = world.xyz;
 	v_UV = a_TexCoords;
 	v_UV1 = a_TexCoords1;

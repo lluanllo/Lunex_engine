@@ -99,11 +99,44 @@ namespace Lunex::VulkanScene::Passes {
 			if (!xray) Clusters(pc, data, lists, pipes.ClusterWirePipe, false);
 		}
 
+		// Weight paint of a mesh without skeleton: the values of the group, in this frame's buffer, as a second stream
+		// of the vertices. The whole mesh is drawn (its levels of detail and clusters index the same vertices)
+		void WeightPaintStatic(PassContext& pc, const SceneFrameData& data) {
+			const VulkanRenderView& view = pc.View;
+			const ScenePipelines& pipes = pc.Pipelines();
+			if (!pipes.WeightStaticPipe) return;
+			std::vector<VkDeviceSize> offsets;
+			VkDeviceSize size = 0;
+			for (const auto& [mesh, values] : *view.WeightValues) { offsets.push_back(size); size += values.size() * sizeof(float); }
+			if (size == 0) return;
+			DynamicBuffer& buffer = pc.Frame.PaintWeights;
+			buffer.Ensure(size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+			for (size_t i = 0; i < view.WeightValues->size(); i++) {
+				const std::vector<float>& values = (*view.WeightValues)[i].second;
+				std::memcpy(static_cast<char*>(buffer.Buf.Memory.Mapped) + offsets[i], values.data(), values.size() * sizeof(float));
+			}
+			bool bound = false;
+			ForEachVisible(data, [&](const DrawItem& d) {
+				if (d.Entity != view.WeightEntity || d.Skinned) return;
+				for (size_t i = 0; i < view.WeightValues->size(); i++) {
+					const auto& [mesh, values] = (*view.WeightValues)[i];
+					if (mesh != d.Mesh->MeshID || values.size() != d.Mesh->VertexCount) continue;
+					if (!bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.WeightStaticPipe); bound = true; }
+					vkCmdBindVertexBuffers(pc.Cmd, 1, 1, &buffer.Buf.Handle, &offsets[i]);
+					PushDraw(pc, { d.Model, view.WeightZeroBlack ? 0x10000 : 0, d.Entity });
+					DrawGeometry(pc.Cmd, d, 1, 0, kLodFull);
+					break;
+				}
+			});
+		}
+
 		// Weight paint: the painted mesh with the weights of the active bone (Blender's ramp)
 		void WeightPaint(PassContext& pc, const SceneFrameData& data) {
 			const VulkanRenderView& view = pc.View;
 			const ScenePipelines& pipes = pc.Pipelines();
-			if (view.WeightEntity < 0 || !pipes.WeightPipe) return;
+			if (view.WeightEntity < 0) return;
+			if (view.WeightValues) { WeightPaintStatic(pc, data); return; }
+			if (!pipes.WeightPipe) return;
 			bool bound = false;
 			ForEachVisible(data, [&](const DrawItem& d) {
 				if (d.Entity != view.WeightEntity || !d.Skinned) return;

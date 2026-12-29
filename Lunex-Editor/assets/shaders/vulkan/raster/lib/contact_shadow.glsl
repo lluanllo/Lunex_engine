@@ -1,7 +1,7 @@
 // Contact shadows: a short ray from the surface towards the light through the depth buffer. It catches
 // what the shadow map is too coarse for (feet on the floor, small objects, creases). Screen passes only.
 // Needs: frame.glsl (F.ContactShadow: x length in world units (0 = off), y thickness of what the depth
-// buffer shows, z strength)
+// buffer shows, z strength, w 1 = thin things are thin)
 
 // Distance along the view of a depth buffer value (GL clip space z)
 float ViewDistance(float ndcZ) {
@@ -55,7 +55,7 @@ float ContactShadow(sampler2D depth, vec3 P, vec3 N, vec3 L) {
 		float scene = ViewDistance(texelFetch(depth, at, 0).r * 2.0 - 1.0);
 		float behind = ViewDistance(ndc.z) - scene;
 		// Behind what the pixel shows, but not so far that it passes behind it
-		if (behind > bias && behind < thickness && IsDeep(depth, at, scene, behind, behind / max(pixel, 1e-6), ivec2(F.Viewport.xy))) {
+		if (behind > bias && behind < thickness && (F.ContactShadow.w < 0.5 || IsDeep(depth, at, scene, behind, behind / max(pixel, 1e-6), ivec2(F.Viewport.xy)))) {
 			// Hits far along the ray and near the screen edge fade out
 			vec2 edge = min(uv, 1.0 - uv) * 20.0;
 			float fade = (1.0 - t * t) * clamp(min(edge.x, edge.y), 0.0, 1.0) * reach;

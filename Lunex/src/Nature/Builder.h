@@ -28,7 +28,11 @@
 
 namespace Lunex::Nature {
 
-	enum class Skin : uint8_t { Outside, Inside };   // Inside: where it was cut or broken
+	enum class Skin : uint8_t { Outside, Inside, Bare, Slots };   // Inside: where it was cut or broken. Bare: wood without its bark
+
+	// A model has as many as materials: Outside, and from Slots on
+	inline Skin SkinOf(int slot) { return slot == 0 ? Skin::Outside : static_cast<Skin>(static_cast<int>(Skin::Slots) + slot - 1); }
+	inline int SlotOf(Skin skin) { return skin < Skin::Slots ? 0 : static_cast<int>(skin) - static_cast<int>(Skin::Slots) + 1; }
 
 	struct Surface {
 		uint32_t Part = 0;                     // Id
@@ -38,6 +42,7 @@ namespace Lunex::Nature {
 		// From far (Parts/Far.cpp): its own vertices come after the first `Near`. Empty: any simplification does
 		MeshLods Far;
 		size_t Near = 0;
+		bool Thin = false;                     // strands: no voxel is as narrow as they are
 	};
 
 	// Where things of the panel can be grabbed, and what the collision of a trunk is made from
@@ -50,6 +55,7 @@ namespace Lunex::Nature {
 		std::vector<Surface> Surfaces;
 		std::vector<Grip> Grips;
 		std::vector<Segment> Trunks;           // of the stems on the ground
+		std::vector<glm::vec3> Walls;          // three by three: of the hollow ones, coarse, for the collision
 		std::vector<std::pair<uint32_t, uint32_t>> Pieces;   // Id of a part, and how many it has
 		glm::vec3 Min{ 0.0f }, Max{ 0.0f };
 		size_t Triangles = 0;

@@ -13,6 +13,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Gather/GasGatherer.h"
 #include "Renderer/Water/WaterSurface.h"
 #include "Renderer/Lighting/LightClusters.h"
+#include "Renderer/RenderOptions.h"
 #include "Renderer/Quality.h"
 #include "Renderer/Shadows/ShadowSystem.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
@@ -84,7 +85,7 @@ namespace Lunex {
 		// The meshes, knowing whether they get triangle groups: it is decided when each one is uploaded, and a game uploads those of its first scene before any image
 		GpuMeshCache& WithClusters() {
 			SceneResources& r = Resources();
-			r.Meshes.SetClusters(r.Clusters.IsAvailable());
+			r.Meshes.SetClusters(r.Clusters.IsAvailable(), static_cast<size_t>(RenderOptions::Get().ClusterMinTriangles));
 			return r.Meshes;
 		}
 	}
@@ -356,10 +357,12 @@ namespace Lunex {
 		FrameProfiler::End();
 		if (view.Draw2D) m_2DBatches.clear();
 
-		// Free geometry nobody drew for a while
+		// Free geometry that is gone, or that nobody drew for a while
+		r.Meshes.EvictGone();
 		if ((r.FrameCounter & (kMeshEvictionPeriod - 1)) == 0) r.Meshes.EvictUnused(r.FrameCounter, kMeshMaxAge);
+		tracer.ForgetMeshes(r.Meshes.TakeFreed());
 		stats.CpuMs = std::chrono::duration<float, std::milli>(std::chrono::high_resolution_clock::now() - t0).count();
-		if (mainView) m_Stats = stats;
+		if (mainView) { stats.ClusteredMeshes = r.Meshes.CountClustered(); m_Stats = stats; }
 	}
 
 	// ============================================================================

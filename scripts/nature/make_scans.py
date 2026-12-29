@@ -253,7 +253,7 @@ def skin(root, name, spec, size=2048):
     return fit(color.astype(np.float32), 1), fit(normal, 1), fit(np.stack([ao, rough, height], -1), 2)
 
 def mean(color, where=None):
-    c = color ** 2.2; c = c[where] if where is not None else c.reshape(-1, 3)
+    c = np.clip(color, 0.0, 1.0) ** 2.2; c = c[where] if where is not None else c.reshape(-1, 3)
     return '[%.4f, %.4f, %.4f]' % tuple(c.mean(0))
 
 def cover(cuts, mask):

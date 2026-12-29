@@ -56,7 +56,7 @@ namespace Lunex::VulkanScene {
 		glm::vec4 VolScatter{ 0.0f }, VolAbsorb{ 0.0f }, VolEmission{ 0.0f }, VolHeight{ 0.0f };
 		// Diffuse light of the environment: IrradianceSH coefficients (rgb), raster/lib/shading.glsl EnvIrradiance
 		glm::vec4 EnvSH[9]{};
-		glm::vec4 ContactShadow{ 0.0f };   // x length (world, 0 = off), y thickness, z strength
+		glm::vec4 ContactShadow{ 0.0f };   // x length (world, 0 = off), y thickness, z strength, w 1 = thin things are thin
 		// Lights per cluster of the view (Renderer/Lighting/LightClusters): cols, rows, slices, 1 = in use; near, slices / log(far / near)
 		glm::vec4 Clusters{ 0.0f }, ClusterDepth{ 0.0f };
 		// Light probes around the camera (Lighting/ProbeVolume, raster/lib/probes.glsl): probes per axis + 1 = in use;

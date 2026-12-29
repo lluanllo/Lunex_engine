@@ -8,6 +8,7 @@
 #include "Project/Project.h"
 #include "Resources/Mesh/Model.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
+#include "Nature/Grown.h"
 #include "Nature/NatureGeometry.h"
 
 #include <algorithm>
@@ -121,12 +122,23 @@ namespace Lunex {
 
 		Scene& scene = *m_Context->OwningScene;
 		entt::registry& registry = *m_Context->Registry;
+		// The vertex groups go with the input: other ones, other geometry
+		const auto* groups = registry.try_get<SkinWeightsComponent>(e);
+		if (const uint64_t revision = groups ? groups->Revision : 0; revision != state.SourceGroups) {
+			state.SourceGroups = revision;
+			state.SourceGeometry.reset();
+		}
 		const uint64_t key = GeometryEvaluation::Key(GeometryEvaluation::Gather(scene, registry, e, component, *asset, state.Dependencies, false),
 			state.UsesTime, state.Dependencies);
 		if (state.Result && key == state.Key) return;
 
 		// The input as geometry: once per input, when it is first evaluated
-		if (!state.SourceGeometry) state.SourceGeometry = GeometryEvaluation::GeometryOf(state.Source, mesh.ImportedMaterials);
+		// (that of a plant knows its materials, its mesh does not)
+		if (const auto* nature = registry.try_get<NatureComponent>(e); !state.SourceGeometry && nature && nature->Shown && nature->Shown->Shown == state.Source) {
+			Nature::OpenModelsOf(nature->Recipe);
+			state.SourceGeometry = Nature::GeometryOf(nature->Recipe, nature->Variation, 1.0f, 1.0f);
+		}
+		if (!state.SourceGeometry) state.SourceGeometry = GeometryEvaluation::GeometryOf(state.Source, mesh.ImportedMaterials, groups ? &groups->Weights : nullptr);
 		// The first result is waited for: the entity never shows its bare mesh
 		const bool wait = !state.Result;
 		std::shared_ptr<GeometryEvaluationJob> job = GeometryEvaluationJob::Start(
