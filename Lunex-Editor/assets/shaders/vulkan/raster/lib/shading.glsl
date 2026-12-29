@@ -45,13 +45,25 @@ vec3 Env(vec3 d, float lod) {
 	return textureLod(uEnv, EnvUV(d), lod).rgb * F.EnvParams.x;
 }
 
+// The environment with the clouds of the sky over it (shared/cloud_dome.glsl): what surfaces reflect. Env alone is the sky behind them
+#include "../../shared/cloud_dome.glsl"
+layout(set = 0, binding = 29) uniform sampler3D uCloudDome;
+layout(set = 0, binding = 30) uniform sampler3D uCloudAmbient;
+vec3 SkySeen(vec3 d, float lod) {
+	vec3 sky = Env(d, lod);
+	if (F.CloudInfo.z < 0.5) return sky;
+	float texel = F.EnvParams.z < 0.5 ? 0.0 : PI / float(textureSize(uEnv, 0).x);   // half of what one covers
+	vec4 clouds = DomeClouds(uCloudDome, d, texel * exp2(lod));
+	return sky * clouds.a + clouds.rgb;
+}
+
 // Specular light of the environment along the GGX lobe of (N, V, roughness), filtered importance sampling
 // (Krivanek & Colbert): a few directions of the lobe, each read from the mip as wide as the part of the lobe
 // it stands for. The lobe stretches at grazing angles like the real one; it turns per pixel (temporal
 // anti-aliasing smooths it). Mirror-like surfaces read their reflection straight
 vec3 EnvSpecularLight(vec3 N, vec3 V, float roughness) {
 	vec3 R = reflect(-V, N);
-	if (F.EnvParams.z < 0.5 || roughness < 0.06) return Env(R, roughness * F.EnvParams.w);
+	if (F.EnvParams.z < 0.5 || roughness < 0.06) return SkySeen(R, roughness * F.EnvParams.w);
 	const int kSamples = 8;
 	float a = roughness * roughness, a2 = a * a;
 	vec3 T = normalize(cross(abs(N.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), N));
@@ -74,10 +86,10 @@ vec3 EnvSpecularLight(vec3 N, vec3 V, float roughness) {
 		float pdf = D_GGX(cosT, roughness) * cosT / (4.0 * max(VdotH, 1e-4));
 		float texel = texelAngle * max(sqrt(max(1.0 - L.y * L.y, 0.0)), 1e-3);   // texels shrink towards the poles
 		float lod = clamp(0.5 * log2(1.0 / (float(kSamples) * pdf * texel)) + 1.0, 0.0, F.EnvParams.w - 1.0);
-		sum += Env(L, lod) * NdotL;
+		sum += SkySeen(L, lod) * NdotL;
 		weight += NdotL;
 	}
-	return weight > 0.0 ? sum / weight : Env(R, roughness * F.EnvParams.w);
+	return weight > 0.0 ? sum / weight : SkySeen(R, roughness * F.EnvParams.w);
 }
 
 // Diffuse light of the environment around n (radiance a white matte surface reflects): spherical
@@ -92,6 +104,12 @@ vec3 EnvIrradiance(vec3 n) {
 		+ F.EnvSH[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0))
 		+ F.EnvSH[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
 	return max(e, vec3(0.0)) * F.EnvParams.x;
+}
+
+// The same with the clouds: an overcast sky is darker above and even all around
+vec3 SkyIrradiance(vec3 n) {
+	vec3 e = EnvIrradiance(n);
+	return F.CloudInfo.z < 0.5 ? e : max(e + textureLod(uCloudAmbient, vec3(DomeUV(n, float(textureSize(uCloudAmbient, 0).x)), 0.5), 0.0).rgb, vec3(0.0));
 }
 
 #include "sun_shadow.glsl"
@@ -109,16 +127,7 @@ float CloudShadow(int light, vec3 p) {
 // Sun light that smoke (gas domains, particles) lets reach p. The map holds, along each ray of the light, how much light the
 // smoke stops and where: the sums of its depth and of its square, so that p can be in the middle of it too
 layout(set = 0, binding = 28) uniform sampler2D uSmokeShadow;
-float SmokeShadow(int light, vec3 p) {
-	if (F.SmokeInfo.y < 0.5 || light != int(F.SmokeInfo.x)) return 1.0;
-	vec3 q = (F.SmokeMap * vec4(p, 1.0)).xyz;
-	if (max(abs(q.x), abs(q.y)) >= 1.0) return 1.0;
-	vec3 m = textureLod(uSmokeShadow, q.xy * 0.5 + 0.5, 0.0).rgb;
-	if (m.x < 1e-4) return 1.0;
-	float middle = m.y / m.x, spread = sqrt(max(m.z / m.x - middle * middle, F.SmokeInfo.z * F.SmokeInfo.z));
-	return exp(-m.x / (1.0 + exp(clamp(1.7 * (middle - q.z) / spread, -40.0, 40.0))));
-}
-#include "octahedral.glsl"
+#include "../../shared/smoke_shadow.glsl"
 #include "probes.glsl"
 
 // Local volumes (smoke, clouds, particle media): they shade what is behind them from the lights
@@ -243,6 +252,18 @@ float gCoat = 0.0, gCoatRough = 0.03; vec3 gCoatTint = vec3(1.0);
 float gSheen = 0.0, gSheenRough = 0.5; vec3 gSheenTint = vec3(1.0);
 vec4 gSubsurface = vec4(0.0);
 float gSunShadow = 1.0;
+// Normal of the face itself, without smoothing nor relief: how the light meets what is in the shadow maps
+// (0: not known, the shading normal is used)
+vec3 gFaceN = vec3(0.0);
+vec3 FaceNormal(vec3 N) { return dot(gFaceN, gFaceN) > 0.5 ? gFaceN : N; }
+// A face that is edge-on to the sun or looks away from it is in its own shadow, and there the shadow map only has
+// stripes. It shows where the smoothed normal says otherwise by far (elsewhere the light is as good as gone, and this
+// would show the faces of a round object). Light that goes through the surface does reach the other side
+float FaceShadow(vec3 N, vec3 L) {
+	if (dot(gFaceN, gFaceN) < 0.5 || gSubsurface.a > 0.0) return 1.0;
+	float face = dot(gFaceN, L);
+	return mix(1.0, smoothstep(0.0, 0.06, face), smoothstep(0.1, 0.3, dot(N, L) - face));
+}
 // Contact shadow towards the sun (deferred lighting: lib/contact_shadow.glsl; 1 elsewhere)
 float gSunContact = 1.0;
 // Screen-space ambient occlusion (deferred lighting; 1 elsewhere): besides the ambient light, it darkens the
@@ -282,6 +303,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	Surface styled = Surface(P, N, V, albedo, F0, metallic, roughness, ao, gl_FragCoord.xy * LnxValues[0].w);
 #endif
 	float NdotV = max(dot(N, V), 1e-4);
+	vec3 faceN = FaceNormal(N);
 	vec3 Lo = vec3(0.0);
 	gSunShadow = 1.0;
 	vec3 energy = SpecularEnergy(F0, roughness, NdotV);
@@ -305,7 +327,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 				if (x >= 1.0) continue;
 				BoxLight b = EvalBoxLight(P, N, V, roughness, l.PosRange.xyz, l.DirType.xyz, l.Axis.xyz, l.Cone.x, range);
 				float shadow = 1.0;
-				if (l.Cone.z >= 0.0 && b.E + b.Spec > 1e-5) shadow = LocalShadowAt(int(l.Cone.z), 3, P, N, l.PosRange.xyz, 2.0 + 14.0 * clamp(b.Size / b.Distance, 0.0, 1.0));
+				if (l.Cone.z >= 0.0 && b.E + b.Spec > 1e-5) shadow = LocalShadowAt(int(l.Cone.z), 3, P, faceN, l.PosRange.xyz, 2.0 + 14.0 * clamp(b.Size / b.Distance, 0.0, 1.0));
 #ifdef LNX_STYLE_LIGHT
 				Lo += LNX_STYLE_LIGHT(styled, LightRay(b.L, l.Color.rgb * l.Color.w * b.Solid / PI, shadow, AREA));
 				continue;
@@ -349,9 +371,9 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 #endif
 		vec3 radiance = l.Color.rgb * l.Color.w * att;
 		float shadow = 1.0;
-		if (sun && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld) * gSunContact; gSunShadow = shadow; }
+		if (sun && F.ShadowParams.x > 0.5) { shadow = FaceShadow(N, Ld); if (shadow > 0.0) shadow *= SunShadow(P, faceN, Ld) * gSunContact; gSunShadow = shadow; }
 		// (a light too faint here to matter needs no shadow)
-		else if (type != 0 && l.Cone.z >= 0.0 && max(radiance.r, max(radiance.g, radiance.b)) > 1e-4) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
+		else if (type != 0 && l.Cone.z >= 0.0 && max(radiance.r, max(radiance.g, radiance.b)) > 1e-4) shadow = LocalShadowAt(int(l.Cone.z), type, P, faceN, l.PosRange.xyz, 1.0);
 		if (type == 0) shadow *= CloudShadow(i, P) * SmokeShadow(i, P);
 		if (volumeCount() > 0) shadow *= VolumeShadow(P, Ld, type == 0 ? 1e4 : length(l.PosRange.xyz - P));
 #ifdef LNX_STYLE_LIGHT
@@ -390,7 +412,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	float Ems = 1.0 - (ab.x + ab.y);
 	vec3 Favg = F0 + (F90Of(F0) - F0) / 21.0;
 	vec3 FmsEms = Ems * FssEss * Favg / (1.0 - Ems * Favg);
-	vec3 irradiance = EnvIrradiance(N);
+	vec3 irradiance = SkyIrradiance(N);
 	vec3 R = gAniso > 0.0 ? AnisoReflect(N, V, roughness, gAniso, gTangent) : reflect(-V, N);
 	vec3 probeIrradiance;
 	vec4 probeReflected;
@@ -398,11 +420,11 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	// The HDRI's reflection: where the probes are not, or saw the sky
 	vec3 envSpecular = vec3(0.0);
 	if (probes < 1.0 || probeReflected.a > 1e-3)
-		envSpecular = gAniso > 0.0 ? Env(R, roughness * F.EnvParams.w) : EnvSpecularLight(N, V, roughness);
+		envSpecular = gAniso > 0.0 ? SkySeen(R, roughness * F.EnvParams.w) : EnvSpecularLight(N, V, roughness);
 	if (probes > 0.0) {
 		irradiance = mix(irradiance, probeIrradiance, probes);
 		// Wide lobes gather the light around them
-		vec3 traced = mix(probeReflected.rgb + probeReflected.a * envSpecular, probeIrradiance, smoothstep(0.5, 1.0, roughness));
+		vec3 traced = mix(probeReflected.rgb + probeReflected.a * envSpecular, probeIrradiance, smoothstep(0.45, 0.85, roughness));
 		envSpecular = mix(envSpecular, traced, probes);
 	}
 	vec3 diffuseIBL = irradiance * albedo * max(1.0 - FssEss - FmsEms, vec3(0.0)) * (1.0 - metallic);
@@ -411,7 +433,12 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	vec3 ambient = diffuseIBL * ao + specIBL * specOcclusion;
 #ifdef LNX_STYLE_AMBIENT
 	ambient = LNX_STYLE_AMBIENT(styled, irradiance, specIBL);
+#ifdef LNX_MIRROR_APART
+	gReflectionWeight = FssEss * specOcclusion;
+	gReflection = envSpecular * gReflectionWeight;
+#else
 	gReflectionWeight = gReflection = vec3(0.0);   // (its reflections are its own: none of the screen)
+#endif
 #else
 	gReflectionWeight = FssEss * specOcclusion;
 	gReflection = envSpecular * gReflectionWeight;
@@ -432,6 +459,9 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		gReflectionWeight *= sunSide;
 		gReflection *= sunSide;
 	}
+#ifdef LNX_MIRROR_APART   // (whoever asked for it adds gReflection)
+	ambient -= gReflection;
+#endif
 #endif
 #ifdef LNX_STYLE_FINISH
 	return LNX_STYLE_FINISH(styled, Lo + ambient);

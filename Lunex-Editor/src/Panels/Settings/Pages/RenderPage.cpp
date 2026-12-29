@@ -10,6 +10,9 @@
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/PostProcess/PostProcessZones.h"
+#include "UI/Controls/PostProcessValueUI.h"
+#include "UI/Icons/Icons.h"
 #include "Renderer/Quality.h"
 #include "Renderer/RenderOptions.h"
 #include "RHI/RHI.h"
@@ -86,6 +89,12 @@ namespace Lunex {
 			PropertySlider("Traced Resolution", quality.TracedResolution, 0.25f, 1.0f, "x %.2f", "Resolution of the path traced image (with DLSS ray reconstruction, a mode of less resolution when this asks for it)");
 			PropertySlider("Raster Resolution", quality.RasterResolution, 0.25f, 1.0f, "x %.2f", "Resolution of the rasterized image when Anti-Aliasing is DLSS or the Lunex upscaler: a mode of less resolution when this asks for it");
 			PropertySlider("Mesh Detail", quality.Detail, 0.0f, 4.0f, "x %.2f", "Levels of detail of the meshes far away (rasterizer on Vulkan): 1 swaps them when the difference is under a pixel, more is finer, 0 always draws them whole");
+			PropertyCheckbox("Virtual Geometry", RenderOptions::Get().VirtualGeometry,
+				"Meshes of thousands of triangles are drawn by groups, each with the triangles its size on screen needs, and those hidden are left out (rasterizer on Vulkan). "
+				"Off: one level of detail for the whole mesh. The view \"Triangle groups\" shows them. Saved with the project");
+			PropertyCheckbox("Voxel Foliage", RenderOptions::Get().VoxelFoliage,
+				"The leaves and twigs of the plants made in Nature turn into voxels from afar: they keep the volume of the crown and cost less (rasterizer on Vulkan). "
+				"Off: fewer and larger leaves. Saved with the project");
 			PropertySlider("Gas Resolution", quality.GasResolution, 0.3f, 1.5f, "x %.2f", "Voxels of fires, smokes and explosions along a side (Vulkan): half of them cost an eighth");
 			bool vsync = Application::Get().GetWindow().IsVSync();
 			if (PropertyCheckbox("VSync", vsync, "Enable vertical synchronization"))
@@ -116,13 +125,31 @@ namespace Lunex {
 				PropertyDropdown("Operator", ppConfig.ToneMapOperator, toneMapOptions, 4, "Tone mapping algorithm");
 				PropertyFloat("Exposure##PP", ppConfig.Exposure, 0.01f, 0.01f, 10.0f, "Exposure multiplier before tone mapping");
 				PropertyFloat("Gamma", ppConfig.Gamma, 0.01f, 1.0f, 3.0f, "Gamma correction value (2.2 = standard sRGB)");
-				PropertyCheckbox("Eye Adaptation", ppConfig.EnableEyeAdaptation, "The exposure follows how bright the image is, a while after it changes: out of a dark place everything dazzles until the eye gets used to it (Vulkan)");
+				PropertyCheckbox("Eye Adaptation", ppConfig.EnableEyeAdaptation, "The exposure follows how bright the image is, a while after it changes: out of a dark place everything dazzles until the eye gets used to it");
 				if (ppConfig.EnableEyeAdaptation) {
 					PropertySlider("Adaptation Amount", ppConfig.EyeAmount, 0.0f, 1.0f, "%.2f", "How much of the difference is made up for: with 1, day and night end up equally bright");
 					PropertySlider("Stops in the Dark", ppConfig.EyeDarkStops, 0.0f, 8.0f, "%.1f", "The most the eye opens in a dark place (each stop doubles the light)");
 					PropertySlider("Stops in the Light", ppConfig.EyeBrightStops, 0.0f, 8.0f, "%.1f", "The most the eye closes in a bright place");
 					PropertySlider("Speed to the Light", ppConfig.EyeSpeedToLight, 0.1f, 10.0f, "%.1f", "How fast the dazzle goes away");
 					PropertySlider("Speed to the Dark", ppConfig.EyeSpeedToDark, 0.1f, 10.0f, "%.1f", "How fast it starts to see in a dark place");
+				}
+				Settings::EndSection();
+			}
+			if (Settings::BeginSection("Color Grading", false)) {
+				TextWrapped("Of all the project. A place can have its own: + Create > Post Process.", TextVariant::Muted);
+				const PostProcessConfig usual;
+				for (const PostProcessField& f : PostProcessZones::Fields()) {
+					if (std::string_view(f.Group) != "Color" || f.Kind == PostProcessField::Type::ToneMapper || std::string_view(f.Name) == "Gamma") continue;   // (above)
+					ImGui::PushID(f.Name);
+					glm::vec3 value = f.Read(ppConfig);
+					BeginPropertyRow(f.Label, f.Help);
+					ImGui::BeginDisabled(value == f.Read(usual));
+					if (RemoveButton("As it was")) f.Write(ppConfig, f.Read(usual));
+					ImGui::EndDisabled();
+					ImGui::SameLine(0.0f, 4.0f);
+					if (PostProcessValue(f, value)) f.Write(ppConfig, value);
+					EndPropertyRow();
+					ImGui::PopID();
 				}
 				Settings::EndSection();
 			}

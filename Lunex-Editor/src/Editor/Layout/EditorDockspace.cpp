@@ -38,6 +38,7 @@ namespace Lunex {
 			ImGuiStyle& style = ImGui::GetStyle();
 			const float minWidth = style.WindowMinSize.x;
 			style.WindowMinSize.x = kMinPanelWidth;
+			EditorLayouts::BuildPending(ImGui::GetID(kDockSpace), ImGui::GetContentRegionAvail());
 			ImGui::DockSpace(ImGui::GetID(kDockSpace), ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_None);
 			style.WindowMinSize.x = minWidth;
 		}

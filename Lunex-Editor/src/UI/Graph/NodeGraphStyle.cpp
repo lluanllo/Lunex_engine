@@ -29,6 +29,7 @@ namespace Lunex::UI {
 			case PinType::Pose:    return ImVec4(0.30f, 0.78f, 0.95f, 1.0f);
 			case PinType::Transition: return ImVec4(0.98f, 0.72f, 0.28f, 1.0f);
 			case PinType::Behavior: return ImVec4(0.72f, 0.76f, 0.82f, 1.0f);
+			case PinType::Sound: return ImVec4(0.96f, 0.50f, 0.66f, 1.0f);
 			default:               return ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
 		}
 	}
@@ -42,6 +43,7 @@ namespace Lunex::UI {
 			{ "Color",     ImVec4(0.427f, 0.412f, 0.153f, 1.0f) },
 			{ "Vector",    ImVec4(0.235f, 0.235f, 0.514f, 1.0f) },
 			{ "Converter", ImVec4(0.141f, 0.384f, 0.514f, 1.0f) },
+			{ "Nature",    ImVec4(0.16f, 0.36f, 0.22f, 1.0f) },
 			{ "Utilities", ImVec4(0.141f, 0.384f, 0.514f, 1.0f) },
 			{ "Displacement", ImVec4(0.235f, 0.235f, 0.514f, 1.0f) },
 			{ "Group",     ImVec4(0.161f, 0.380f, 0.322f, 1.0f) },

@@ -6,6 +6,8 @@
 #include "Events/MouseEvent.h"
 #include "Events/KeyEvent.h"
 
+#include <vector>
+
 struct ImFont;
 
 namespace Lunex {
@@ -35,7 +37,11 @@ namespace Lunex {
 
 			static const InterfaceFonts& Fonts();
 			
-		private:		
+		private:
+			void DrawOtherWindows();   // Vulkan: ShowOtherWindows presents them a frame later
+			void ShowOtherWindows();
+
+			std::vector<unsigned int> m_DrawnWindows;
 			bool m_BlockEvents = true;
 			float m_Time = 0.0f;
 	};

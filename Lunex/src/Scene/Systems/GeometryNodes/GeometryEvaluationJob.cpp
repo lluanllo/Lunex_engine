@@ -3,6 +3,7 @@
 
 #include "Core/JobSystem/JobSystem.h"
 #include "Geometry/Evaluation/GeometryEvaluator.h"
+#include "Nature/NatureGeometry.h"
 
 #include <algorithm>
 
@@ -43,8 +44,11 @@ namespace Lunex {
 
 		// Object Info: the mesh of another entity, its transform relative to this one
 		const glm::mat4 selfInverse = glm::inverse(in.Self);
-		settings.ObjectGeometry = [&](const std::string& name, Geo::GeometrySet& geometry, glm::mat4& transform) {
+		const auto dependsOn = [&out](const std::string& name) {
 			if (std::find(out.Dependencies.begin(), out.Dependencies.end(), name) == out.Dependencies.end()) out.Dependencies.push_back(name);
+		};
+		settings.ObjectGeometry = [&](const std::string& name, Geo::GeometrySet& geometry, glm::mat4& transform) {
+			dependsOn(name);
 			const auto it = in.Objects.find(name);
 			if (it == in.Objects.end()) return false;   // not gathered: known now, read on the next run
 			const GeometryObject& object = it->second;
@@ -56,6 +60,23 @@ namespace Lunex {
 			geometry = *object.Geometry;
 			transform = selfInverse * object.Transform;
 			return true;
+		};
+
+		settings.ObjectTerrain = [&](const std::string& name, TerrainOfScene& terrain) {
+			if (name.empty()) { terrain.Heights = in.Heights; return static_cast<bool>(in.Heights); }
+			dependsOn(name);
+			const auto it = in.Objects.find(name);
+			if (it == in.Objects.end() || !it->second.Heights) return false;
+			terrain.Heights = it->second.Heights;
+			terrain.Transform = selfInverse * it->second.Transform;
+			return true;
+		};
+
+		settings.Nature = [&](const std::string& recipe, int variation, float size, float detail, Geo::GeometrySet& geometry) {
+			dependsOn(recipe);   // (made again when its file changes)
+			const auto made = Nature::GeometryOf(recipe, variation, size, detail);
+			if (made) geometry = *made;
+			return static_cast<bool>(made);
 		};
 
 		EvaluationResult result = Evaluate(*in.Graph, settings);

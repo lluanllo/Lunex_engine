@@ -27,6 +27,14 @@ namespace Lunex {
 		return std::string();
 	}
 
+	void KeepFullSpeedInBackground() {
+		PROCESS_POWER_THROTTLING_STATE state{};
+		state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+		state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;   // (and StateMask without it: never slowed down)
+		if (!SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state)))
+			LNX_LOG_WARN("Windows may slow the program down while its window is behind others (error {0})", GetLastError());
+	}
+
 	WindowPlacement GetMainWindowPlacement() {
 		WindowPlacement p;
 		GLFWwindow* window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());

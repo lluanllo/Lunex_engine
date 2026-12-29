@@ -1,8 +1,9 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Icons/Icons.h"
 
 #include "Panels/ContentBrowser/ShaderTemplates.h"
-#include "Panels/ShaderEditorPanel.h"
+#include "Panels/ContentBrowser/AssetFileOperations.h"
 #include "Project/Project.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/Style/ShaderFiles.h"
@@ -128,13 +129,13 @@ namespace Lunex::Inspectors {
 			PickerMenu::End();
 			if (chosen.empty()) return false;
 			path = chosen;
-			if (open) ShaderEditorPanel::Open(Project::ResolveAssetPath(chosen));
+			if (open) AssetFiles::OpenCode(Project::ResolveAssetPath(chosen));
 			return true;
 		}
 
 		void EditCode(const ShaderUse& use) {
 			const Ref<ShaderFile> file = ShaderFiles::Get(use.Shader);
-			if (file) ShaderEditorPanel::Open(file->Path(), file->Errors().empty() ? 0 : file->Errors().front().Line);
+			if (file) AssetFiles::OpenCode(file->Path(), file->Errors().empty() ? 0 : file->Errors().front().Line);
 		}
 	}
 
@@ -187,7 +188,7 @@ namespace Lunex::Inspectors {
 				ImGui::EndDisabled();
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Before the one above: each one is drawn over the result of the one before");
 				ImGui::SameLine(0.0f, 4.0f);
-				if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0.0f))) remove = static_cast<int>(i);
+				if (UI::RemoveButton()) remove = static_cast<int>(i);
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Take it away");
 				if (open) {
 					ImGui::BeginDisabled(!use.Enabled);

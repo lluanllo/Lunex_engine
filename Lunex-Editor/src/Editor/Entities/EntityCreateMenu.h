@@ -24,9 +24,9 @@ namespace Lunex {
 
 	class EntityCreateMenu {
 	public:
-		// Returns the entity created this frame (null when nothing was picked)
+		// Returns the entity created this frame (null when nothing was picked). `facing`: the normal of what is at `placeAt`
 		static Entity Draw(Scene& scene, EntitySelection& selection, EntityOperations& operations,
-			std::optional<glm::vec3> placeAt = std::nullopt);
+			std::optional<glm::vec3> placeAt = std::nullopt, std::optional<glm::vec3> facing = std::nullopt);
 	};
 
 }

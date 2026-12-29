@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ModelConversion.h"
+#include "ModelNormals.h"
 
 #include "Geometry/Data/GeoMath.h"
 #include "Resources/Mesh/Model.h"
@@ -14,7 +15,7 @@ namespace Lunex::Geo::ModelConversion {
 		struct Submesh {
 			std::vector<Vertex> Vertices;
 			std::vector<uint32_t> Indices;
-			std::map<std::tuple<int, float, float, float, float, float, float, float, float>, uint32_t> Shared;   // smooth vertices: point + UVs + color
+			std::map<std::tuple<int, float, float, float, float, float, float, float, float, int, int, int>, uint32_t> Shared;   // smooth vertices: point + UVs + color + normal
 		};
 
 		void ComputeTangents(Submesh& s) {
@@ -67,7 +68,6 @@ namespace Lunex::Geo::ModelConversion {
 		const GeoMesh* mesh = realized.Mesh();
 		if (!mesh || mesh->FaceCount() == 0) return result;
 
-		const std::vector<glm::vec3> faceNormals = mesh->FaceNormals();
 		const size_t faces = mesh->FaceCount();
 		auto faceValues = [&](const char* name, DataType type) {
 			const Array* a = mesh->FaceAttributes.Find(name);
@@ -88,17 +88,7 @@ namespace Lunex::Geo::ModelConversion {
 		const Array colorArray = colorStored ? Convert(*colorStored, DataType::Color) : Array(std::vector<glm::vec4>(mesh->CornerCount(), glm::vec4(1.0f)));
 		const auto& colors = Values<DataType::Color>(colorArray);
 
-		// Smooth normals: only the smooth faces around a point count (sharp edges at flat ones)
-		std::vector<glm::vec3> smoothNormals(mesh->PointCount(), glm::vec3(0.0f));
-		for (size_t f = 0; f < faces; f++) {
-			if (!smooth[f]) continue;
-			const int start = mesh->FaceStart(f), size = mesh->FaceSize(f);
-			std::vector<glm::vec3> polygon;
-			for (int i = 0; i < size; i++) polygon.push_back(mesh->Positions[mesh->CornerPoints[start + i]]);
-			const glm::vec3 weighted = GeoMath::PolygonNormal(polygon.data(), polygon.size());   // area weighted
-			for (int i = 0; i < size; i++) smoothNormals[mesh->CornerPoints[start + i]] += weighted;
-		}
-		for (glm::vec3& n : smoothNormals) { const float l = glm::length(n); n = l > 1e-20f ? n / l : glm::vec3(0.0f, 1.0f, 0.0f); }
+		const std::vector<glm::vec3> normals = ModelNormals::Corners(*mesh, smooth);
 
 		const int slots = std::max<int>(1, static_cast<int>(mesh->Materials.size()));
 		std::vector<Submesh> submeshes(slots);
@@ -111,13 +101,15 @@ namespace Lunex::Geo::ModelConversion {
 				const int c = start + i, p = mesh->CornerPoints[c];
 				const glm::vec2 uv(uvs[c]), uv1(uvs1[c]);
 				const glm::vec4& color = colors[c];
+				const glm::vec3& normal = normals[c];
 				if (smooth[f]) {
-					auto [it, added] = s.Shared.try_emplace({ p, uv.x, uv.y, uv1.x, uv1.y, color.r, color.g, color.b, color.a }, static_cast<uint32_t>(s.Vertices.size()));
+					const glm::ivec3 rounded(glm::round(normal * 1000.0f));   // (worked out from each face: never the same to the last bit)
+					auto [it, added] = s.Shared.try_emplace({ p, uv.x, uv.y, uv1.x, uv1.y, color.r, color.g, color.b, color.a, rounded.x, rounded.y, rounded.z }, static_cast<uint32_t>(s.Vertices.size()));
 					if (!added) { corner[i] = it->second; continue; }
 				}
 				Vertex v{};
 				v.Position = mesh->Positions[p];
-				v.Normal = smooth[f] ? smoothNormals[p] : faceNormals[f];
+				v.Normal = normal;
 				v.TexCoords = uv;
 				v.TexCoords1 = uv1;
 				v.Color = color;
@@ -154,21 +146,29 @@ namespace Lunex::Geo::ModelConversion {
 	}
 
 	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials) {
+		std::vector<Triangles> parts;
+		const auto& slots = model.GetSubmeshMaterialIndices();
+		for (size_t m = 0; m < model.GetMeshes().size(); m++) {
+			const Mesh& source = *model.GetMeshes()[m];
+			parts.push_back({ source.GetVertices().data(), source.GetVertices().size(), &source.GetIndices(), m < slots.size() ? slots[m] : 0 });
+		}
+		return FromTriangles(parts, materials);
+	}
+
+	GeoMesh FromTriangles(const std::vector<Triangles>& parts, const std::vector<std::string>& materials) {
 		GeoMesh mesh;
+		std::vector<glm::vec3> normals;
 		std::map<std::tuple<float, float, float>, int> welded;
 		std::vector<glm::vec3> uvs, uvs1;
 		std::vector<glm::vec4> colors;
 		bool hasUV1 = false, hasColor = false;
 		std::vector<uint8_t> smooth;
 		std::vector<int32_t> materialIndex;
-		const auto& submeshMaterials = model.GetSubmeshMaterialIndices();
-		for (size_t m = 0; m < model.GetMeshes().size(); m++) {
-			const Mesh& source = *model.GetMeshes()[m];
-			const auto& vertices = source.GetVertices();
-			const auto& indices = source.GetIndices();
-			const uint32_t materialSlot = m < submeshMaterials.size() ? submeshMaterials[m] : 0;
-			std::vector<int> point(vertices.size());
-			for (size_t v = 0; v < vertices.size(); v++) {
+		for (const Triangles& part : parts) {
+			const Vertex* vertices = part.Vertices;
+			const auto& indices = *part.Indices;
+			std::vector<int> point(part.VertexCount);
+			for (size_t v = 0; v < part.VertexCount; v++) {
 				const glm::vec3& p = vertices[v].Position;
 				auto [it, added] = welded.try_emplace({ p.x, p.y, p.z }, 0);
 				if (added) it->second = mesh.AddPoint(p);
@@ -185,14 +185,17 @@ namespace Lunex::Geo::ModelConversion {
 					uvs.emplace_back(vertices[k].TexCoords, 0.0f);
 					uvs1.emplace_back(vertices[k].TexCoords1, 0.0f);
 					colors.push_back(vertices[k].Color);
+					const float length = glm::length(vertices[k].Normal);
+					normals.push_back(length > 1e-8f ? vertices[k].Normal / length : l > 1e-20f ? n / l : glm::vec3(0, 1, 0));
 					hasUV1 = hasUV1 || vertices[k].TexCoords1 != glm::vec2(0.0f);
 					hasColor = hasColor || vertices[k].Color != glm::vec4(1.0f);
 					if (l > 1e-20f && glm::dot(vertices[k].Normal, n / l) < 0.9998f) isSmooth = true;
 				}
 				smooth.push_back(isSmooth ? 1 : 0);
-				materialIndex.push_back(static_cast<int32_t>(materialSlot));
+				materialIndex.push_back(static_cast<int32_t>(part.Slot));
 			}
 		}
+		ModelNormals::Keep(mesh, normals, smooth);
 		mesh.Materials = materials;
 		if (mesh.Materials.empty()) mesh.Materials.push_back("");
 		for (int32_t& index : materialIndex) index = std::min<int32_t>(index, static_cast<int32_t>(mesh.Materials.size()) - 1);

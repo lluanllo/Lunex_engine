@@ -37,12 +37,15 @@ namespace Lunex {
 		void DrawSpriteRenderer(Entity entity, InspectorContext& context);
 		void DrawCircleRenderer(Entity entity, InspectorContext& context);
 		void DrawTextRenderer(Entity entity, InspectorContext& context);
+		void DrawNature(Entity entity, InspectorContext& context);
 		void DrawGeometryNodes(Entity entity, InspectorContext& context);
 		void DrawTerrain(Entity entity, InspectorContext& context);
 		void DrawVolume(Entity entity, InspectorContext& context);
 		void DrawGasDomain(Entity entity, InspectorContext& context);
 		void DrawGasSource(Entity entity, InspectorContext& context);
 		void DrawForceField(Entity entity, InspectorContext& context);
+		void DrawPostProcessZone(Entity entity, InspectorContext& context);
+		void DrawDecal(Entity entity, InspectorContext& context);
 		void DrawLooseGround(Entity entity, InspectorContext& context);
 		void DrawCurve(Entity entity, InspectorContext& context);
 		void DrawRoute(Entity entity, InspectorContext& context);
@@ -89,6 +92,7 @@ namespace Lunex {
 		void DrawConeCollider3D(Entity entity, InspectorContext& context);
 		void DrawMeshCollider3D(Entity entity, InspectorContext& context);
 		void DrawCharacterController3D(Entity entity, InspectorContext& context);
+		void DrawCable(Entity entity, InspectorContext& context);
 		void DrawJoint(Entity entity, InspectorContext& context);
 		void DrawBoneAttachment(Entity entity, InspectorContext& context);
 		void DrawCloth(Entity entity, InspectorContext& context);

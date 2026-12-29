@@ -252,6 +252,7 @@ namespace Lunex {
 		if (c.Name == "frames") { m_Frames = static_cast<int>(Number(a, 0, 1.0f)); return true; }
 		if (c.Name == "log") { Log(arg(0)); return true; }
 		if (c.Name == "quit") { m_Next = m_Commands.size(); return false; }
+		if (c.Name == "save-project-as") { if (OnSaveProjectAs) OnSaveProjectAs(arg(0)); m_Frames = 30; return true; }
 		if (c.Name == "scene") { if (OnOpenScene) OnOpenScene(arg(0)); m_Frames = 30; return true; }
 		if (c.Name == "import") { if (OnImport) OnImport({ a.begin(), a.end() }); m_Frames = 2; return true; }
 		if (c.Name == "play") { if (OnPlay) OnPlay(); m_Frames = 10; return true; }
@@ -263,10 +264,26 @@ namespace Lunex {
 			m_Frames = 3;
 			return true;
 		}
+		// camera ex ey ez tx ty tz [fov]: the view of the editor
+		if (c.Name == "camera") {
+			const auto number = [&](size_t i) { return a.size() > i ? static_cast<float>(std::atof(a[i].c_str())) : 0.0f; };
+			if (a.size() < 6) Result(false, where + ": camera needs an eye and a target");
+			else if (OnCamera) OnCamera({ number(0), number(1), number(2) }, { number(3), number(4), number(5) }, number(6));
+			return true;
+		}
+		// picture <name> [width height] [frames]: only the scene
+		if (c.Name == "picture") {
+			const auto number = [&](size_t i, int otherwise) { return a.size() > i ? std::atoi(a[i].c_str()) : otherwise; };
+			if (!m_InPicture) { if (OnPicture) OnPicture(m_Output / (arg(0) + ".png"), { number(1, 0), number(2, 0) }, number(3, 60)); m_InPicture = true; return false; }
+			if (IsTakingPicture && IsTakingPicture()) return false;
+			m_InPicture = false;
+			m_Frames = 30;   // (it is read back and written in the meantime)
+			return true;
+		}
 		if (c.Name == "shot") {
 			const std::filesystem::path path = m_Output / (arg(0) + ".bmp");
-			if (!UiTest::CaptureWindow(path)) Result(false, where + ": could not capture the window");
-			else Log("shot " + path.filename().string());
+			UiTest::CaptureFrame(path);
+			Log("shot " + path.filename().string());
 			return true;
 		}
 		if (c.Name == "expect" || c.Name == "expect-not") {

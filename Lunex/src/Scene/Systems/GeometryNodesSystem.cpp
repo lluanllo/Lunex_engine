@@ -8,6 +8,7 @@
 #include "Project/Project.h"
 #include "Resources/Mesh/Model.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
+#include "Nature/NatureGeometry.h"
 
 #include <algorithm>
 
@@ -18,6 +19,7 @@ namespace Lunex {
 
 		Ref<MaterialAsset> MaterialAt(const std::string& path) {
 			if (path.empty()) return nullptr;
+			if (Nature::IsLook(path)) return Nature::LookAt(path);
 			const std::filesystem::path resolved = Project::ResolveAssetPath(path);
 			auto& registry = MaterialRegistry::Get();
 			if (Ref<MaterialAsset> m = registry.GetMaterialByPath(resolved)) return m;

@@ -26,6 +26,7 @@ namespace Lunex::VulkanScene {
 		bool DepthTest = false, DepthWrite = false;
 		VkCompareOp DepthCompare = VK_COMPARE_OP_LESS;
 		Blend BlendMode = Blend::None;
+		std::vector<VkPipelineColorBlendAttachmentState> Blends;   // one for each color, in place of BlendMode
 		bool DepthBias = false;
 		bool ClipControl = false;          // GL clip space z in [-1, 1]
 		bool DynamicLineWidth = false;

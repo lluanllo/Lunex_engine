@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "GeometryNodesPanel.h"
+#include "UI/Components/Readouts.h"
 #include "UI/UILayout.h"
 
 #include "../../Editor/Undo/UndoDocuments.h"
@@ -96,6 +97,15 @@ namespace Lunex {
 		return {};
 	}
 
+	void GeometryNodesPanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Asset) return;
+		out.push_back({ m_Asset->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] { return m_Asset->FileText(); }, [this] {
+			m_Asset->Forget();
+			m_Asset = nullptr;
+			m_Open = m_Dirty = false;
+		} });
+	}
+
 	void GeometryNodesPanel::OnImGuiRender() {
 		if (!m_Open || !m_Asset || !m_Asset->Graph) return;
 		UndoDocuments::TrackGraph(m_Asset->Name, m_Asset->Graph, [this] { m_Dirty = true; });
@@ -162,7 +172,7 @@ namespace Lunex {
 		if (errors.empty()) return;
 		ImGui::Spacing();
 		ImGui::SeparatorText("Messages");
-		for (const auto& m : errors) ImGui::TextWrapped("! %s", m.Text.c_str());
+		for (const auto& m : errors) UI::Note(UI::Icon::Info, UI::Colors::Warning(), m.Text);
 	}
 
 }

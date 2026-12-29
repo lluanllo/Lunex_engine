@@ -28,6 +28,7 @@
 
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/PostProcess/SceneLook.h"
 #include "Renderer/Texture.h"
 #include "Scene/Camera/CameraData.h"
 #include "Scene/Scene.h"
@@ -51,18 +52,19 @@ namespace Lunex {
 				RenderPipelineRegistry::GetActive()->GetType() == RenderEngineType::PathTracer && view.Wireframe != 2 && tracer.Prepare();
 		}
 
-		// Raster editor view lit by the path tracer (Lighting/TracedLight: probes, caustics), once it can trace
+		// Raster main view with light of the path tracer (Lighting/TracedLight: probes, caustics; TracedReflections), once it can trace
 		bool WantsTracedLight(const VulkanRenderView& view) {
-			return view.ViewID == 0 && view.PostProcess && view.Wireframe != 2 && PostProcessRenderer::GetConfig().ProbeGI && VulkanPathTracer::IsSupported();
+			return view.ViewID == 0 && view.PostProcess && view.Wireframe != 2 && (PostProcessRenderer::GetConfig().ProbeGI || PostProcessRenderer::GetConfig().TracedReflections) && VulkanPathTracer::IsSupported();
 		}
 
 		TracedLightSettings TracedLightSettingsOf(const PostProcessConfig& pp) {
 			TracedLightSettings s;
+			s.UseProbes = pp.ProbeGI;
 			s.Probes.Spacing = pp.ProbeSpacing;
 			s.Probes.Rays = static_cast<uint32_t>(Quality::Scaled(pp.ProbeRays, Quality::Get().LightProbes));
 			s.Probes.Budget = static_cast<uint32_t>(Quality::Scaled(pp.ProbeBudget, Quality::Get().LightProbes));
 			s.Probes.Bounces = static_cast<uint32_t>(std::clamp(pp.PathTracer.MaxBounces, 1, 4));
-			s.Caustics = pp.TracedCaustics;
+			s.Caustics = pp.ProbeGI && pp.TracedCaustics;
 			return s;
 		}
 	}
@@ -78,9 +80,18 @@ namespace Lunex {
 		return t.Output ? t.Output->GetRendererID() : 0;
 	}
 
+	namespace {
+		// The meshes, knowing whether they get triangle groups: it is decided when each one is uploaded, and a game uploads those of its first scene before any image
+		GpuMeshCache& WithClusters() {
+			SceneResources& r = Resources();
+			r.Meshes.SetClusters(r.Clusters.IsAvailable());
+			return r.Meshes;
+		}
+	}
+
 	void VulkanSceneRenderer::PrepareMesh(const Mesh& mesh) {
 		if (Resources().Failed || !EnsureResources() || mesh.IsDynamic()) return;
-		Resources().Meshes.Get(mesh, Resources().FrameCounter);
+		WithClusters().Get(mesh, Resources().FrameCounter);
 	}
 
 	void VulkanSceneRenderer::KeepMesh(const Mesh& mesh) {
@@ -91,7 +102,8 @@ namespace Lunex {
 	std::vector<VulkanSceneRenderer::TracedMesh> VulkanSceneRenderer::TracedMeshes(Scene& scene, entt::entity entity) {
 		std::vector<TracedMesh> meshes;
 		if (Resources().Failed || !VulkanPathTracer::IsSupported() || !EnsureResources()) return meshes;
-		if (!PostProcessRenderer::GetConfig().ProbeGI && RenderPipelineRegistry::GetActive()->GetType() != RenderEngineType::PathTracer) return meshes;
+		if (!PostProcessRenderer::GetConfig().ProbeGI && !PostProcessRenderer::GetConfig().TracedReflections && RenderPipelineRegistry::GetActive()->GetType() != RenderEngineType::PathTracer) return meshes;
+		WithClusters();
 		VulkanRenderView view;
 		SceneFrameData data;
 		Statistics stats;
@@ -105,7 +117,7 @@ namespace Lunex {
 	void VulkanSceneRenderer::PrepareTraced(const Mesh& mesh, bool glows) {
 		auto& ctx = VulkanContext::Get();
 		if (!ctx.IsFrameActive() || Resources().Failed || !EnsureResources() || mesh.IsDynamic()) return;
-		const GPUMesh* g = Resources().Meshes.Get(mesh, Resources().FrameCounter);
+		const GPUMesh* g = WithClusters().Get(mesh, Resources().FrameCounter);
 		if (!g) return;
 		PathTraceItem item;
 		item.Source = &mesh;
@@ -127,9 +139,10 @@ namespace Lunex {
 		SceneResources& r = Resources();
 		const auto t0 = std::chrono::high_resolution_clock::now();
 		const bool mainView = view.ViewID == 0;
+		PostProcessRenderer::SetView(view.ViewID < kPreviewFirstView ? LookFrom(scene, view.CameraPosition) : PostProcessRenderer::GetConfig());
 		Statistics stats;
 		r.FrameCounter++;
-		r.Meshes.SetClusters(r.Clusters.IsAvailable());
+		WithClusters();
 		if (mainView) r.Meshes.UploadLods();
 		r.Pipelines.BeginFrame();
 		ViewTargets& vt = r.Views[view.ViewID];
@@ -140,7 +153,7 @@ namespace Lunex {
 		stats.GpuMs = timer.ReadPrevious(stats.PassMs);
 		const PickResults picks{ &m_PickedEntity, &m_PickedRegion, &m_PickedRegionReady };
 		CollectPicks(fr, mainView, picks);
-		const bool eye = PostProcessRenderer::GetConfig().EnableEyeAdaptation && view.PostProcess && view.ViewID < kPreviewFirstView;
+		const bool eye = PostProcessRenderer::ForView().EnableEyeAdaptation && view.PostProcess && view.ViewID < kPreviewFirstView;
 		vt.EyeExposure = EyeMeter::Look(vt, fr, &scene, eye);
 
 		VulkanPathTracer& tracer = VulkanPathTracer::Get();
@@ -162,7 +175,7 @@ namespace Lunex {
 		FrameProfiler::Begin("Gather objects");
 		SceneFrameData& data = r.Gathered;
 		data.Clear();
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		GatherLights(scene, view, pathTrace || tracedLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, r.Gas, r.Particles, data);
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
 		const glm::mat4 viewProj = view.Projection * view.View;
@@ -174,13 +187,16 @@ namespace Lunex {
 		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight || tracerWaits, res.Height }, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
+		draws.GatherDecals(scene, frustum);
 		stats.ShadersWaiting = r.Pipelines.GetGraphsWaiting();
-		if (tracerWaits) { tracer.RequestMaterials(data.Traced); stats.PathCompiling = tracer.GetCompiling(); }
+		if (tracerWaits) { tracer.RequestMaterials(data.Traced, &data.TracedDecals); stats.PathCompiling = tracer.GetCompiling(); }
 		GatherVolumes(scene, view, data);
 		GatherParticles(scene, view, r.Particles, data);
 		GatherGas(scene, view, frustum, r.Gas, data);
 		if (view.ViewID < kPreviewFirstView) {
-			const WaterSurface* const around = WaterSurfaceAround(scene, view.CameraPosition);
+			const WaterEye eye = WaterAroundEye(scene, view.CameraPosition, view.Projection * view.View);
+			const WaterSurface* const around = eye.Of;
+			data.WaterPlane = eye.Plane;
 			for (const WaterSurface* water : WaterSurfacesOf(scene)) {
 				if (data.Water.size() == kMaxWaters || (water != around && !frustum.IntersectsAABB(water->Min, water->Max))) continue;
 				if (water == around) data.WaterInside = static_cast<int>(data.Water.size());
@@ -213,10 +229,10 @@ namespace Lunex {
 		}
 
 		// ---- Upload ----
-		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
+		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj, tracedLight && pp.TracedReflections);
 		ubo.Viewport = glm::vec4(static_cast<float>(res.Width), static_cast<float>(res.Height), 1.0f / res.Width, 1.0f / res.Height);
 		// Temporal anti-aliasing / upscaling: raster views of the editor (path traced ones accumulate on their own)
-		const bool temporalAA = view.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
+		const bool temporalAA = view.PostProcess && PostProcessRenderer::ForView().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
 		const glm::vec2 jitter = temporalAA || res.Method != Upscaler::None ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
 		// (an image that is upscaled reads its textures as sharp as the size it is shown at)
 		ubo.Jitter = glm::vec4(jitter, std::log2(static_cast<float>(res.Width) / static_cast<float>(view.Width)), 0.0f);
@@ -224,8 +240,8 @@ namespace Lunex {
 		ubo.Clusters = clusters.Grid;
 		ubo.ClusterDepth = clusters.Depth;
 		if (tracedLight) r.Traced.SetWorld(scene.GetWorld());
-		if (tracedLight) r.Traced.Place(view.CameraPosition, TracedLightSettingsOf(pp), tracer, ubo);
-		r.Smoke.Place(shadowsOn && !pathTrace ? &data : nullptr, view.CameraPosition, ubo);
+		if (tracedLight) r.Traced.Place(view.CameraPosition, -glm::vec3(view.View[0][2], view.View[1][2], view.View[2][2]), TracedLightSettingsOf(pp), tracer, ubo);
+		r.Smoke.Place(shadowsOn ? &data : nullptr, view.CameraPosition, ubo);
 		LocalShadowLayout localShadows;
 		LocalShadowWork localWork;
 		if (shadowsOn && !data.LocalCandidates.empty() && !data.Casters.empty()) {
@@ -257,7 +273,7 @@ namespace Lunex {
 		FrameProfiler::Begin("Record passes");
 		timer.Begin(cmd);
 		// The media of the local volumes, read by the volume pass and the path tracer
-		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, static_cast<uint32_t>(data.Volumes.size()));
+		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, data.Volumes);
 		Passes::CloudShadows(pc, data);
 		Passes::SmokeShadows(pc, data);
 		r.Particles.PlaceMeshes(pc, data, lists.FirstCrowd);
@@ -267,11 +283,13 @@ namespace Lunex {
 		Passes::LocalShadows(pc, data.Casters, lists, localShadows, localWork);
 		timer.Mark(cmd, RasterPass::LocalShadows);
 		// Traced light (probes, caustic photons), read by the lighting below
-		if (tracedLight) r.Traced.Update(cmd, tracer, MakeTraceInput(view, data, stats.Lights, fr, ubo, r.Environment));
+		// (over a path traced image, those of the water)
+		const ReflectionTraceRequest reflections = (tracedLight || (pathTrace && mainView && !data.Water.empty())) && pp.TracedReflections ? r.Reflections.Reserve(res.Width, res.Height, pp.TracedReflectionsFullSize) : ReflectionTraceRequest{};
+		const bool lightTraced = tracedLight && r.Traced.Update(cmd, tracer, MakeTraceInput(view, data, stats.Lights, fr, ubo, r.Environment), reflections);
 		timer.Mark(cmd, RasterPass::TracedLight);
 
 		// Lighting by rays: fills the HDR image, the entities and the depth
-		const bool tracedView = pathTrace && TraceView(cmd, tracer, view, data, stats.Lights, fr, ubo, r.Environment);
+		const bool tracedView = pathTrace && TraceView(cmd, tracer, view, data, stats.Lights, fr, ubo, r.Environment, reflections);
 		Passes::TracedImage traced;
 		if (tracedView) {
 			if (mainView) CopyPathTracerStatistics(tracer.GetStatistics(), stats);
@@ -281,6 +299,7 @@ namespace Lunex {
 		if (tracedView) Passes::PresentTraced(pc, traced);
 		else Passes::GBuffer(pc, data, lists, pathTrace);
 		r.Clusters.Finish(pc);
+		if (!tracedView) Passes::Decals(pc, data);
 		timer.Mark(cmd, RasterPass::Scene);
 		const bool probesLit = ubo.ProbeGrid.w > 0.0f;
 		if (!tracedView) Passes::AmbientOcclusion(pc, probesLit);
@@ -288,9 +307,10 @@ namespace Lunex {
 		if (!tracedView) Passes::Lighting(pc);
 		timer.Mark(cmd, RasterPass::Lighting);
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace || probesLit);
-		Passes::ScreenSpaceReflections(pc, pathTrace);
+		Passes::Reflections(pc, pathTrace, lightTraced && reflections.Rays);
+		if (mainView && !(lightTraced && reflections.Rays)) r.Reflections.Forget();
 		timer.Mark(cmd, RasterPass::ScreenSpace);
-		Passes::Water(pc, data);
+		Passes::Water(pc, data, (tracedView || lightTraced) && reflections.Rays);
 		timer.Mark(cmd, RasterPass::Water);
 		Passes::Stars(pc);
 		Passes::Clouds(pc, data);

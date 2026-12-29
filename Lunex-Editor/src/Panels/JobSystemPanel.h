@@ -38,24 +38,9 @@ namespace Lunex {
 
 	private:
 		/// <summary>
-		/// Draw overview section (totals, throughput).
+		/// Totals, graphs and queues.
 		/// </summary>
 		void DrawOverview(const JobMetricsSnapshot& metrics);
-
-		/// <summary>
-		/// Draw worker thread status.
-		/// </summary>
-		void DrawWorkerStatus(const JobMetricsSnapshot& metrics);
-
-		/// <summary>
-		/// Draw queue visualizations.
-		/// </summary>
-		void DrawQueueStatus(const JobMetricsSnapshot& metrics);
-
-		/// <summary>
-		/// Draw performance graphs (history).
-		/// </summary>
-		void DrawPerformanceGraphs();
 
 		/// <summary>
 		/// Draw test controls (for debugging).

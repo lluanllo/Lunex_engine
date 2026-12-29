@@ -26,7 +26,8 @@ namespace Lunex {
 	namespace {
 		// Those with shader files of the user, to be made again when one changes. (Materials are also loaded on workers)
 		std::mutex s_WithShadersMutex;
-		std::unordered_set<MaterialAsset*> s_WithShaders;
+		// (never destroyed: renderers let go of materials when the program ends, in any order)
+		std::unordered_set<MaterialAsset*>& s_WithShaders = *new std::unordered_set<MaterialAsset*>();
 	}
 
 	MaterialAsset::~MaterialAsset() {
@@ -167,6 +168,21 @@ namespace Lunex {
 			return false;
 		}
 
+		std::ofstream fout(m_FilePath);
+		if (!fout.is_open()) {
+			LNX_LOG_ERROR("MaterialAsset::SaveToFile - Failed to open file: {0}", m_FilePath.string());
+			return false;
+		}
+
+		fout << FileText();
+		fout.close();
+
+		ClearDirty();
+		LNX_LOG_INFO("Material saved: {0}", m_FilePath.string());
+		return true;
+	}
+
+	std::string MaterialAsset::FileText() const {
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 
@@ -242,7 +258,7 @@ out << YAML::EndMap;
 			out << YAML::BeginSeq;
 			for (const auto& detail : m_DetailNormalMaps) {
 				out << YAML::BeginMap;
-				out << YAML::Key << "Path" << YAML::Value << detail.Path;
+				out << YAML::Key << "Path" << YAML::Value << Project::StoredAssetPath(detail.Path);
 				out << YAML::Key << "Intensity" << YAML::Value << detail.Intensity;
 				out << YAML::Key << "TilingX" << YAML::Value << detail.TilingX;
 				out << YAML::Key << "TilingY" << YAML::Value << detail.TilingY;
@@ -257,7 +273,7 @@ out << YAML::EndMap;
 		if (m_LayeredConfig.Enabled) {
 			out << YAML::Key << "LayeredTexture" << YAML::Value;
 			out << YAML::BeginMap;
-			out << YAML::Key << "Path" << YAML::Value << m_LayeredConfig.Path;
+			out << YAML::Key << "Path" << YAML::Value << Project::StoredAssetPath(m_LayeredConfig.Path);
 			out << YAML::Key << "MetallicChannel" << YAML::Value << static_cast<int>(m_LayeredConfig.MetallicChannel);
 			out << YAML::Key << "RoughnessChannel" << YAML::Value << static_cast<int>(m_LayeredConfig.RoughnessChannel);
 			out << YAML::Key << "AOChannel" << YAML::Value << static_cast<int>(m_LayeredConfig.AOChannel);
@@ -270,22 +286,26 @@ out << YAML::EndMap;
 		if (m_NodeGraph) {
 			out << YAML::Key << "UseNodeGraph" << YAML::Value << m_UseNodeGraph;
 			out << YAML::Key << "NodeGraph" << YAML::Value;
-			m_NodeGraph->Serialize(out);
+			m_NodeGraph->Serialize(out, MaterialGraph::StoredProperty);
 		}
 
 		out << YAML::EndMap;
+		return out.c_str();
+	}
 
-		std::ofstream fout(m_FilePath);
-		if (!fout.is_open()) {
-			LNX_LOG_ERROR("MaterialAsset::SaveToFile - Failed to open file: {0}", m_FilePath.string());
-			return false;
-		}
-
-		fout << out.c_str();
-		fout.close();
-
-		ClearDirty();
-		LNX_LOG_INFO("Material saved: {0}", m_FilePath.string());
+	bool MaterialAsset::Reload() {
+		const Ref<MaterialAsset> read = LoadFromFile(m_FilePath);
+		if (!read) return false;
+		const UUID id = m_ID;   // (it is registered with it)
+		const uint64_t version = m_NodeGraph ? m_NodeGraph->GetVersion() : 0;
+		*this = *read;
+		m_ID = id;
+		if (!m_NodeGraph) return true;
+		// What is made from a graph is kept by its version: a graph just read has a low one
+		while (m_NodeGraph->GetVersion() <= version) m_NodeGraph->Touch();
+		std::scoped_lock lock(s_WithShadersMutex);
+		if (m_GraphRuntime && !m_GraphRuntime->GetCompiled().ShaderFiles.empty()) s_WithShaders.insert(this);
+		else s_WithShaders.erase(this);
 		return true;
 	}
 

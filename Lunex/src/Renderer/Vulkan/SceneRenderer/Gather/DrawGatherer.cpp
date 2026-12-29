@@ -11,7 +11,9 @@
 #include "Scene/Camera/CameraData.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Resources/Mesh/Model.h"
+#include "Renderer/Decals/DecalList.h"
 #include "Renderer/Quality.h"
+#include "Renderer/RenderOptions.h"
 #include "Renderer/Shadows/ShadowLod.h"
 #include "Renderer/Shadows/ShadowTileCache.h"
 #include "Resources/Render/MaterialInstance.h"
@@ -93,6 +95,12 @@ namespace Lunex::VulkanScene {
 		for (const Ref<Texture2D>& texture : { asset->GetAlbedoMap(), asset->GetNormalMap(), asset->GetMetallicMap(), asset->GetRoughnessMap(), asset->GetAOMap(), asset->GetEmissionMap() }) note(texture);
 	}
 
+	bool DrawGatherer::DrawsClusters(const GPUMesh& g) const {
+		const ScenePipelines& pipes = m_Resources.Pipelines;
+		if (!m_Clusters || !g.Runs) return false;
+		return g.BrickAddress ? RenderOptions::Get().VoxelFoliage && pipes.ShadowVoxelPipe && pipes.ShadowVoxelLocalPipe : RenderOptions::Get().VirtualGeometry;
+	}
+
 	bool DrawGatherer::WantsCasters() const {
 		return m_Targets.Raster && (m_Data.SunIndex >= 0 || !m_Data.LocalCandidates.empty()) && m_View.Shadows;
 	}
@@ -116,6 +124,7 @@ namespace Lunex::VulkanScene {
 			gb.Pipeline = gp.Pipeline;
 			gb.BackFaces = gp.BackFaces;
 			if (!gb.Pipeline) return gb;
+			if (!gb.Forward) gb.Opaque = &runtime->GetCompiled();
 			if (runtime->GetCompiled().UsesAlpha && !gb.Forward) gb.Cut = &runtime->GetCompiled();
 		}
 		const auto* overrides = instance ? &instance->GetGraphParameters() : nullptr;
@@ -126,7 +135,12 @@ namespace Lunex::VulkanScene {
 			if (gb.Compiled->Emissive) MaterialGraph::EvaluateEmission(*asset->GetNodeGraph(), overrides, exact);
 			if (!exact) gb.Emission = MaterialEmission::Get(asset, overrides);
 		}
-		runtime->GatherData(*asset->GetNodeGraph(), overrides, m_ParamScratch, m_TexScratch);
+		BindGraphInputs(gb, asset, instance);
+		return gb;
+	}
+
+	void DrawGatherer::BindGraphInputs(GraphBinding& gb, const Ref<MaterialAsset>& asset, const MaterialInstance* instance) {
+		asset->GetGraphRuntime()->GatherData(*asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr, m_ParamScratch, m_TexScratch);
 		m_ParamScratch[0].x = m_Time;
 		VulkanTexture2D* tex[MaterialGraph::kMaxGraphTextures] = {};
 		for (size_t i = 0; i < m_TexScratch.size() && i < MaterialGraph::kMaxGraphTextures; i++) tex[i] = ToVulkan(m_TexScratch[i]);
@@ -149,7 +163,6 @@ namespace Lunex::VulkanScene {
 		if (m_Targets.Traced)
 			for (int i = 0; i < MaterialGraph::kMaxGraphTextures; i++) gb.Tex[i] = tex[i];
 		if (m_Targets.Raster) gb.Textures = m_Resources.MaterialSets.Get(tex, MaterialGraph::kMaxGraphTextures, false);
-		return gb;
 	}
 
 	int DrawGatherer::AddClassicMaterial(const MaterialAsset::MaterialUniformData& u, const Ref<MaterialAsset>& asset, VkDescriptorSet& set) {
@@ -220,6 +233,10 @@ namespace Lunex::VulkanScene {
 			d.ParamsOffset = gb.ParamsOffset;
 			if (countGraphDraw) m_Stats.GraphDraws++;
 		}
+		if (d.Clusters && d.Mesh->BrickAddress && !(gb.Pipeline && gb.Forward)) {   // (until its pipeline is ready, one of its levels)
+			d.Voxels = gb.Opaque ? m_Resources.Pipelines.GetGraphVoxels(*gb.Opaque) : m_Resources.Pipelines.VoxelPipe;
+			if (!d.Voxels) { d.Clusters = false; d.Lod = LodOf(d); }
+		}
 		if (gb.Pipeline && gb.Forward) {
 			d.Distance = glm::length(d.BoundsCenter - m_View.CameraPosition);
 			m_Data.Transparent.push_back(d);
@@ -246,6 +263,17 @@ namespace Lunex::VulkanScene {
 			m_Data.Bones.insert(m_Data.Bones.end(), drawn.Palette->begin(), drawn.Palette->end());
 			boneCount = drawn.Bones;
 			hasBones = true;
+		}
+
+		// (what the rays see is still: the outline of what is selected must be where they see it)
+		int wind = -1;
+		if (mc.Wind && !hasBones && m_Targets.Raster) {
+			if (mc.Wind.get() != m_LastWind) {   // (without force fields all the plants have the same)
+				m_LastWind = mc.Wind.get();
+				m_WindAt = static_cast<int>(m_Data.Bones.size());
+				m_Data.Bones.insert(m_Data.Bones.end(), mc.Wind->begin(), mc.Wind->end());
+			}
+			wind = m_WindAt;
 		}
 
 		// Entity material (or per-submesh imported materials while the default one is assigned)
@@ -276,8 +304,9 @@ namespace Lunex::VulkanScene {
 			d.Entity = static_cast<int>(e);
 			d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
 			d.BoneOffset = boneOffset;
+			d.PrevBones = mesh->Sways() ? wind : -1;
 			d.BoneCount = d.Skinned ? boneCount : 0;
-			d.Clusters = m_Clusters && g->Runs && !d.Skinned;
+			d.Clusters = DrawsClusters(*g) && !d.Skinned;
 			glm::vec3 mn, mx;
 			Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
 			if (drawn.Pieces) { mn = drawn.Pieces->Min; mx = drawn.Pieces->Max; d.PoseVersion = drawn.Pieces->Version; }
@@ -318,6 +347,91 @@ namespace Lunex::VulkanScene {
 		}
 	}
 
+	// How big its images are seen: their streaming
+	void DrawGatherer::NoteDecalPixels(const DecalDraw& decal) const {
+		const Ref<MaterialAsset> asset = decal.Material ? decal.Material->GetBaseAsset() : nullptr;
+		if (!asset) return;
+		const float size = std::max(glm::length(glm::vec3(decal.World[0])), glm::length(glm::vec3(decal.World[2])));
+		const float away = std::max(glm::length(glm::vec3(decal.World[3]) - m_View.CameraPosition) - 0.5f * size, 0.25f);
+		const float pixels = m_View.Projection[3][3] == 0.0f ? size * m_ShownPixelsPerUnit / away : std::numeric_limits<float>::max();
+		if (asset->UsesNodeGraph() && asset->GetNodeGraph() && asset->GetGraphRuntime()) {
+			for (const Ref<Texture2D>& texture : asset->GetGraphRuntime()->GetTextures()) if (texture) texture->NotePixels(pixels);
+			return;
+		}
+		for (const Ref<Texture2D>& texture : { asset->GetAlbedoMap(), asset->GetNormalMap(), asset->GetMetallicMap(), asset->GetRoughnessMap(), asset->GetAOMap(), asset->GetEmissionMap() })
+			if (texture) texture->NotePixels(pixels);
+	}
+
+	void DrawGatherer::GatherDecals(Scene& scene, const ViewFrustum& frustum) {
+		if (m_View.ViewID >= kPreviewFirstView) return;
+		bool onlyStill = false;
+		// (rays find those that are not in view too)
+		for (const DecalDraw& decal : DecalList::Gather(scene, m_View.CameraPosition, m_Targets.Traced ? nullptr : &frustum)) {
+			DecalItem item;
+			const MaterialGraph::CompiledGraph* compiled = nullptr;
+			int material = 0;
+			GraphBinding gb;
+			item.Textures = m_DefaultSet;
+			const Ref<MaterialAsset> asset = decal.Material ? decal.Material->GetBaseAsset() : nullptr;
+			const MaterialGraph::GraphRuntime* runtime = asset && asset->UsesNodeGraph() && asset->GetNodeGraph() ? asset->GetGraphRuntime() : nullptr;
+			if (runtime && runtime->GetCompiled().IsValid()) {
+				compiled = &runtime->GetCompiled();
+				gb.Compiled = compiled;
+				BindGraphInputs(gb, asset, decal.Material.get());
+				item.Textures = gb.Textures;
+				item.ParamsOffset = gb.ParamsOffset;
+			}
+			else if (decal.Material) {
+				const ClassicBinding classic = BindClassic(*decal.Material);
+				material = classic.Material;
+				item.Textures = classic.Textures;
+			}
+			const int channels = (decal.Color ? 1 : 0) | (decal.Normal ? 2 : 0) | (decal.Surface ? 4 : 0);
+			const glm::vec4 fade(decal.FadeAngle, decal.MaxAngle, decal.SoftDepth, static_cast<float>(channels));
+			onlyStill |= decal.OnlyStill;
+			if (m_Targets.Traced) {
+				PathTraceDecal& traced = m_Data.TracedDecals.emplace_back();
+				const auto images = m_ClassicTextures.find(material);
+				SetTraceMaterial(traced.Look, gb, material, images != m_ClassicTextures.end() ? &images->second : nullptr);
+				traced.World = decal.World;
+				traced.Tint = decal.Tint;
+				traced.Fade = fade;
+				traced.Entity = decal.Entity;
+				traced.Receiver = decal.Receiver;
+				traced.OnlyStill = decal.OnlyStill;
+			}
+			NoteDecalPixels(decal);
+			if (!m_Targets.Raster) continue;
+			const DecalPipeline& pipeline = m_Resources.Pipelines.GetDecal(compiled, channels);
+			if (!pipeline.Cover) continue;
+			item.Cover = pipeline.Cover;
+			item.Add = pipeline.Add;
+			item.Data = { decal.World, glm::inverse(decal.World), decal.Tint, fade,
+				glm::ivec4(decal.Entity, decal.Receiver, material, decal.OnlyStill ? 1 : 0) };
+			m_Data.Decals.push_back(item);
+		}
+		if (!onlyStill) return;
+		int known = -1;
+		bool moves = false;
+		for (PathTraceItem& item : m_Data.Traced) {
+			if (item.Entity != known) {
+				known = item.Entity;
+				moves = known >= 0 && DecalList::MovesAround(scene, static_cast<entt::entity>(known));
+			}
+			item.Moves = moves;
+		}
+		if (!m_Targets.Raster) return;
+		int last = -1;
+		for (const DrawItem& d : m_Data.Draws) {
+			if (d.Entity < 0 || d.Entity == last) continue;
+			last = d.Entity;
+			if (!DecalList::MovesAround(scene, static_cast<entt::entity>(d.Entity))) continue;
+			const uint32_t index = static_cast<uint32_t>(d.Entity) & 0xFFFFFu;
+			if (m_Data.DecalMovers.size() <= index / 32) m_Data.DecalMovers.resize(index / 32 + 1, 0u);
+			m_Data.DecalMovers[index / 32] |= 1u << (index % 32);
+		}
+	}
+
 	// Mesh particles: one draw per particle, material of the system or the default one
 	void DrawGatherer::GatherMeshParticles(Scene& scene, const ViewFrustum& frustum) {
 		const uint64_t frame = m_Resources.FrameCounter;
@@ -354,7 +468,7 @@ namespace Lunex::VulkanScene {
 				d.Model = world;
 				d.Entity = entityID;
 				d.TrackMotion = false;
-				d.Clusters = m_Clusters && g->Runs && crowd < 0;
+				d.Clusters = DrawsClusters(*g) && crowd < 0;
 				if (crowd >= 0) {
 					const float reach = around.w + glm::length(mx - mn);
 					mn = glm::vec3(around) - reach;

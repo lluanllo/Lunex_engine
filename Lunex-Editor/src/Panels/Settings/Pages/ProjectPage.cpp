@@ -28,7 +28,7 @@ namespace Lunex {
 		}
 	}
 
-	void ProjectPage::Draw(const SettingsContext&) {
+	void ProjectPage::Draw(const SettingsContext& context) {
 		const auto project = ProjectManager::GetActiveProject();
 		if (!project || project->GetProjectPath().empty()) {
 			ImGui::TextDisabled("Open a project first");
@@ -49,6 +49,7 @@ namespace Lunex {
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Opened with the project, and the first scene of the game (a build profile can override it)");
 			Settings::EndSection();
 		}
+		m_LoadingScreen.Draw(context.OnOpenScene);
 	}
 
 }

@@ -47,7 +47,8 @@ namespace Lunex::Graph {
 		Material,   // a material asset: path in Pin::StringValue (geometry nodes)
 		Pose,       // a skeleton pose (animation graphs)
 		Transition, // state machine wiring: state -> transition -> state (animation graphs)
-		Behavior    // a node and its children (behavior trees)
+		Behavior,   // a node and its children (behavior trees)
+		Sound       // what is heard (sound graphs)
 	};
 
 	enum class PinKind : uint8_t { Input = 0, Output };
@@ -271,7 +272,9 @@ namespace Lunex::Graph {
 		uint64_t GetRevision() const { return m_Revision; }
 
 		// ---- Serialization ----
-		void Serialize(YAML::Emitter& out) const;
+		// `property`: how the value of a property is written in a file, when it is not as it is (paths of assets)
+		using PropertyText = std::string (*)(const std::string& name, const std::string& value);
+		void Serialize(YAML::Emitter& out, PropertyText property = nullptr) const;
 		bool Deserialize(const YAML::Node& node);
 
 	private:

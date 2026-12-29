@@ -1,88 +1,13 @@
 #include "stpch.h"
 #include "ParticleEffectGraphs.h"
 
-#include "Core/Core.h"
-
-#include <initializer_list>
-#include <string>
-#include <utility>
+#include "GraphSketch.h"
 
 namespace Lunex::GeometryNodes {
 
 	using namespace Graph;
 
 	namespace {
-		// A graph written down in a few lines: rows of nodes linked one after the other
-		class Sketch {
-		public:
-			using Values = std::initializer_list<std::pair<const char*, glm::vec4>>;
-			using Props = std::initializer_list<std::pair<const char*, const char*>>;
-
-			explicit Sketch(NodeGraph& graph) : m_Graph(graph) {
-				for (const Node& n : graph.GetNodes()) {
-					if (n.TypeName == GroupInputType) m_In = n.NodeID;
-					if (n.TypeName == GroupOutputType) m_Out = n.NodeID;
-				}
-				// The mesh does not go through unless the effect says so
-				if (const Graph::Link* link = graph.GetLinkInto(graph.FindNode(m_Out)->FindInput("Geometry")->PinID)) graph.RemoveLink(link->LinkID);
-			}
-
-			ID Add(const char* type, float x, float y, Values values = {}, Props props = {}) {
-				Node* n = m_Graph.AddNode(type, { x, y });
-				LNX_CORE_ASSERT(n, "Unknown node in a particle effect graph");
-				for (const auto& [name, value] : values) {
-					Pin* pin = n->FindInput(name);
-					LNX_CORE_ASSERT(pin, "Unknown input in a particle effect graph");
-					pin->DefaultValue = value;
-				}
-				for (const auto& [key, value] : props) n->Properties[key] = value;
-				return n->NodeID;
-			}
-			void Link(ID from, const char* output, ID to, const char* input) {
-				const Pin* a = m_Graph.FindNode(from)->FindOutput(output);
-				const Pin* b = m_Graph.FindNode(to)->FindInput(input);
-				LNX_CORE_ASSERT(a && b, "Unknown socket in a particle effect graph");
-				m_Graph.Connect(a->PinID, b->PinID);
-			}
-			// Each one takes the particles of the one before
-			ID Chain(std::initializer_list<ID> nodes) {
-				ID last = 0;
-				for (ID n : nodes) { if (last) Link(last, "Particles", n, "Particles"); last = n; }
-				return last;
-			}
-			// Color (and optionally size) along the life: Particle Life -> Color Ramp / Float Curve -> Particles over Life
-			ID OverLife(float x, float y, const char* stops, const char* sizes) {
-				const ID over = Add("Geo.ParticleOverLife", x, y), life = Add("Geo.ParticleLife", x - 520.0f, y + 170.0f);
-				const ID ramp = Add("Geo.ColorRamp", x - 280.0f, y + 170.0f, {}, { { "Stops", stops } });
-				Link(life, "Life", ramp, "Factor");
-				Link(ramp, "Color", over, "Color");
-				if (sizes) {
-					const ID curve = Add("Geo.FloatCurve", x - 280.0f, y + 420.0f, {}, { { "Curve V", sizes } });
-					Link(life, "Life", curve, "Value");
-					Link(curve, "Value", over, "Size");
-				}
-				return over;
-			}
-			ID Parameter(const char* name, PinType type, const glm::vec4& value, const glm::vec2& range = glm::vec2(0.0f)) {
-				m_Graph.AddInterfaceSocket(true, name, type, value, range);
-				m_Graph.SyncInterfaceNodes();
-				return m_In;
-			}
-			void Finish(std::initializer_list<ID> parts, float x, bool withMesh = false) {
-				const ID join = Add("Geo.JoinGeometry", x, 0.0f);
-				if (withMesh) Link(m_In, "Geometry", join, "Geometry");
-				for (ID p : parts) Link(p, "Particles", join, "Geometry");
-				Link(join, "Geometry", m_Out, "Geometry");
-				m_Graph.FindNode(m_Out)->Position = { x + 220.0f, 0.0f };
-			}
-			ID In() const { return m_In; }
-			void PlaceInput(float x, float y) { m_Graph.FindNode(m_In)->Position = { x, y }; }
-
-		private:
-			NodeGraph& m_Graph;
-			ID m_In = 0, m_Out = 0;
-		};
-
 		glm::vec4 N(float v) { return glm::vec4(v); }
 		glm::vec4 V(float x, float y, float z) { return { x, y, z, 0.0f }; }
 

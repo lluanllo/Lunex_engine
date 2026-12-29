@@ -138,10 +138,17 @@ namespace Lunex::VulkanScene {
 
 	void DrawShadowGeometry(const PassContext& pc, const DrawItem& d, const DrawBatch& batch) {
 		const VkCommandBuffer cmd = pc.Cmd;
-		if (batch.Job >= 0) { pc.Resources.Clusters.Draw(cmd, *d.Mesh, batch.Job, false); return; }
+		if (batch.Job >= 0) { pc.Resources.Clusters.Draw(cmd, *d.Mesh, batch.Job, false); return; }   // (its bricks: DrawShadowVoxels)
 		if (batch.Lod != kLodCoarse) { DrawGeometry(cmd, d, batch.Count, batch.FirstInstance, batch.Lod); return; }
 		BindGeometry(cmd, d, d.Mesh->CoarseIndices.Handle);
 		vkCmdDrawIndexed(cmd, d.Mesh->CoarseIndexCount, batch.Count, 0, 0, batch.FirstInstance);
+	}
+
+	void DrawShadowVoxels(const PassContext& pc, const DrawItem& d, const DrawBatch& batch, VkPipeline pipeline, const PushData& push) {
+		vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+		ClusterCulling::PushVoxels(pc, *d.Mesh, push);
+		pc.Resources.Clusters.Draw(pc.Cmd, *d.Mesh, batch.VoxelJob, false);
+		PushDraw(pc, push);
 	}
 
 	namespace {
@@ -164,6 +171,12 @@ namespace Lunex::VulkanScene {
 			if (batch.Job >= 0) {
 				pc.Resources.Clusters.Draw(cmd, *d.Mesh, batch.Job, again);
 				pc.Stats.DrawCalls++;
+				if (batch.VoxelJob >= 0 && d.Voxels) {
+					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bound = d.Voxels);
+					ClusterCulling::PushVoxels(pc, *d.Mesh, push);
+					pc.Resources.Clusters.Draw(cmd, *d.Mesh, batch.VoxelJob, again);
+					pc.Stats.DrawCalls++;
+				}
 				if (again) continue;
 				pc.Stats.Instances += batch.Count;   // (the triangles: ClusterCulling::ReadStatistics)
 				pc.Stats.FullTriangles += d.Mesh->IndexCount / 3 * batch.Count;

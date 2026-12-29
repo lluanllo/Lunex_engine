@@ -91,7 +91,7 @@ void main() {
 			float pdf;
 			vec3 e = envSample(v.xy, v.zw, pdf);
 			if (pdf <= 0.0) continue;
-			vec3 c = envSky(e, 0.0);
+			vec3 c = envSeen(e, 0.0);
 			c *= 1.0 - causticLimit(c);
 			float w = luma(c) / pdf;
 			if (w <= 0.0) continue;

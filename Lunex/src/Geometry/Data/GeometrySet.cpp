@@ -42,12 +42,24 @@ namespace Lunex::Geo {
 		// Minimum twist: the first normal is perpendicular to the first tangent, then carried along
 		const std::vector<glm::vec3> tangents = Tangents();
 		std::vector<glm::vec3> normals(PointCount(), glm::vec3(0.0f, 0.0f, 1.0f));
+		const Array* upright = CurveAttributes.Find("upright");
+		const Array uprights = upright ? Convert(*upright, DataType::Bool) : MakeArray(DataType::Bool, CurveCount());
+		const auto& uprightAt = Values<DataType::Bool>(uprights);
 		for (size_t c = 0; c < CurveCount(); c++) {
 			const int start = CurveStart(c), n = CurveSize(c);
 			if (n == 0) continue;
 			const glm::vec3 t0 = tangents[start];
 			glm::vec3 ref = std::abs(t0.z) < 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
 			glm::vec3 normal = glm::normalize(ref - t0 * glm::dot(ref, t0));
+			if (uprightAt[c]) {
+				for (int i = 0; i < n; i++) {
+					const glm::vec3 side = glm::cross(tangents[start + i], glm::vec3(0.0f, 1.0f, 0.0f));
+					const float length = glm::length(side);
+					if (length > 1e-4f) normal = side / length;   // (straight up: as the one before)
+					normals[start + i] = normal;
+				}
+				continue;
+			}
 			normals[start] = normal;
 			for (int i = 1; i < n; i++) {
 				const glm::vec3 a = tangents[start + i - 1], b = tangents[start + i];

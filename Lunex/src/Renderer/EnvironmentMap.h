@@ -35,6 +35,11 @@ namespace Lunex {
 		 *   - Prefiltered map
 		 */
 		bool LoadFromHDRI(const std::string& hdriPath, uint32_t resolution = 1024);
+
+		// Its file has changed: loaded again, with the same settings
+		bool Reload();
+		// Grows with every Reload: who made something from the file of GetPath() makes it again
+		uint32_t GetVersion() const { return m_Version; }
 		
 		/**
 		 * Load environment from 6 cubemap faces
@@ -121,6 +126,7 @@ namespace Lunex {
 		Ref<Texture2D> m_BRDFLUT;
 		
 		std::string m_Path;
+		uint32_t m_Version = 0;
 		bool m_IsLoaded = false;
 		
 		// Settings

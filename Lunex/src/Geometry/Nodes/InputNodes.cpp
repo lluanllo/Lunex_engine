@@ -69,6 +69,28 @@ namespace Lunex::GeometryNodes {
 			}
 			else c.Output("Geometry", std::move(geometry));
 		}).Enums = { { "Transform Space", { "Original", "Relative" } } };
+
+		defs.Add("Geo.Nature", "Nature", "Input", kInputColor, 180.0f, [](Node& n) {
+			n.Inputs = { In("Recipe", PinType::String), I("Variation", 0, 0, 9999), F("Size", 1.0f, 0.01f, 100.0f), F("Detail", 1.0f, 0.1f, 4.0f), B("As Instance", false) };
+			n.Outputs = { Out("Geometry", PinType::Geometry) };
+		}, [](ExecContext& c) {
+			GeometrySet geometry;
+			const std::string recipe = c.Text("Recipe");
+			const auto& make = c.Settings().Nature;
+			if (recipe.empty() || !make || !make(recipe, c.Int("Variation"), c.Float("Size"), c.Float("Detail"), geometry)) {
+				if (!recipe.empty()) c.Error("Nature could not be made: " + recipe);
+				c.Output("Geometry", GeometrySet{});
+				return;
+			}
+			if (c.Bool("As Instance")) {
+				Instances instances;
+				instances.Transforms.push_back(glm::mat4(1.0f));
+				instances.References.push_back(instances.AddSource(std::make_shared<GeometrySet>(std::move(geometry))));
+				geometry = GeometrySet{};
+				geometry.SetInstances(std::move(instances));
+			}
+			c.Output("Geometry", std::move(geometry));
+		}).Description = "A plant, a rock or a crystal made in the Nature panel, with its materials. As Instance: to put it on points";
 	}
 
 	void RegisterFieldInputNodes(NodeDefinitions& defs) {

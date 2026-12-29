@@ -5,6 +5,7 @@
 #include "Editor/Selection/EntitySelection.h"
 #include "UI/Controls/UIText.h"
 #include "UI/Controls/ValueSlider.h"
+#include "UI/Icons/Icons.h"
 
 #include "Assets/Mesh/MeshAsset.h"
 #include "Renderer/Texture.h"
@@ -19,7 +20,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <fstream>
 #include <limits>
+#include <sstream>
 
 namespace Lunex {
 
@@ -29,6 +32,7 @@ namespace Lunex {
 		constexpr int kMaxDabsPerFrame = 4;
 		constexpr float kChip = 56.0f;
 		constexpr float kPadding = 6.0f;
+		constexpr const char* kFile = "EditorScatter.txt";
 
 		void Tip(const char* text) {
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text);
@@ -65,6 +69,35 @@ namespace Lunex {
 	// PALETTE
 	// ============================================================================
 
+	void ScatterTool::Open(const std::filesystem::path& project) {
+		Save();
+		m_Stroking = m_Active = false;
+		m_Group = 0;
+		m_Project = project;
+		std::ifstream file(m_Project / kFile, std::ios::binary);
+		std::ostringstream text;
+		if (file) text << file.rdbuf();
+		ScatterPalette palette = ScatterPalette::FromText(text.str(), m_Project);
+		m_Settings = palette.Settings;
+		m_Brushes = std::move(palette.Brushes);
+		m_GroupName = palette.Group;
+		m_Saved = ScatterPalette{ m_Settings, m_Brushes, m_GroupName }.ToText(m_Project);
+	}
+
+	void ScatterTool::Save() {
+		if (m_Project.empty()) return;
+		std::string text = ScatterPalette{ m_Settings, m_Brushes, m_GroupName }.ToText(m_Project);
+		if (text == m_Saved) return;
+		std::ofstream file(m_Project / kFile, std::ios::binary | std::ios::trunc);
+		if (!(file << text)) { LNX_LOG_WARN("Scatter: its palette could not be saved in {0}", m_Project.string()); return; }
+		m_Saved = std::move(text);
+	}
+
+	void ScatterTool::Cancel() {
+		m_Stroking = false;
+		if (std::exchange(m_Active, false)) Save();
+	}
+
 	void ScatterTool::Measure(Scene& scene, Entity entity, Brush& brush) const {
 		glm::vec3 low(std::numeric_limits<float>::max()), high(std::numeric_limits<float>::lowest());
 		std::unordered_set<uint32_t> all;
@@ -99,11 +132,11 @@ namespace Lunex {
 	void ScatterTool::AddFile(const std::filesystem::path& file) {
 		std::filesystem::path path = file;
 		std::string extension = ExtensionOf(path);
-		if (extension != ".lumesh" && extension != ".luprefab") {
+		if (extension != ".lumesh" && extension != ".luprefab" && extension != ".lunature") {
 			std::error_code ec;
 			path.replace_extension(".lumesh");
 			if (!std::filesystem::exists(path, ec)) {
-				LNX_LOG_WARN("Scatter: {0} can't be painted (meshes and prefabs can; import the model first)", file.filename().string());
+				LNX_LOG_WARN("Scatter: {0} can't be painted (meshes, prefabs and nature can; import the model first)", file.filename().string());
 				return;
 			}
 		}
@@ -144,6 +177,7 @@ namespace Lunex {
 		const std::vector<Entity> selected(m_Selection.GetAll().begin(), m_Selection.GetAll().end());
 		Entity first;
 		if (ExtensionOf(brush.File) == ".luprefab") first = m_Operations.InstantiatePrefab(brush.File, glm::vec3(0.0f));
+		else if (ExtensionOf(brush.File) == ".lunature") first = m_Operations.CreateNatureEntity(brush.File);
 		else if (Ref<MeshAsset> mesh = MeshAsset::LoadShared(brush.File)) first = m_Operations.CreateMeshEntity(mesh);
 		if (first) {
 			brush.Copy = m_Operations.Copy({ first });
@@ -194,6 +228,7 @@ namespace Lunex {
 
 	void ScatterTool::Update(Scene& scene, const ViewportProjection& projection, bool canStart) {
 		const ImGuiIO& io = ImGui::GetIO();
+		m_Active = true;
 		if (m_Stroking && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_Stroking = false;
 		if (!canStart && !m_Stroking) return;
 		if (!io.WantTextInput) HandleKeys();
@@ -268,6 +303,8 @@ namespace Lunex {
 		for (const glm::vec3& p : m_Taken) if (glm::length(p - at.Point) < m_Settings.Spacing) return false;
 		Brush* brush = Choose();
 		if (!brush) return false;
+		// (one of the last time is made when it is first painted)
+		if (brush->Copy.empty() && !Prepare(scene, *brush)) { brush->Use = false; return false; }
 
 		const glm::vec3 world(0.0f, 1.0f, 0.0f);
 		const glm::vec3 leaning = glm::mix(world, at.Normal, m_Settings.Align);
@@ -285,6 +322,7 @@ namespace Lunex {
 		const std::vector<Entity> made = m_Operations.Build(brush->Copy);
 		if (made.empty() || !made.front()) return false;
 		Entity root = made.front();
+		if (root.HasComponent<NatureComponent>()) root.GetComponent<NatureComponent>().Variation += static_cast<int>(Random(0.0f, std::max(m_Settings.Kinds, 1.0f) - 0.001f));
 		scene.SetWorldTransform(root, glm::translate(glm::mat4(1.0f), at.Point + up * lift) * glm::toMat4(turn) *
 			glm::scale(glm::mat4(1.0f), glm::vec3(scale)) * WithoutPlace(brush->Copy.front().World));
 		scene.SetParent(root, group);
@@ -377,6 +415,8 @@ namespace Lunex {
 			Tip("How far it goes into the surface");
 			UI::SliderFloat("Max Slope", &m_Settings.MaxSlope, 0.0f, 180.0f, "%.0f deg");
 			Tip("Steeper surfaces take none: 40 keeps to floors, 180 takes walls and ceilings too");
+			UI::SliderFloat("Kinds", &m_Settings.Kinds, 1.0f, 16.0f, "%.0f");
+			Tip("Of a plant or a rock made with Nature: how many different ones are painted. Each one is a mesh more to draw");
 			UI::Checkbox("From Base", &m_Settings.FromBase);
 			Tip("Its lowest point is on the surface; else its origin");
 			ImGui::PopItemWidth();
@@ -444,6 +484,7 @@ namespace Lunex {
 			const Ref<Texture2D> picture = Thumbnail && !brush.Picture.empty() ? Thumbnail(brush.Picture) : nullptr;
 			const ImU32 tint = brush.Use ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 70);
 			if (picture) draw->AddImageRounded((ImTextureID)(intptr_t)picture->GetRendererID(), p, q, ImVec2(0, 1), ImVec2(1, 0), tint, 5.0f);
+			else UI::DrawIcon(draw, UI::Icon::EntityMesh, ImVec2(p.x + kChip * 0.25f, p.y + kChip * 0.25f), kChip * 0.5f, brush.Use ? IM_COL32(200, 200, 205, 255) : IM_COL32(200, 200, 205, 80));
 			draw->AddRect(p, q, brush.Use ? IM_COL32(120, 230, 170, 255) : hovered ? IM_COL32(150, 150, 150, 255) : IM_COL32(80, 80, 84, 255), 5.0f, 0, brush.Use ? 2.0f : 1.0f);
 			if (std::abs(brush.Weight - 1.0f) > 0.04f) {
 				char text[16];

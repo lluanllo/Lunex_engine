@@ -43,6 +43,8 @@ namespace Lunex {
 		bool WasLegacy() const { return m_Legacy; }   // loaded from the layered format
 
 		static Ref<AnimGraphAsset> GetOrLoad(const std::filesystem::path& path);
+		// The changes made here are thrown away: the next GetOrLoad reads the file
+		static void Forget(const std::filesystem::path& path);
 		// Saves and keeps this object as the cached one (so editors and animators keep sharing it)
 		static bool Save(const Ref<AnimGraphAsset>& asset);
 

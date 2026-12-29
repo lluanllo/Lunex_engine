@@ -3,6 +3,7 @@
 
 #include "Resources/Mesh/Model.h"
 #include "Renderer/Renderer2DVertex.h"
+#include "Renderer/Vulkan/GpuVertex.h"
 #include "Log/Log.h"
 
 #include <cstddef>
@@ -15,19 +16,20 @@ namespace Lunex::VulkanScene {
 			switch (input) {
 				case VertexInput::Mesh:
 				case VertexInput::MeshSkinned:
-					bindings.push_back({ 0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX });
-					attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, Position) });
-					attrs.push_back({ 1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, Normal) });
-					attrs.push_back({ 2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, TexCoords) });
-					attrs.push_back({ 3, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, Tangent) });
-					attrs.push_back({ 4, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, Bitangent) });
-					attrs.push_back({ 8, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, TexCoords1) });   // 6, 7: bones
-					attrs.push_back({ 9, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, Color) });
+					bindings.push_back({ 0, sizeof(GpuVertex), VK_VERTEX_INPUT_RATE_VERTEX });
+					attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(GpuVertex, Position) });
+					attrs.push_back({ 1, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(GpuVertex, Normal) });
+					attrs.push_back({ 2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(GpuVertex, TexCoords) });
+					attrs.push_back({ 3, 0, VK_FORMAT_R32_UINT, offsetof(GpuVertex, Tangent) });
+					attrs.push_back({ 4, 0, VK_FORMAT_R32_UINT, offsetof(GpuVertex, Bitangent) });
+					attrs.push_back({ 8, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(GpuVertex, TexCoords1) });   // 6, 7: bones
+					attrs.push_back({ 9, 0, VK_FORMAT_R16G16B16A16_SFLOAT, offsetof(GpuVertex, Color) });
 					break;
 				case VertexInput::Position:
 				case VertexInput::PositionSkinned:
-					bindings.push_back({ 0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX });
-					attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, Position) });
+					bindings.push_back({ 0, sizeof(GpuVertex), VK_VERTEX_INPUT_RATE_VERTEX });
+					attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(GpuVertex, Position) });
+					if (input == VertexInput::Position) attrs.push_back({ 9, 0, VK_FORMAT_R16G16B16A16_SFLOAT, offsetof(GpuVertex, Color) });   // (what the wind does to a plant)
 					break;
 				case VertexInput::Quad:
 					bindings.push_back({ 0, sizeof(QuadVertex), VK_VERTEX_INPUT_RATE_VERTEX });
@@ -159,6 +161,7 @@ namespace Lunex::VulkanScene {
 
 		std::vector<VkPipelineColorBlendAttachmentState> blend(d.Colors.size());
 		for (size_t i = 0; i < blend.size(); i++) blend[i] = BlendState(d.BlendMode, d.Colors[i] == kEntityFormat, d.WriteEntity);
+		if (d.Blends.size() == blend.size()) blend = d.Blends;
 		VkPipelineColorBlendStateCreateInfo cb{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
 		cb.attachmentCount = static_cast<uint32_t>(blend.size());
 		cb.pAttachments = blend.data();

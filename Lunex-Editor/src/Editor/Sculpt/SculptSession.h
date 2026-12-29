@@ -5,11 +5,11 @@
  * @brief The interaction mode of the viewport (Blender's Object / Sculpt / Pose / Weight Paint Mode) and the sculpt
  * brushes: the one in use and the settings of each (every brush keeps its own radius, strength,
  * falloff, texture...). Shared by the viewport (mode selector and brush settings, brush toolbar,
- * texture bar, brush cursor) and the terrain inspector.
+ * texture bar, brush cursor, veil of the mask) and the terrain inspector.
  */
 
 #include "Scene/Entity.h"
-#include "Terrain/Brushes/TerrainBrush.h"
+#include "Terrain/Brushes/SculptStroke.h"
 
 #include <array>
 
@@ -34,9 +34,25 @@ namespace Lunex {
 		static bool CanEnter(InteractionMode mode, Entity entity);
 
 		Terrain::BrushType GetBrushType() const { return m_Current; }
-		void SelectBrush(Terrain::BrushType type) { m_Current = type; }
+		void SelectBrush(Terrain::BrushType type) { m_Current = type; m_Preset = -1; }
+		// The Mask brush, or back to the one there was before
+		void SwitchToMask();
+		// A ready-made brush (Brushes::Presets); -1 none
+		void UsePreset(int index, float terrainSize);   // sizes for that ground (m)
+		int GetPreset() const { return m_Preset; }
 		Terrain::BrushSettings& GetBrush() { return Settings(m_Current); }
 		Terrain::BrushSettings& Settings(Terrain::BrushType type) { return m_Brushes[static_cast<size_t>(type)]; }
+
+		// Copies of every stroke
+		Terrain::SculptSymmetry Symmetry;
+		// The brush follows the mouse on a string this long (in radii): long, calm lines
+		bool Steady = false;
+		float SteadyLength = 0.5f;
+		bool ShowMask = true;
+
+		// The shape the Restore brush goes back to: that of the terrain when it was last kept, or when Sculpt mode began
+		void KeepShape(Entity terrain);
+		const std::vector<float>* StoredShape(Entity terrain) const;
 
 		static bool CanSculpt(Entity entity);
 
@@ -44,7 +60,10 @@ namespace Lunex {
 		SculptSession();
 
 		InteractionMode m_Mode = InteractionMode::Object;
-		Terrain::BrushType m_Current = Terrain::BrushType::Draw;
+		Terrain::BrushType m_Current = Terrain::BrushType::Draw, m_BeforeMask = Terrain::BrushType::Draw;
+		int m_Preset = -1;
+		std::vector<float> m_Stored;
+		uint64_t m_StoredOf = 0;
 		std::array<Terrain::BrushSettings, static_cast<size_t>(Terrain::BrushType::Count)> m_Brushes;
 	};
 

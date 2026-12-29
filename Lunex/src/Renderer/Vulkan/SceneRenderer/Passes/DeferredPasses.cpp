@@ -52,6 +52,7 @@ namespace Lunex::VulkanScene::Passes {
 		if (!pathTrace) DrawMaterialMeshes(pc, data.Draws, lists.Opaque);
 		pc.Stats.Meshes = static_cast<uint32_t>(data.Draws.size() + data.Transparent.size());
 		vkCmdEndRendering(cmd);
+		if (pathTrace) vt.Pyramid.Valid = false;   // (no depths of this frame: the next one hides nothing by those of an old one)
 		if (pathTrace || !pc.Resources.Clusters.HasCameraWork()) return;
 		// With those depths: the clusters that were hidden in the last frame and are not in this one
 		pc.Resources.Clusters.CullAgain(pc);

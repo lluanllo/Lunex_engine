@@ -30,6 +30,8 @@ namespace Lunex::VulkanScene::Passes {
 	// 2. Raster views, deferred: the opaque meshes into the G-buffer (+ entity IDs, depth; none
 	// drawn when `pathTrace`), then the lighting pass shades it into the HDR image and draws the sky
 	void GBuffer(PassContext& pc, const SceneFrameData& data, const DrawLists& lists, bool pathTrace);
+	// 2+. The decals over what the meshes left in the G-buffer
+	void Decals(PassContext& pc, const SceneFrameData& data);
 	// 2'a. Ambient occlusion of the G-buffer (Occlusion[0]; all open when it is off), read by the lighting pass;
 	// weaker under `tracedLight` (the light probes)
 	void AmbientOcclusion(PassContext& pc, bool tracedLight);
@@ -39,10 +41,12 @@ namespace Lunex::VulkanScene::Passes {
 	// 2a. Screen-space GI: one diffuse bounce of what the view shows (raster views whose light is not traced:
 	// `tracedLight` = path traced, or lit by the light probes)
 	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool tracedLight);
-	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
-	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
+	// 2b. Reflections of the opaque scene in the HDR image: what the screen shows and, when the scene was traced for it (`traced`),
+	// rays for the rest (Lighting/TracedReflections)
+	void Reflections(PassContext& pc, bool pathTrace, bool traced);
 	// 2b'. Lakes, rivers and jets over the opaque scene, and the view from inside of them (Water/WaterRenderer)
-	void Water(PassContext& pc, const SceneFrameData& data);
+	// traced: its reflections too, with the rays of Reflections
+	void Water(PassContext& pc, const SceneFrameData& data, bool traced);
 	// 2c. The clouds of the sky (Volumes/CloudLayer), rasterized or path traced: their shadow before the lighting, then
 	// themselves where nothing is in front of them
 	void CloudShadows(PassContext& pc, const SceneFrameData& data);

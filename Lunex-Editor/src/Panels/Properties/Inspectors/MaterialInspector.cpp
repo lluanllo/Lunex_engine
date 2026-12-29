@@ -1,11 +1,13 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Icons/Icons.h"
 #include "UI/Controls/PickerMenu.h"
 
 #include "UI/LunexUI.h"
 #include "UI/Controls/SurfaceField.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
+#include "UI/Graph/MaterialOverridesUI.h"
 #include "UI/Graph/MaterialSurfaceUI.h"
 #include "UI/Graph/NodeWidgets.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
@@ -116,7 +118,7 @@ namespace Lunex::Inspectors {
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Make a copy for this object (edits stop affecting the others)");
 				ImGui::SameLine(0.0f, 2.0f);
 				if (!perSubmesh) {
-					if (ImGui::Button("x##unlink", ImVec2(h, h))) component.SetMaterialAsset(MaterialRegistry::Get().GetDefaultMaterial());
+					if (UI::RemoveButton()) component.SetMaterialAsset(MaterialRegistry::Get().GetDefaultMaterial());
 					if (ImGui::IsItemHovered()) ImGui::SetTooltip("Unlink the material");
 					ImGui::SameLine(0.0f, 2.0f);
 				}
@@ -134,12 +136,6 @@ namespace Lunex::Inspectors {
 				else LNX_LOG_WARN("Only .lumat files are valid materials");
 			}
 
-			if (component.HasLocalOverrides()) {
-				TextStyled("Values overridden by scripts on this entity", TextVariant::Warning);
-				ImGui::SameLine();
-				if (ImGui::SmallButton("Reset")) component.ResetOverrides();
-			}
-
 			// ---- What it sounds like when stepped on ----
 			if (current && !current->GetPath().empty()) {
 				BeginPropertyRow("Sounds Like", "What it is made of, for the Footsteps of who walks on it. Saved in the material: every object with it sounds the same");
@@ -149,6 +145,15 @@ namespace Lunex::Inspectors {
 					current->Save();
 				}
 				EndPropertyRow();
+			}
+
+			// ---- What this object changes of it ----
+			if (current && !perSubmesh && component.Instance) {
+				const bool own = component.HasLocalOverrides();
+				if (ImGui::CollapsingHeader(own ? "Only This Object (changed)###own" : "Only This Object###own", own ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+					UI::DrawMaterialOverrides(*component.Instance);
+					if (component.HasLocalOverrides() && ImGui::Button("Back to the Material", ImVec2(-FLT_MIN, h))) component.ResetOverrides();
+				}
 			}
 
 			// ---- Surface (Principled BSDF and whatever feeds it) ----

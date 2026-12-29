@@ -34,6 +34,7 @@ namespace Lunex {
 	private:
 		void InitEngineServices();
 		bool LoadGame();
+		void OnGameStarted();
 		void StartNetwork();
 		void ApplyWindow(const GameWindow::Change& change);
 		void Resize();
@@ -49,6 +50,8 @@ namespace Lunex {
 		uint32_t m_Width = 0, m_Height = 0;
 		uint64_t m_Frames = 0;
 		bool m_Running = false;
+		bool m_Started = false;                            // the first scene plays
+		std::string m_FirstScene;
 		bool m_Fullscreen = false;
 		int m_WindowedRect[4] = { 100, 100, 1280, 720 };   // where the window goes back to from full screen
 		int m_WindowedSize[2] = { 0, 0 };                  // the size asked for when it was there

@@ -8,7 +8,7 @@
 #extension GL_EXT_buffer_reference2 : require
 #extension GL_EXT_scalar_block_layout : require
 #endif
-#ifdef ADDRESSES   // (buffers by their address)
+#if defined(ADDRESSES) || defined(VOXEL)   // (buffers by their address)
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #endif
@@ -49,10 +49,15 @@ layout(set = 0, binding = 0) uniform FrameData {
 	// Shadow of the clouds (CloudShadow, lib/shading.glsl)
 	vec4 CloudMap;      // xy its center (world xz), z 1 / its size, w height of the clouds' base
 	vec4 CloudSun;      // xyz toward the sun, w strength (0 = no clouds)
-	vec4 CloudInfo;     // x index of the light, y height of the clouds' top
+	vec4 CloudInfo;     // x index of the light, y height of the clouds' top, z 1 = the map of the clouds all around is filled (SkySeen)
 	// Shadow of the smoke (SmokeShadow, lib/shading.glsl)
 	mat4 SmokeMap;      // world to its map: xy -1..1, z meters along the light
 	vec4 SmokeInfo;     // x index of the light, y 1 = in use, z thinnest smoke it can tell (meters)
+	// Lightning in the clouds (Sky/Lightning)
+	vec4 Flash;         // rgb its light now, w 1 = there is one, maybe about to begin
+	vec4 FlashAt;       // xyz where it is
+	vec4 FlashFoot;     // xyz where its bolt ends, w its seed (below 0: no bolt)
+	vec4 CloudPainted;  // the painted map of the clouds (lib/clouds.glsl): xy its center (world xz), z 1 / its size, w 1 = there is one
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };

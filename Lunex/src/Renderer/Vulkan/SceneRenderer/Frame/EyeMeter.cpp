@@ -52,7 +52,7 @@ namespace Lunex::VulkanScene {
 			fr.EyePending = false;
 			uint32_t bins[EyeAdaptation::kBins];
 			std::memcpy(bins, fr.EyeReadback.Memory.Mapped, kSize);
-			const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+			const PostProcessConfig& pp = PostProcessRenderer::ForView();
 			// (a frame that took long, such as a load, is not time spent looking)
 			v.Eye.Step({ pp.EyeAmount, pp.EyeDarkStops, pp.EyeBrightStops, pp.EyeSpeedToLight, pp.EyeSpeedToDark }, bins, std::min(seconds, 0.1f));
 		}

@@ -1,6 +1,7 @@
 #include <Lunex.h>
 #include <Core/EntryPoint.h>
 
+#include "Editor/Code/CodeCheck.h"
 #include "EditorLayer.h"
 #include "Panels/CompileProjectPanel.h"
 #include "Project/Export/GameExporter.h"
@@ -32,6 +33,11 @@ namespace Lunex {
 			// Lunex-Editor --compile-project <project.lunex>: exports the game without opening a window
 			if (CompileProjectPanel::IsCommandLineRequest(args.Count, args.Args)) {
 				const int code = CompileProjectPanel::RunFromCommandLine(args.Count, args.Args);
+				Log::Shutdown();
+				std::exit(code);
+			}
+			if (CodeCheck::IsCommandLineRequest(args.Count, args.Args)) {
+				const int code = CodeCheck::RunFromCommandLine(args.Count, args.Args);
 				Log::Shutdown();
 				std::exit(code);
 			}

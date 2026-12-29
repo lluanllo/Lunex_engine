@@ -71,10 +71,20 @@ namespace Lunex {
 		bool ClassicAlpha = false;
 		RHI::Vk::VulkanTexture2D* Textures[12] = {};
 		bool Glows = false;                   // the material may emit
+		bool Moves = false;                   // some decals do not go on it (only known when there are such)
 		glm::vec3 EmissionColor{ 0.0f };      // when it is the same everywhere
 		bool UniformEmission = false;
 		std::shared_ptr<const EmissionMap> Emission;   // otherwise, the bake of what it emits (null: not known, triangles by area)
 		float Radiance = 0.0f;                // average emitted light (0 = not sampled as a light)
+	};
+
+	// A decal: a box over the surfaces, and of an item only its material (Graph, Params*, Material, Textures)
+	struct PathTraceDecal {
+		PathTraceItem Look;
+		glm::mat4 World{ 1.0f };
+		glm::vec4 Tint{ 1.0f }, Fade{ 0.0f };   // (as GPUDecal of the raster)
+		int Entity = -1, Receiver = -1;
+		bool OnlyStill = false;
 	};
 
 	struct PathTraceInput {
@@ -91,12 +101,25 @@ namespace Lunex {
 		size_t VolumesSize = 0;
 		VkImageView VolumeAtlas = VK_NULL_HANDLE;
 		VkSampler VolumeSampler = VK_NULL_HANDLE;
+		// Clouds of the sky: the constants of FrameUBO (all 0 = none), their shadow and what is seen of them all around
+		glm::vec4 CloudMap{ 0.0f }, CloudSun{ 0.0f }, CloudInfo{ 0.0f };
+		VkImageView CloudShadow = VK_NULL_HANDLE, CloudDome = VK_NULL_HANDLE;
+		// Smoke: its shadow (constants of FrameUBO and its map), and the gas domains the paths cross: their data as the
+		// shaders read it (lib/gas.glsl), three images of each one (GENERAL layout), and what tells that they moved
+		glm::mat4 SmokeMap{ 1.0f };
+		glm::vec4 SmokeInfo{ 0.0f };
+		VkImageView SmokeShadow = VK_NULL_HANDLE;
+		uint32_t GasCount = 0;
+		std::vector<uint8_t> GasData;
+		std::vector<VkImageView> GasImages;
+		uint64_t GasState = 0;
 		float Seconds = 0.0f;
 		// Lens (radius 0 = pinhole)
 		float LensRadius = 0.0f, FocusDistance = 10.0f;
 		int Blades = 0;
 
 		const std::vector<PathTraceItem>* Items = nullptr;
+		const std::vector<PathTraceDecal>* Decals = nullptr;   // in the order they are painted
 		// Buffers of the frame (shared with the raster engine)
 		VkBuffer Lights = VK_NULL_HANDLE, Materials = VK_NULL_HANDLE, GraphParams = VK_NULL_HANDLE, Bones = VK_NULL_HANDLE;
 		const uint8_t* GraphParamsData = nullptr;
@@ -124,11 +147,19 @@ namespace Lunex {
 		uint32_t PointCount = 0, RaysPerPoint = 0;
 	};
 
+	// Reflections of the raster engine (shared/reflection_rays.glsl), a record for each of their pixels
+	struct ReflectionTraceRequest {
+		VkBuffer Rays = VK_NULL_HANDLE;   // ReflectRay
+		VkBuffer Hits = VK_NULL_HANDLE;   // ReflectHit
+	};
+
 	// Light of the raster engine traced in one go (one scene build): light probes, caustic photons
 	struct RasterLightRequest {
 		ProbeTraceRequest Probes;
 		// Photons for the objects the probes' paths found able to focus light (CausticMap)
 		bool Caustics = false;
+		// Traced later in the frame (TraceRasterReflections): the scene is made ready for them
+		ReflectionTraceRequest Reflections;
 	};
 
 	// Caustic photons of the last TraceRasterLight, for raster/lib/caustics.glsl (the lookup of pathtracer/lib/caustics.glsl)
@@ -151,7 +182,7 @@ namespace Lunex {
 		bool IsStarting() const;
 		// It could draw, but not this scene yet: whoever draws meanwhile gives it the scene (RequestMaterials)
 		bool WantsMaterials() const;
-		void RequestMaterials(const std::vector<PathTraceItem>& items);
+		void RequestMaterials(const std::vector<PathTraceItem>& items, const std::vector<PathTraceDecal>* decals = nullptr);
 		uint32_t GetCompiling() const;   // materials
 		// What the rays need of a mesh of a scene that is not shown yet (what does not move; nothing until it can trace)
 		void PrepareMesh(VkCommandBuffer cmd, const PathTraceItem& item);
@@ -161,10 +192,14 @@ namespace Lunex {
 		void SetEnvironment(PathTrace::EnvironmentTables&& tables);
 
 		// Traces the view. Afterwards: GetColor (HDR, alpha = emitted fraction) and GetAux (depth, entity bits)
-		bool Render(VkCommandBuffer cmd, const PathTraceInput& input);
+		// (reflections: buffers for a TraceRasterReflections over its image, of what the raster draws there)
+		bool Render(VkCommandBuffer cmd, const PathTraceInput& input, const ReflectionTraceRequest& reflections = {});
 		// The light of a raster view with the scene of `input`: probes (rays ready for compute shaders after
 		// it) and caustics (photon map ready for fragment shaders); false while it cannot (materials compiling)
 		bool TraceRasterLight(VkCommandBuffer cmd, const PathTraceInput& input, const RasterLightRequest& request);
+		// Follows the rays of the request's Reflections (width x height of them, written after TraceRasterLight), in the same frame; what
+		// they find is ready for the caller's barrier. False when that trace did not happen
+		bool TraceRasterReflections(VkCommandBuffer cmd, uint32_t width, uint32_t height);
 		// The scene as the rays of this frame found it (after Render or TraceRasterLight), for other compute shaders:
 		// shared/traced_scene.glsl. Null handles: nothing was traced
 		struct TracedScene { VkAccelerationStructureKHR Top = VK_NULL_HANDLE; VkBuffer Instances = VK_NULL_HANDLE; };

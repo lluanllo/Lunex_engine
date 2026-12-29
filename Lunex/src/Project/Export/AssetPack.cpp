@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,14 @@
 #include <mutex>
 #include <thread>
 #include <unordered_set>
+
+#ifdef _WIN32
+	#include <Windows.h>
+#else
+	#include <fcntl.h>
+	#include <sys/file.h>
+	#include <unistd.h>
+#endif
 
 // stb_image_write.cpp builds it; the header only declares it inside the implementation
 extern "C" unsigned char* stbi_zlib_compress(unsigned char* data, int data_len, int* out_len, int quality);
@@ -24,9 +33,41 @@ namespace Lunex::AssetPack {
 
 	namespace {
 		constexpr char kMagic[8] = { 'L', 'N', 'X', 'P', 'A', 'K', '0', '1' };
-		constexpr uint32_t kVersion = 1;
+		constexpr uint32_t kVersion = 2;   // 2: write times. Version 1 is still read (plugin packages)
 		constexpr const char* kBuildStamp = ".lnxpak-build";
+		constexpr const char* kLockName = ".lnxpak-lock";
+		constexpr const char* kOpenName = ".lnxpak-open";   // the games that run from this folder
 		constexpr uint64_t kMaxCompressed = 1ull << 30;   // stb works with int sizes
+
+		// A file that one process has for itself, or several share: the system lets go of it when they end, however they do
+		class FolderLock {
+		public:
+			FolderLock(const fs::path& file, bool shared) : m_Path(file), m_Shared(shared) {}
+			FolderLock(const FolderLock&) = delete;
+			FolderLock& operator=(const FolderLock&) = delete;
+#ifdef _WIN32
+			~FolderLock() { if (m_File != INVALID_HANDLE_VALUE) CloseHandle(m_File); }
+			// False: another one has it. (Any other trouble is not told here: what is written next will)
+			bool Take() {
+				m_File = CreateFileW(m_Path.c_str(), m_Shared ? GENERIC_READ : GENERIC_WRITE, m_Shared ? FILE_SHARE_READ : 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+				return m_File != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION;
+			}
+		private:
+			fs::path m_Path;
+			bool m_Shared;
+			HANDLE m_File = INVALID_HANDLE_VALUE;
+#else
+			~FolderLock() { if (m_File >= 0) close(m_File); }
+			bool Take() {
+				if (m_File < 0) m_File = open(m_Path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+				return m_File < 0 || flock(m_File, (m_Shared ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0 || errno != EWOULDBLOCK;
+			}
+		private:
+			fs::path m_Path;
+			bool m_Shared;
+			int m_File = -1;
+#endif
+		};
 
 		// Already compressed: zlib would only spend time
 		bool IsCompressedFormat(const fs::path& path) {
@@ -66,7 +107,8 @@ namespace Lunex::AssetPack {
 			std::ofstream out(path, std::ios::binary | std::ios::trunc);
 			if (!out) return false;
 			out.write(data.data(), static_cast<std::streamsize>(data.size()));
-			return static_cast<bool>(out);
+			out.close();   // (a full disk may only be told here)
+			return !out.fail();
 		}
 
 		template<typename T> void Put(std::string& out, T value) {
@@ -218,8 +260,8 @@ namespace Lunex::AssetPack {
 		return m_Names.size() - 1;
 	}
 
-	void Writer::AddFile(size_t mount, const fs::path& file) {
-		m_Files.push_back({ mount, file });
+	void Writer::AddFile(size_t mount, const fs::path& file, const std::string& instead) {
+		m_Files.push_back({ mount, file, instead });
 	}
 
 	void Writer::AddText(const std::string& packPath, const std::string& text) {
@@ -261,14 +303,18 @@ namespace Lunex::AssetPack {
 				if (index < m_Files.size()) {
 					const File& file = m_Files[index];
 					source = file.Source;
-					if (!ReadFile(file.Source, data)) { p.Error = "Could not read " + file.Source.string(); return; }
+					std::error_code timeError;
+					const auto time = fs::last_write_time(file.Source, timeError);
+					if (!timeError) p.Info.Time = time.time_since_epoch().count();
+					if (!file.Instead.empty()) data = file.Instead;
+					else if (!ReadFile(file.Source, data)) { p.Error = "Could not read " + file.Source.string(); return; }
 					// By the text of the paths first: fs::relative follows linked folders, which may lead out of the mount
 					fs::path relative = file.Source.lexically_relative(m_Sources[file.Mount]);
 					std::error_code relativeError;
 					if (relative.empty() || *relative.begin() == "..") relative = fs::relative(file.Source, m_Sources[file.Mount], relativeError);
 					if (relative.empty() || *relative.begin() == "..") { p.Error = "Outside the folder it is packed from: " + file.Source.string(); return; }
 					p.Info.Path = m_Names[file.Mount] + "/" + relative.generic_string();
-					if (IsTextFile(file.Source, data) && ReplacePaths(data, m_Sources, tokens) > 0)
+					if (file.Instead.empty() && IsTextFile(file.Source, data) && ReplacePaths(data, m_Sources, tokens) > 0)
 						p.Info.Flags |= HasMountTokens;
 				}
 				else {
@@ -312,6 +358,7 @@ namespace Lunex::AssetPack {
 			Put<uint64_t>(table, e.PackedSize);
 			Put<uint64_t>(table, e.Size);
 			Put<uint32_t>(table, e.Flags);
+			Put<int64_t>(table, e.Time);
 		}
 		out.write(table.data(), static_cast<std::streamsize>(table.size()));
 		out.seekp(sizeof(kMagic) + sizeof(uint32_t) + sizeof(uint64_t));
@@ -339,7 +386,7 @@ namespace Lunex::AssetPack {
 		const uint32_t version = h.Get<uint32_t>();
 		contents.BuildId = h.Get<uint64_t>();
 		const uint64_t tableOffset = h.Get<uint64_t>();
-		if (version != kVersion) { error = "Asset pack version " + std::to_string(version) + " is not supported"; return false; }
+		if (version < 1 || version > kVersion) { error = "Asset pack version " + std::to_string(version) + " is not supported"; return false; }
 
 		in.seekg(0, std::ios::end);
 		const uint64_t size = static_cast<uint64_t>(in.tellg());
@@ -359,6 +406,7 @@ namespace Lunex::AssetPack {
 			e.PackedSize = t.Get<uint64_t>();
 			e.Size = t.Get<uint64_t>();
 			e.Flags = t.Get<uint32_t>();
+			if (version >= 2) e.Time = t.Get<int64_t>();
 			if (e.Offset + e.PackedSize > tableOffset) t.Ok = false;
 			// Only paths below the destination folder
 			const fs::path relative = fs::u8path(e.Path);
@@ -390,20 +438,45 @@ namespace Lunex::AssetPack {
 		return ReadEntryFrom(in, entry, data, error);
 	}
 
-	bool Extract(const fs::path& pack, const fs::path& destination, std::string& error, const Progress& progress) {
+	bool Extract(const fs::path& pack, const fs::path& destination, std::string& error, const Progress& progress, std::shared_ptr<void>* inUse) {
 		Contents contents;
 		if (!ReadTable(pack, contents, error)) return false;
 
 		const fs::path stamp = destination / kBuildStamp;
-		std::string current;
-		if (ReadFile(stamp, current) && current == ToHex(contents.BuildId)) {
-			bool complete = true;
-			for (const std::string& mount : contents.Mounts) complete = complete && fs::exists(destination / mount);
-			if (complete) return true;
+		const auto isThere = [&] {
+			std::string current;
+			if (!ReadFile(stamp, current) || current != ToHex(contents.BuildId)) return false;
+			return std::all_of(contents.Mounts.begin(), contents.Mounts.end(), [&](const std::string& mount) { return fs::exists(destination / mount); });
+		};
+		const auto use = [&] {
+			if (!inUse) return true;
+			auto open = std::make_shared<FolderLock>(destination / kOpenName, true);
+			if (!open->Take()) return false;
+			*inUse = std::move(open);
+			return true;
+		};
+		if (isThere() && use()) {
+			if (isThere()) return true;   // (nobody took it away in between)
+			inUse->reset();
 		}
 
-		// Room on the disk, counting what the old build frees: a full disk otherwise fails half way
+		// The game opened twice: the second one waits for what the first unpacks, they would delete each other's files
 		std::error_code ec;
+		fs::create_directories(destination, ec);
+		FolderLock lock(destination / kLockName, false);
+		while (!lock.Take()) {
+			if (progress) progress(0.0f, "Waiting");
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		}
+		if (isThere()) { use(); return true; }
+		// Another build of it that is running keeps its files
+		{
+			FolderLock open(destination / kOpenName, false);
+			if (!open.Take()) { error = "Another version of this game is open: close it and try again"; return false; }
+		}
+		if (progress) progress(0.0f, "Unpacking");
+
+		// Room on the disk, counting what the old build frees: a full disk otherwise fails half way
 		uint64_t needed = 0, freed = 0;
 		for (const Entry& entry : contents.Entries) needed += entry.Size;
 		for (const std::string& mount : contents.Mounts) {
@@ -425,7 +498,17 @@ namespace Lunex::AssetPack {
 
 		// Another build: its folders go, the new ones come (saved games live elsewhere)
 		fs::remove(stamp, ec);
-		for (const std::string& mount : contents.Mounts) fs::remove_all(destination / mount, ec);
+		std::atomic<bool> removed{ false };
+		std::thread removing([&] {   // (thousands of files: whoever shows the progress stays awake)
+			std::error_code ignored;
+			for (const std::string& mount : contents.Mounts) fs::remove_all(destination / mount, ignored);
+			removed = true;
+		});
+		while (progress && !removed) {
+			progress(0.0f, "Unpacking");
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+		removing.join();
 
 		std::vector<std::string> folders;
 		for (const std::string& mount : contents.Mounts) folders.push_back((destination / mount).lexically_normal().generic_string());
@@ -453,6 +536,10 @@ namespace Lunex::AssetPack {
 					}
 					const fs::path target = destination / fs::u8path(entry.Path);
 					if (ok && !WriteFile(target, data)) { ok = false; problem = "Could not write " + target.string(); }
+					if (ok && entry.Time != 0) {
+						std::error_code timeError;   // (without its time what was made from it is only made again)
+						fs::last_write_time(target, fs::file_time_type(fs::file_time_type::duration(entry.Time)), timeError);
+					}
 					if (!ok) {
 						std::scoped_lock lock(errorLock);
 						if (!failed.exchange(true)) error = problem.empty() ? "Could not read " + pack.string() : problem;
@@ -472,6 +559,7 @@ namespace Lunex::AssetPack {
 		auto discard = [&] { for (const std::string& mount : contents.Mounts) fs::remove_all(destination / mount, ec); };
 		if (failed) { discard(); return false; }
 		if (!WriteFile(stamp, ToHex(contents.BuildId))) { discard(); error = "Could not write " + stamp.string(); return false; }
+		use();
 		if (progress) progress(1.0f, "Unpacking");
 		return true;
 	}

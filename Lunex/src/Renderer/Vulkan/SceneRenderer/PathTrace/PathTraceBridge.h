@@ -22,6 +22,8 @@ namespace Lunex::VulkanScene {
 	class EnvironmentTexture;
 
 	// `classicTextures`: maps of the classic material (null for graph materials or none)
+	// Its shaders, parameters and images
+	void SetTraceMaterial(PathTraceItem& item, const GraphBinding& gb, int material, const std::vector<VulkanTexture2D*>* classicTextures);
 	PathTraceItem MakeTraceItem(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount,
 		const GraphBinding& gb, int material, const SceneFrameData& data, const std::vector<VulkanTexture2D*>* classicTextures);
 
@@ -31,7 +33,7 @@ namespace Lunex::VulkanScene {
 
 	// Traces the view into the path tracer's images; false while it cannot (still compiling...)
 	bool TraceView(VkCommandBuffer cmd, VulkanPathTracer& tracer, const VulkanRenderView& view, const SceneFrameData& data,
-		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment);
+		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment, const ReflectionTraceRequest& reflections = {});
 
 	void CopyPathTracerStatistics(const VulkanPathTracer::Statistics& from, VulkanSceneRenderer::Statistics& to);
 

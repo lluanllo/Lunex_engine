@@ -48,7 +48,7 @@ namespace Lunex {
 		ImGui::InvisibleButton("##curves", ImVec2(area.X1 - area.X0, area.Y1 - area.Y0), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
 		const bool hovered = ImGui::IsItemHovered();
 		const ImVec2 mouse = ImGui::GetMousePos();
-		dl->AddRectFilled(ImVec2(area.X0, area.Y0), ImVec2(area.X1, area.Y1), IM_COL32(32, 32, 35, 255));
+		dl->AddRectFilled(ImVec2(area.X0, area.Y0), ImVec2(area.X1, area.Y1), UI::Colors::BgCard().ToImU32());
 		Track* track = m_Sequence->FindTrack(m_Active);
 		const PropertyDef* def = track && track->Type == TrackType::Property ? FindProperty(track->Property) : nullptr;
 		if (!def) {
@@ -62,10 +62,10 @@ namespace Lunex {
 		while (step * m_ValueZoom < 36.0f) step *= step * 2.0f * m_ValueZoom >= 36.0f ? 2.0f : 5.0f;
 		for (float v = std::floor(ToValue(area.Y1) / step) * step; v <= m_ValueTop; v += step) {
 			const bool zero = std::abs(v) < step * 0.01f;
-			dl->AddLine(ImVec2(area.X0, ToY(v)), ImVec2(area.X1, ToY(v)), zero ? IM_COL32(255, 255, 255, 45) : IM_COL32(255, 255, 255, 14));
+			dl->AddLine(ImVec2(area.X0, ToY(v)), ImVec2(area.X1, ToY(v)), zero ? UI::Colors::TextPrimary().WithAlpha(45.0f / 255.0f).ToImU32() : UI::Colors::TextPrimary().WithAlpha(14.0f / 255.0f).ToImU32());
 			char label[24];
 			snprintf(label, sizeof(label), "%g", zero ? 0.0f : v);
-			dl->AddText(ImVec2(area.X0 + 4.0f, ToY(v) - 14.0f), IM_COL32(140, 140, 140, 255), label);
+			dl->AddText(ImVec2(area.X0 + 4.0f, ToY(v) - 14.0f), UI::Colors::TextMuted().ToImU32(), label);
 		}
 		if (ToX(m_Sequence->Length) < area.X1) dl->AddRectFilled(ImVec2(std::max(ToX(m_Sequence->Length), area.X0), area.Y0), ImVec2(area.X1, area.Y1), IM_COL32(0, 0, 0, 90));
 
@@ -86,16 +86,16 @@ namespace Lunex {
 				const ImVec2 p(ToX(k.Co.x), ToY(k.Co.y));
 				const auto handle = [&](const glm::vec2& at, Drag what) {
 					const ImVec2 h(ToX(at.x), ToY(at.y));
-					dl->AddLine(p, h, IM_COL32(170, 170, 170, 200));
-					dl->AddCircleFilled(h, 3.5f, IM_COL32(230, 230, 230, 255));
+					dl->AddLine(p, h, UI::Colors::TextSecondary().WithAlpha(200.0f / 255.0f).ToImU32());
+					dl->AddCircleFilled(h, 3.5f, UI::Colors::TextPrimary().ToImU32());
 					look(h, c, i, what);
 				};
 				if (k.Select) {
 					if (i > 0 && curve.Keys[static_cast<size_t>(i - 1)].Interp == Anim::Interpolation::Bezier) handle(k.HandleLeft, Drag::HandleLeft);
 					if (k.Interp == Anim::Interpolation::Bezier && i + 1 < static_cast<int>(curve.Keys.size())) handle(k.HandleRight, Drag::HandleRight);
 				}
-				dl->AddCircleFilled(p, 4.5f, k.Select ? IM_COL32(255, 190, 60, 255) : color);
-				dl->AddCircle(p, 4.5f, IM_COL32(15, 15, 15, 255));
+				dl->AddCircleFilled(p, 4.5f, k.Select ? UI::Colors::PrimaryHover().ToImU32() : color);
+				dl->AddCircle(p, 4.5f, UI::Colors::Border().ToImU32());
 				look(p, c, i, Drag::Curve);
 			}
 		}
@@ -145,8 +145,8 @@ namespace Lunex {
 			if (held && m_DragMoved) {
 				if (m_Drag == Drag::Pan) { m_ViewStart -= io.MouseDelta.x / m_Zoom; m_ValueTop += io.MouseDelta.y / m_ValueZoom; }
 				else if (m_Drag == Drag::Box) {
-					dl->AddRectFilled(m_DragStart, mouse, IM_COL32(255, 190, 60, 25));
-					dl->AddRect(m_DragStart, mouse, IM_COL32(255, 190, 60, 150));
+					dl->AddRectFilled(m_DragStart, mouse, UI::Colors::PrimaryHover().WithAlpha(25.0f / 255.0f).ToImU32());
+					dl->AddRect(m_DragStart, mouse, UI::Colors::PrimaryHover().WithAlpha(150.0f / 255.0f).ToImU32());
 				}
 				else if (m_Drag == Drag::Curve) {
 					// Shift: only one of the two

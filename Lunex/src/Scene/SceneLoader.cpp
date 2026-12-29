@@ -94,6 +94,18 @@ namespace Lunex {
 		return -1.0f;
 	}
 
+	bool SceneLoader::Exists(const std::string& path) const {
+		std::error_code error;
+		return !path.empty() && std::filesystem::is_regular_file(Resolve(path), error);
+	}
+
+	bool SceneLoader::IsReady(const std::string& path) const {
+		if (path.empty() || m_HasRequest || !m_Load || m_Load->At != Stage::Ready) return false;
+		const std::filesystem::path file = Resolve(path);
+		std::error_code error;
+		return KeyOf(m_Load->File) == KeyOf(file) && m_Load->Written == std::filesystem::last_write_time(file, error) && !error;
+	}
+
 	SceneLoader::Status SceneLoader::GetStatus() const {
 		Status status;
 		status.Progress = GetProgress();
@@ -118,7 +130,8 @@ namespace Lunex {
 				status.What = "Creating entities";
 				status.Detail = std::to_string(static_cast<int>(load.Reader->GetProgress() * 100.0f)) + " %";
 				break;
-			case Stage::Systems: status.What = "Preparing the game"; break;
+			case Stage::Systems:
+			case Stage::Ready: status.What = "Preparing the game"; break;
 			default: status.Detail = load.File.filename().string(); break;
 		}
 		return status;

@@ -19,13 +19,15 @@ namespace Lunex {
 		bool IsVulkan() { return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan; }
 	}
 
-	void EditorLoading::OpenProject(const std::filesystem::path& projectFile, std::function<bool()> open) {
+	void EditorLoading::OpenProject(const std::filesystem::path& projectFile, std::function<bool()> open, std::function<float(std::string&)> work) {
 		const std::filesystem::path directory = projectFile.parent_path();
 		std::string name = directory.filename().string();
 		if (name.empty()) name = projectFile.stem().string();
 		m_Screen.Start(name, projectFile.string(), true, ProjectThumbnail::GetPath(directory));
-		m_Screen.Show("Opening the project", "reading its assets", 0.02f);
 		m_OpenProject = std::move(open);
+		m_Work = std::move(work);
+		if (m_Work) { m_Screen.Show("Copying the project", "", 0.0f); Go(Step::Work); return; }
+		m_Screen.Show("Opening the project", "reading its assets", 0.02f);
 		Go(Step::Project);
 	}
 
@@ -42,6 +44,17 @@ namespace Lunex {
 		m_Frames++;
 		switch (m_Step) {
 			case Step::None: break;
+			case Step::Work: {
+				std::string detail;
+				const float progress = m_Work(detail);
+				// (the bar never goes back, and opening it comes after)
+				m_Screen.Show("Copying the project", detail, 0.5f * progress);
+				if (progress < 1.0f) break;
+				m_Work = nullptr;
+				m_Screen.Show("Opening the project", "reading its assets", 0.5f);
+				Go(Step::Project);
+				break;
+			}
 			case Step::Project: {
 				if (m_Frames <= kSeen) break;
 				const auto open = std::move(m_OpenProject);

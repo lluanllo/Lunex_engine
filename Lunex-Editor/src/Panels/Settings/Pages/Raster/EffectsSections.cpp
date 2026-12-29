@@ -143,6 +143,18 @@ namespace Lunex::RasterSections {
 				}
 				Settings::EndSection();
 			}
+			if (Settings::BeginSection("Traced Reflections")) {
+				PropertyCheckbox("Enabled##TracedReflections", ppConfig.TracedReflections,
+					"Mirrors, metals and glossy floors show what is behind the camera or hidden too, blurred as the surface is rough: rays against "
+					"the scene (Vulkan, ray tracing GPUs)");
+				if (ppConfig.TracedReflections) {
+					PropertySlider("Max Roughness##TracedReflections", ppConfig.TracedReflectionRoughness, 0.05f, 1.0f, "%.2f",
+						"Rougher surfaces reflect the light probes or the sky: less is cheaper");
+					PropertySlider("Intensity##TracedReflections", ppConfig.TracedReflectionIntensity, 0.0f, 1.0f, "%.2f", "How much of them is seen: less leaves more of the light probes' reflection");
+					PropertyCheckbox("A Ray per Pixel", ppConfig.TracedReflectionsFullSize, "Sharper mirrors, about three times the cost: else there is one for every four pixels");
+				}
+				Settings::EndSection();
+			}
 			if (Settings::BeginSection("Screen-Space Reflections")) {
 
 			PropertyCheckbox("Enable SSR", ppConfig.EnableSSR, "Enable screen-space reflections");

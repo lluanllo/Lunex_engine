@@ -1,16 +1,21 @@
 #include "stpch.h"
 #include "World.h"
+#include "Project/Project.h"
 #include "WorldInputs.h"
 
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
+#include "Renderer/EnvironmentMap.h"
 #include "Renderer/SkyboxRenderer.h"
+#include "Renderer/Texture.h"
 #include "Renderer/WorldSky.h"
 #include "Serialization/YamlMath.h"
 #include "Log/Log.h"
 
 #include <yaml-cpp/yaml.h>
+
+#include <filesystem>
 
 
 namespace Lunex {
@@ -150,6 +155,20 @@ namespace Lunex {
 		WorldSky::Set(std::move(sky));
 	}
 
+	bool World::ReloadImage(const std::string& path) {
+		const auto same = [name = std::filesystem::path(path).lexically_normal()](const std::string& other) {
+			return !other.empty() && std::filesystem::path(other).lexically_normal() == name;
+		};
+		bool any = same(Project::ResolveAssetPath(m_CloudMapPath).string()) && LoadCloudMap(true);
+		if (const Ref<EnvironmentMap> file = SkyboxRenderer::GetGlobalEnvironment(); file && same(file->GetPath())) {
+			file->Reload();
+			any = true;
+		}
+		for (const Ref<Texture2D>& texture : WorldSky::Get().Textures)
+			if (texture && same(texture->GetPath())) { PublishSky(); return true; }
+		return any;
+	}
+
 	void World::Apply() {
 		m_AppliedVersion = m_Graph->GetVersion();
 		SolveDaySky();
@@ -159,6 +178,7 @@ namespace Lunex {
 		const std::optional<CloudParams> clouds = EvaluateClouds();
 		WorldClouds::Get().Enabled = clouds.has_value();
 		if (clouds) WorldClouds::Get().Params = *clouds;
+		LoadCloudMap(false);
 		// The compiled graph goes along whenever the file alone does not say the whole sky (tint, blur):
 		// renderers that bake prefer it, the others draw the file with its tint and blur
 		const bool fileSaysAll = !world.HDRIPath.empty() && world.Tint == glm::vec3(1.0f) && world.Blur <= 0.0f;
@@ -242,7 +262,7 @@ namespace Lunex {
 		out << YAML::BeginMap;
 		out << YAML::Key << "Enabled" << YAML::Value << m_Enabled;
 		out << YAML::Key << "Graph" << YAML::Value;
-		m_Graph->Serialize(out);
+		m_Graph->Serialize(out, MaterialGraph::StoredProperty);
 		out << YAML::EndMap;
 	}
 

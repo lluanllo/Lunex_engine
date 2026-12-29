@@ -48,6 +48,7 @@ namespace Lunex {
 		float TrailLength = 0.0f, TrailWidth = 0.0f, TrailEnd = 0.0f;   // seconds, x the size of the particle
 		int TrailPoints = 0;                     // 0 = no trail
 		bool ShowSprite = true;
+		struct { float Fuel = 0.0f, Temperature = 0.0f, Smoke = 0.0f, Flow = 0.0f, Radius = 0.1f, InheritVelocity = 1.0f; } Gas;   // fed by its particles; Flow 0 = none
 
 		template<typename T>
 		static T Sample(const std::array<T, kLifeSamples>& table, float t) {

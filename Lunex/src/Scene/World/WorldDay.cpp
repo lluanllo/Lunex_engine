@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "World.h"
 #include "WorldInputs.h"
+#include "Renderer/Sky/Lightning.h"
 
 #include <algorithm>
 #include <cmath>
@@ -85,11 +86,13 @@ namespace Lunex {
 		m_HoursPassed = 0.0f;
 		m_DayLength.reset();
 		WorldClouds::Get().Drift = glm::vec2(0.0f);
+		WorldLightning::Reset();
 	}
 
 	void World::Advance(float seconds) {
 		if (const float minutes = GetDayLength(); minutes > 0.0f)
 			m_HoursPassed = std::fmod(m_HoursPassed + seconds * 24.0f / (minutes * 60.0f), 24.0f);
+		WorldLightning::Advance(seconds);
 		WorldClouds::State& clouds = WorldClouds::Get();
 		if (!clouds.Enabled) return;
 		clouds.Drift += clouds.Params.Wind * seconds;
@@ -152,10 +155,18 @@ namespace Lunex {
 		c.Detail = FloatOf(*n, "Detail", c.Detail);
 		c.Wind = { FloatOf(*n, "Wind X", c.Wind.x), FloatOf(*n, "Wind Z", c.Wind.y) };
 		c.Color = ColorOf(*m_Graph, *n, "Color", c.Color);
+		c.Absorption = FloatOf(*n, "Absorption", c.Absorption);
+		c.AbsorptionColor = ColorOf(*m_Graph, *n, "Absorption Color", c.AbsorptionColor);
+		c.Variation = FloatOf(*n, "Variation", c.Variation);
 		c.Shadow = FloatOf(*n, "Shadow", c.Shadow);
 		c.Haze = FloatOf(*n, "Haze", c.Haze);
 		c.Ground = FloatOf(*n, "Ground Height", c.Ground);
 		c.Seed = static_cast<int>(FloatOf(*n, "Seed", 0.0f));
+		c.Lightning = FloatOf(*n, "Lightning", c.Lightning);
+		c.LightningPower = FloatOf(*n, "Lightning Power", c.LightningPower);
+		c.Thunder = FloatOf(*n, "Thunder", c.Thunder);
+		c.MapSize = FloatOf(*n, "Map Size", c.MapSize);
+		c.MapCenter = { FloatOf(*n, "Map X", c.MapCenter.x), FloatOf(*n, "Map Z", c.MapCenter.y) };
 		return c;
 	}
 

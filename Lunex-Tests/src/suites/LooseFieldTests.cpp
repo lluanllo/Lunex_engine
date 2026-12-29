@@ -2,10 +2,15 @@
 
 #include "../Suite.h"
 #include "Physics/Loose/LooseField.h"
+#include "Physics/Loose/LooseGrains.h"
+#include "Physics/Loose/LooseMesh.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <tuple>
 
 using namespace Lunex;
 
@@ -209,6 +214,119 @@ namespace Suite_LooseField {
 			f.Step(1.0f / 60.0f);
 			printf("    (512 x 512 cells: still %.3f ms, a box through it %.3f ms, all awake %.3f ms)\n", still, box1, ms(start));
 			Check(still < 0.2, "still, it costs nothing");
+		}
+		{
+			// A ski through the snow: lumps fly to both sides, lie there, and nothing is lost
+			LooseField::Material snow = Snow();
+			snow.Breaks = 0.45f;
+			LooseField f = Flat(96, 0.05f, 0.3f, snow);
+			LooseGrains g;
+			g.SetKind({ 0.035f, 1.0f, 0.0f, 0.5f });
+			const double before = f.Mass();
+			int most = 0;
+			double carried = 0.0;
+			for (int i = 0; i < 400; i++) {
+				if (i < 40) {
+					const float z = 0.8f + 0.08f * static_cast<float>(i);
+					LooseField::Print ski;
+					f.Cover(Box({ 2.35f, 0.1f, z }, { 2.45f, 0.5f, z + 0.3f }), ski);
+					const LooseField::Pressed p = f.Press(ski, { 0.0f, 4.8f });
+					f.Drop({ 2.4f, z }, g.Throw(f, { 2.4f, z + 0.15f }, { 0.05f, 0.15f }, { 0.0f, 4.8f }, 1.0f, p.Broken));
+					g.Meet(f, ski, { 0.0f, 0.0f, 4.8f });
+				}
+				g.Step(f, 1.0f / 60.0f, 9.81f);
+				f.Step(1.0f / 60.0f);
+				most = std::max(most, g.FlyingCount());
+			}
+			for (const auto& one : g.Flying()) if (one.Alive) carried += one.Volume;
+			Check(most > 20 && g.FlyingCount() == 0, "lumps fly and all of them come down");
+			Check(g.RestingCount() > 50, "and are there to be seen");
+			Check(std::abs(f.Mass() + carried - before) < 1e-3, "what they carried is ground again");
+			Check(f.Stirred(45, 40) + f.Stirred(50, 40) > 0.3f && f.Stirred(10, 40) == 0.0f, "stirred up beside the track, smooth away from it");
+			const auto mesh = BuildLooseTile(f, 0, glm::mat4(1.0f), { &g, 0.02f, false });
+			bool finite = !mesh.Vertices.empty() && mesh.Indices.size() % 3 == 0;
+			for (const auto& v : mesh.Vertices) finite &= std::isfinite(v.Position.x + v.Position.y + v.Position.z + v.Normal.x + v.Tangent.x);
+			for (uint32_t i : mesh.Indices) finite &= i < mesh.Vertices.size();
+			Check(finite, "their mesh is whole");
+			const int lying = g.RestingCount();
+			for (int i = 0; i < 100; i++) g.Bury(f, 0.002f);
+			Check(lying > 0 && g.RestingCount() == 0, "what falls on them covers them");
+		}
+		{
+			// The tiles meet: only the outline of the field is an open edge, though some of them are coarse and others not
+			LooseField f = Flat(256, 0.05f, 0.3f, Snow());
+			f.Pour({ 6.4f, 6.4f }, 0.3f, 0.2f);
+			f.Settle(200);
+			std::map<std::tuple<int, int, int>, int> places;
+			std::map<std::pair<int, int>, int> uses;
+			const auto place = [&](const glm::vec3& p) { return places.try_emplace({ static_cast<int>(std::round(p.x * 1e4f)), static_cast<int>(std::round(p.y * 1e4f)), static_cast<int>(std::round(p.z * 1e4f)) }, static_cast<int>(places.size())).first->second; };
+			std::vector<glm::vec3> at;
+			size_t triangles = 0, down = 0;
+			for (int t = 0; t < f.TilesAcross() * f.TilesAlong(); t++) {
+				const auto mesh = BuildLooseTile(f, t, glm::mat4(1.0f), {});
+				triangles += mesh.Indices.size() / 3;
+				for (size_t i = 0; i < mesh.Indices.size(); i += 3) {
+					int id[3];
+					for (int k = 0; k < 3; k++) {
+						const glm::vec3& p = mesh.Vertices[mesh.Indices[i + k]].Position;
+						id[k] = place(p);
+						if (at.size() < places.size()) at.push_back(p);
+					}
+					down += glm::cross(at[id[1]] - at[id[0]], at[id[2]] - at[id[0]]).y <= 0.0f;
+					for (int k = 0; k < 3; k++) uses[{ std::min(id[k], id[(k + 1) % 3]), std::max(id[k], id[(k + 1) % 3]) }]++;
+				}
+			}
+			int open = 0, crowded = 0;
+			const float inside = f.Size().x - 0.026f;
+			for (const auto& [edge, n] : uses) {
+				const glm::vec3 m = 0.5f * (at[edge.first] + at[edge.second]);
+				if (n == 1) open += m.x > 0.026f && m.z > 0.026f && m.x < inside && m.z < inside;
+				crowded += n > 2;
+			}
+			Check(open == 0 && crowded == 0, "no gap and no wall between tiles");
+			Check(down == 0, "all of it faces up");
+			Check(triangles < 90000, "and the flat ones are coarse");   // (131,000 with every cell)
+			printf("  tiles that meet: %zu triangles\n", triangles);
+		}
+		{
+			// A wind over a layer with a wall across it: a drift grows behind it, and nothing is lost
+			LooseField::Material of = Sand();
+			of.Drifts = 1.0f;
+			const int side = 128;
+			const float cell = 0.06f;
+			std::vector<float> bed(side * side, 0.0f), thick(side * side, 0.1f);
+			for (int z = 40; z < 88; z++) for (int x = 60; x < 63; x++) { bed[z * side + x] = 0.6f; thick[z * side + x] = 0.0f; }
+			LooseField f;
+			f.Make(side, side, cell, bed, thick, of);
+			const double before = f.Mass();
+			const auto wind = [](float speed) { return [speed](const glm::vec2&) { return glm::vec2(speed, 0.0f); }; };
+			for (int i = 0; i < 120; i++) { f.Blow(1.0f / 60.0f, wind(4.0f), true); f.Step(1.0f / 60.0f); }
+			Check(std::abs(f.Thick(100, 20) - 0.1f) < 1e-5f, "a light wind moves nothing");
+			std::vector<LooseField::Blown> blown;
+			double blows = 0.0, slides = 0.0, awake = 0.0;
+			for (int i = 0; i < 3600; i++) {
+				const auto start = std::chrono::steady_clock::now();
+				f.Blow(1.0f / 60.0f, wind(12.0f), true, &blown);
+				const auto then = std::chrono::steady_clock::now();
+				f.Step(1.0f / 60.0f);
+				blows += std::chrono::duration<double, std::milli>(then - start).count() / 3600.0;
+				slides += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - then).count() / 3600.0;
+				awake += f.AwakeTiles() / 3600.0;
+			}
+			Check(!blown.empty(), "a strong one says what it takes");
+			Check(std::abs(f.Mass() - before) < 0.002 * before, "what the wind carries is still there");
+			const auto mean = [&](int x0, int x1, int z0, int z1) { float s = 0.0f; for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) s += f.Thick(x, z); return s / static_cast<float>((x1 - x0) * (z1 - z0)); };
+			const float behind = mean(64, 80, 50, 78), open = mean(64, 80, 4, 24);
+			Check(behind > 1.3f * open, "a drift grows behind a wall");
+			bool fine = true;
+			for (int z = 0; z < side; z++) for (int x = 0; x < side; x++) fine = fine && std::isfinite(f.Thick(x, z)) && f.Thick(x, z) >= 0.0f;
+			Check(fine, "no cell is left without sense");
+			printf("  one minute of wind: %.0f cm behind the wall, %.0f in the open; %.3f ms a step to blow, %.3f to slide, %.1f tiles of 16 awake\n", behind * 100.0f, open * 100.0f, blows, slides, awake);
+			// Blown off a place that does not go round, it is gone
+			LooseField g = Flat(64, 0.06f, 0.05f, of);
+			const double all = g.Mass();
+			for (int i = 0; i < 1800; i++) g.Blow(1.0f / 60.0f, wind(14.0f), false);
+			Check(g.Mass() < all, "it leaves by the edge");
 		}
 		printf("LooseField: %d passed, %d failed\n", g_Pass, g_Fail);
 		return g_Fail;

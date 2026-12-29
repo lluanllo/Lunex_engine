@@ -16,38 +16,14 @@
 #define LNX_MODEL gI.Model
 #define LNX_MODEL_INV gI.ModelInv
 #define LNX_OBJECT_ID float(gI.Entity)
+#ifdef DECAL
+#define LNX_OBJPOS vec3(gUV - 0.5, (gI.ModelInv * vec4(gPos, 1.0)).y)   // (as in the raster: flat over its image)
+#else
 #define LNX_OBJPOS (gI.ModelInv * vec4(gPos, 1.0)).xyz
+#endif
 #define u_GraphParams gI.Params.v
 
-// Screen derivatives: the graph runs shifted one pixel in x and in y, then at the point itself
-vec4 gDeriv[24];
-int lnxSlot() { int s = min(gSlot, 23); gSlot++; return s; }
-vec4 lnxDerivative(vec4 v, int axis) {
-	int s = lnxSlot();
-	if (gPass == axis) { gDeriv[s] = v; return vec4(0.0); }
-	return gPass == 2 ? gDeriv[s] - v : vec4(0.0);
-}
-float lnxDx(float v) { return lnxDerivative(vec4(v), 0).x; }
-vec2 lnxDx(vec2 v) { return lnxDerivative(vec4(v, 0.0, 0.0), 0).xy; }
-vec3 lnxDx(vec3 v) { return lnxDerivative(vec4(v, 0.0), 0).xyz; }
-vec4 lnxDx(vec4 v) { return lnxDerivative(v, 0); }
-float lnxDy(float v) { return lnxDerivative(vec4(v), 1).x; }
-vec2 lnxDy(vec2 v) { return lnxDerivative(vec4(v, 0.0, 0.0), 1).xy; }
-vec3 lnxDy(vec3 v) { return lnxDerivative(vec4(v, 0.0), 1).xyz; }
-vec4 lnxDy(vec4 v) { return lnxDerivative(v, 1); }
-float lnxFw(float v) { return abs(lnxDx(v)) + abs(lnxDy(v)); }
-vec2 lnxFw(vec2 v) { return abs(lnxDx(v)) + abs(lnxDy(v)); }
-vec3 lnxFw(vec3 v) { return abs(lnxDx(v)) + abs(lnxDy(v)); }
-vec4 lnxFw(vec4 v) { return abs(lnxDx(v)) + abs(lnxDy(v)); }
-#define dFdx lnxDx
-#define dFdy lnxDy
-#define fwidth lnxFw
-#define dFdxFine lnxDx
-#define dFdyFine lnxDy
-#define dFdxCoarse lnxDx
-#define dFdyCoarse lnxDy
-#define fwidthFine lnxFw
-#define fwidthCoarse lnxFw
+#include "../../../material_graph/derivatives.glsl"
 
 // Textures: samplers are indices of the bindless array
 vec4 lnxTexture(uint s, vec2 uv) {
@@ -70,7 +46,7 @@ void lnxQueryHit(int inst, int prim, vec2 b, out vec3 p, out vec3 n) {
 	vec3 w = vec3(1.0 - b.x - b.y, b);
 	Vertex v0 = o.Vertices.v[idx.x], v1 = o.Vertices.v[idx.y], v2 = o.Vertices.v[idx.z];
 	p = (o.Model * vec4(v0.P * w.x + v1.P * w.y + v2.P * w.z, 1.0)).xyz;
-	n = transpose(mat3(o.ModelInv)) * (v0.N * w.x + v1.N * w.y + v2.N * w.z);
+	n = transpose(mat3(o.ModelInv)) * (NormalOf(v0) * w.x + NormalOf(v1) * w.y + NormalOf(v2) * w.z);
 	n /= max(length(n), 1e-12);
 }
 

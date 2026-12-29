@@ -35,6 +35,24 @@ namespace Lunex::TextureLibrary {
 	// One `color` flag per path (missing flags: data)
 	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths, const std::vector<uint8_t>& color);
 
+	// The files of the textures that something holds (one that is used both ways is there twice)
+	struct LoadedFile { std::string Path; bool Color = false; };
+	std::vector<LoadedFile> LoadedFiles();
+
+	// The file has changed: the textures of it take what it has now, and who holds them sees it. False when nothing
+	// holds it or it cannot be read (they stay as they were). Before anything of the frame is drawn
+	bool Reload(const std::string& path);
+
+	// Textures of a file that whoever made them keeps (sprites, particles, the interface: Texture2D::Create), so they can
+	// be read again too. ReloadTracked: those of this image take it; false when nothing holds one. Main thread
+	void Track(const Ref<Texture2D>& texture);
+	std::vector<std::string> TrackedFiles();
+	bool ReloadTracked(const Texture2D::DecodedImage& image);
+
+	// The pixels of an 8 bit image as linear light (RGBA), also when an exported game has only its prepared
+	// texture. Rows from the top or from the bottom. Empty when it cannot be read
+	std::vector<float> LinearPixels(const std::string& path, bool topFirst, int& width, int& height);
+
 	// Where the compressed files of the open project are kept (empty: no project). Main thread
 	std::filesystem::path CacheDirectory();
 

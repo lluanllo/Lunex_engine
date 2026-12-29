@@ -66,11 +66,14 @@ namespace Lunex::VulkanScene {
 		glm::vec4 ProbeParams{ 0.0f };
 		// Caustics (Lighting/TracedLight, raster/lib/caustics.glsl): x 1 = the photon map is bound
 		glm::vec4 Caustics{ 0.0f };
-		// Shadow of the clouds (Volumes/CloudLayer): center xz, 1 / size, base; toward the sun, strength; light, top
+		// Shadow of the clouds (Volumes/CloudLayer): center xz, 1 / size, base; toward the sun, strength; light, top, 1 = the map of them all around is filled
 		glm::vec4 CloudMap{ 0.0f }, CloudSun{ 0.0f }, CloudInfo{ 0.0f };
 		// Shadow of the smoke (Volumes/SmokeShadowMap): world to its map; light, 1 = in use, thinnest smoke
 		glm::mat4 SmokeMap{ 1.0f };
 		glm::vec4 SmokeInfo{ 0.0f };
+		// Lightning in the clouds (Sky/Lightning): its light now, 1 = there is one (it may be about to begin); where; the end of its bolt, seed (below 0: no bolt)
+		glm::vec4 Flash{ 0.0f }, FlashAt{ 0.0f }, FlashFoot{ 0.0f, 0.0f, 0.0f, -1.0f };
+		glm::vec4 CloudPainted{ 0.0f };    // the painted map of the clouds: center xz, 1 / size, 1 = there is one
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)
@@ -120,6 +123,10 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Extra;       // x = subsurface amount
 	};
 
+	// A decal (raster/lib/decal.glsl, where each value is explained)
+	struct GPUDecal { glm::mat4 World, Inverse; glm::vec4 Tint, Fade; glm::ivec4 Ids; };
+	static_assert(sizeof(GPUDecal) == 176, "std430 layout of raster/lib/decal.glsl");
+
 	// One object of a frame's draws (raster/lib/common.glsl). Ids: entity, bone offset, then PrevModel and
 	// PrevBones as in PushData. The mesh passes find theirs through the draw list: gl_InstanceIndex -> index here
 	struct GPUInstance { glm::mat4 Model; glm::ivec4 Ids; };
@@ -129,6 +136,8 @@ namespace Lunex::VulkanScene {
 	// PrevBones: last frame's skinning matrices in the bones buffer (-1 = same as this frame)
 	struct PushData { glm::mat4 Model; int Material = 0; int Entity = -1; int BoneOffset = 0; int Skinned = 0; int PrevModel = -1; int PrevBones = -1; int Pad[2] = {}; };
 	struct PostPush { glm::vec4 A, B, C; glm::ivec4 Flags; };
+	// The tone mapping: with the colour grading after it (ColorGrade)
+	struct PostGradePush { PostPush P; glm::vec4 White, Shadows, Mids, Highlights; };
 	// Screen-space GI: last frame's view-projection. Motion blur: this frame's clip space to last frame's
 	struct PostMatrixPush { PostPush P; glm::mat4 Matrix; };
 

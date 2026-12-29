@@ -45,6 +45,7 @@ namespace Lunex::ScriptBindings {
 				case FireService::Smoke: return &s->Smoke;
 				case FireService::Flow: return &s->Flow;
 				case FireService::Force: return &s->Force;
+				case FireService::Sound: return &s->Sound;
 				default: return nullptr;
 			}
 		}

@@ -92,6 +92,8 @@ namespace Lunex {
 		// New entity named after the mesh, with its material slots and the physics its import
 		// settings ask for (selected)
 		Entity CreateMeshEntity(const Ref<MeshAsset>& mesh);
+		// A plant or a rock (.lunature), grown already; solid when it has a trunk or stone
+		Entity CreateNatureEntity(const std::filesystem::path& path);
 		// The entities that use `mesh` (same asset ID) take it, after a reimport. Returns how many
 		uint32_t ReplaceMeshAsset(const Ref<MeshAsset>& mesh);
 

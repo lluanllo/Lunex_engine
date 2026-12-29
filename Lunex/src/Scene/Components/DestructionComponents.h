@@ -45,6 +45,7 @@ namespace Lunex {
 		float Explode = 0.0f;              // the editor shows its pieces apart
 		bool Inspected = false;            // the editor wants the pieces this frame
 		std::shared_ptr<DestructionRuntime> Runtime;   // not copied
+		bool Follows = false;              // another machine decides what breaks (SetDamage); not copied
 
 		DestructibleComponent() = default;
 		DestructibleComponent(const DestructibleComponent& o) { *this = o; }

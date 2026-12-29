@@ -39,7 +39,7 @@ bindings:
     action: Gizmo.Scale
   - key: 83
     modifiers: 3
-    action: Editor.SaveProject
+    action: Editor.SaveAll
   - key: 83
     modifiers: 1
     action: Editor.SaveScene

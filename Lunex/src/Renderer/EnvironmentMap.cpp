@@ -38,6 +38,11 @@ namespace Lunex {
 		return true;
 	}
 	
+	bool EnvironmentMap::Reload() {
+		m_Version++;
+		return LoadFromHDRI(std::string(m_Path));
+	}
+	
 	// ========================================
 	// LOADING FROM 6 FACES
 	// ========================================

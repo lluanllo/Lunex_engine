@@ -7,6 +7,7 @@
 #include "Project/Project.h"
 
 #include <filesystem>
+#include <map>
 
 namespace Lunex::ComponentSerializers::Entries {
 
@@ -91,7 +92,7 @@ namespace Lunex::ComponentSerializers::Entries {
 		return ComponentSerializer::For<TextComponent>("TextComponent",
 			[](YAML::Emitter& out, TextComponent& c) {
 				out << YAML::Key << "Text" << YAML::Value << c.Text;
-				out << YAML::Key << "FontPath" << YAML::Value << c.FontPath;
+				out << YAML::Key << "FontPath" << YAML::Value << Project::StoredAssetPath(c.FontPath);
 				out << YAML::Key << "Color" << YAML::Value << c.Color;
 				out << YAML::Key << "Size" << YAML::Value << c.Size;
 				out << YAML::Key << "LineSpacing" << YAML::Value << c.LineSpacing;
@@ -135,12 +136,12 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](YAML::Emitter& out, MeshComponent& c) {
 				out << YAML::Key << "Type" << YAML::Value << static_cast<int>(c.Type);
 				out << YAML::Key << "Color" << YAML::Value << c.Color;
-				if (!c.MaterialOutputDir.empty()) out << YAML::Key << "MaterialOutputDir" << YAML::Value << c.MaterialOutputDir;
+				if (!c.MaterialOutputDir.empty()) out << YAML::Key << "MaterialOutputDir" << YAML::Value << Project::StoredAssetPath(c.MaterialOutputDir);
 				if (c.HasMeshAsset()) {
 					out << YAML::Key << "MeshAssetID" << YAML::Value << static_cast<uint64_t>(c.MeshAssetID);
-					out << YAML::Key << "MeshAssetPath" << YAML::Value << c.MeshAssetPath;
+					out << YAML::Key << "MeshAssetPath" << YAML::Value << Project::StoredAssetPath(c.MeshAssetPath);
 				}
-				out << YAML::Key << "FilePath" << YAML::Value << c.FilePath;   // older files load the model directly
+				out << YAML::Key << "FilePath" << YAML::Value << Project::StoredAssetPath(c.FilePath);   // older files load the model directly
 				if (!c.ImportedMaterials.empty()) {
 					out << YAML::Key << "ImportedMaterialPaths" << YAML::Value << YAML::BeginSeq;
 					for (const auto& material : c.ImportedMaterials)
@@ -182,7 +183,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer GeometryNodes() {
 		return ComponentSerializer::For<GeometryNodesComponent>("GeometryNodesComponent",
 			[](YAML::Emitter& out, GeometryNodesComponent& c) {
-				out << YAML::Key << "Graph" << YAML::Value << c.GraphPath;
+				out << YAML::Key << "Graph" << YAML::Value << Project::StoredAssetPath(c.GraphPath);
 				if (!c.PlayParticles) out << YAML::Key << "PlayParticles" << YAML::Value << false;
 				if (!c.Values.empty()) {
 					out << YAML::Key << "Values" << YAML::Value << YAML::BeginMap;
@@ -204,6 +205,21 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Nature() {
+		return ComponentSerializer::For<NatureComponent>("NatureComponent",
+			[](YAML::Emitter& out, NatureComponent& c) {
+				out << YAML::Key << "Recipe" << YAML::Value << Project::StoredAssetPath(c.Recipe);
+				if (c.Variation) out << YAML::Key << "Variation" << YAML::Value << c.Variation;
+				if (c.Wind != 1.0f) out << YAML::Key << "Wind" << YAML::Value << c.Wind;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				auto& c = entity.AddOrReplaceComponent<NatureComponent>();
+				Read(node, "Recipe", c.Recipe, "NatureComponent");
+				c.Variation = node["Variation"].as<int>(0);
+				c.Wind = node["Wind"].as<float>(1.0f);
+			});
+	}
+
 	ComponentSerializer Terrain() {
 		namespace Codec = ::Lunex::Terrain::HeightfieldCodec;
 		return ComponentSerializer::For<TerrainComponent>("TerrainComponent",
@@ -211,6 +227,21 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "Resolution" << YAML::Value << c.Heights.GetResolution();
 				out << YAML::Key << "Size" << YAML::Value << c.Heights.GetSize();
 				out << YAML::Key << "Heights" << YAML::Value << Codec::Encode(c.Heights.GetHeights());
+				if (c.Craters > 0.0f) out << YAML::Key << "Craters" << YAML::Value << c.Craters;
+				if (!c.Mask.IsEmpty()) out << YAML::Key << "Mask" << YAML::Value << Codec::Encode(c.Mask.Values());
+				if (c.Layers.List.empty()) return;
+				out << YAML::Key << "ActiveLayer" << YAML::Value << c.Layers.Active;
+				out << YAML::Key << "Layers" << YAML::Value << YAML::BeginSeq;
+				for (const ::Lunex::Terrain::SculptLayer& layer : c.Layers.List) {
+					out << YAML::BeginMap;
+					out << YAML::Key << "Name" << YAML::Value << layer.Name;
+					out << YAML::Key << "Visible" << YAML::Value << layer.Visible;
+					out << YAML::Key << "Locked" << YAML::Value << layer.Locked;
+					out << YAML::Key << "Strength" << YAML::Value << layer.Strength;
+					out << YAML::Key << "Offsets" << YAML::Value << Codec::Encode(layer.Offsets);
+					out << YAML::EndMap;
+				}
+				out << YAML::EndSeq;
 			},
 			[](const YAML::Node& node, Entity entity) {
 				auto& c = entity.AddOrReplaceComponent<TerrainComponent>();
@@ -223,6 +254,24 @@ namespace Lunex::ComponentSerializers::Entries {
 					heights.clear();
 				}
 				c.Heights.Assign(resolution, size, std::move(heights));
+				c.Craters = node["Craters"].as<float>(0.0f);
+				const size_t count = static_cast<size_t>(resolution) * resolution;
+				std::vector<float> values;
+				if (const YAML::Node mask = node["Mask"]; mask && Codec::Decode(mask.as<std::string>(""), count, values)) c.Mask.Assign(c.Heights, std::move(values));
+				for (const YAML::Node& entry : node["Layers"]) {
+					::Lunex::Terrain::SculptLayer layer;
+					layer.Name = entry["Name"].as<std::string>("Layer");
+					layer.Visible = entry["Visible"].as<bool>(true);
+					layer.Locked = entry["Locked"].as<bool>(false);
+					layer.Strength = entry["Strength"].as<float>(1.0f);
+					if (!Codec::Decode(entry["Offsets"].as<std::string>(""), count, layer.Offsets)) {
+						LNX_LOG_WARN("TerrainComponent: the layer {0} could not be read, what it did stays in the ground", layer.Name);
+						continue;
+					}
+					c.Layers.List.push_back(std::move(layer));
+				}
+				const int active = node["ActiveLayer"].as<int>(-1);
+				c.Layers.Active = active < static_cast<int>(c.Layers.List.size()) ? active : -1;
 			});
 	}
 
@@ -237,6 +286,20 @@ namespace Lunex::ComponentSerializers::Entries {
 				auto& c = entity.AddOrReplaceComponent<VolumeComponent>();
 				LNX_VOLUME_FIELDS(LNX_YAML_READ_FIELD)
 				YamlFields::ReadEnum(node, "Shape", c.Shape);
+			});
+	}
+
+	ComponentSerializer Decal() {
+		return ComponentSerializer::For<DecalComponent>("DecalComponent",
+			[](YAML::Emitter& out, const DecalComponent& c) {
+				YamlFields::WriteEnum(out, "On", c.On);
+				LNX_DECAL_FIELDS(LNX_YAML_WRITE_FIELD)
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "DecalComponent";
+				auto& c = entity.AddOrReplaceComponent<DecalComponent>();
+				YamlFields::ReadEnum(node, "On", c.On);
+				LNX_DECAL_FIELDS(LNX_YAML_READ_FIELD)
 			});
 	}
 
@@ -259,6 +322,7 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "GasSourceComponent";
 				auto& c = entity.AddOrReplaceComponent<GasSourceComponent>();
+				c.Sound = 0.0f;   // (scenes from before it had one sound as they did)
 				LNX_GAS_SOURCE_FIELDS(LNX_YAML_READ_FIELD)
 				YamlFields::ReadEnum(node, "Shape", c.Shape);
 			});
@@ -271,14 +335,26 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "MaterialAssetPath" << YAML::Value << Project::StoredAssetPath(c.GetAssetPath());
 				out << YAML::Key << "HasLocalOverrides" << YAML::Value << c.HasLocalOverrides();
 				// Only the overridden values: the file stays small
-				if (c.HasLocalOverrides()) {
-					out << YAML::Key << "Color" << YAML::Value << c.GetAlbedo();
-					out << YAML::Key << "Metallic" << YAML::Value << c.GetMetallic();
-					out << YAML::Key << "Roughness" << YAML::Value << c.GetRoughness();
-					out << YAML::Key << "Specular" << YAML::Value << c.GetSpecular();
-					out << YAML::Key << "EmissionColor" << YAML::Value << c.GetEmissionColor();
-					out << YAML::Key << "EmissionIntensity" << YAML::Value << c.GetEmissionIntensity();
-				}
+				if (!c.HasLocalOverrides()) return;
+				const MaterialInstance::Values& own = c.Instance->GetOverrides();
+				const auto write = [&out](const char* key, const auto& value) { if (value) out << YAML::Key << key << YAML::Value << *value; };
+				write("Color", own.Albedo);
+				write("Metallic", own.Metallic);
+				write("Roughness", own.Roughness);
+				write("Specular", own.Specular);
+				write("EmissionColor", own.EmissionColor);
+				write("EmissionIntensity", own.EmissionIntensity);
+				write("NormalIntensity", own.NormalIntensity);
+				write("MetallicMultiplier", own.MetallicMultiplier);
+				write("RoughnessMultiplier", own.RoughnessMultiplier);
+				write("SpecularMultiplier", own.SpecularMultiplier);
+				write("AOMultiplier", own.AOMultiplier);
+				if (own.Parameters.empty()) return;
+				// In order: the same scene gives the same file
+				out << YAML::Key << "Parameters" << YAML::Value << YAML::BeginMap;
+				for (const auto& [name, value] : std::map<std::string, glm::vec4>(own.Parameters.begin(), own.Parameters.end()))
+					out << YAML::Key << name << YAML::Value << value;
+				out << YAML::EndMap;
 			},
 			[](const YAML::Node& node, Entity entity) {
 				// The mesh component already created it
@@ -312,6 +388,15 @@ namespace Lunex::ComponentSerializers::Entries {
 				ReadInto<float>(node, "Specular", [&](float v) { c.SetSpecular(v, true); });
 				ReadInto<glm::vec3>(node, "EmissionColor", [&](const glm::vec3& v) { c.SetEmissionColor(v, true); });
 				ReadInto<float>(node, "EmissionIntensity", [&](float v) { c.SetEmissionIntensity(v, true); });
+				if (!c.Instance) return;
+				MaterialInstance& own = *c.Instance;
+				ReadInto<float>(node, "NormalIntensity", [&](float v) { own.SetNormalIntensity(v, true); });
+				ReadInto<float>(node, "MetallicMultiplier", [&](float v) { own.SetMetallicMultiplier(v, true); });
+				ReadInto<float>(node, "RoughnessMultiplier", [&](float v) { own.SetRoughnessMultiplier(v, true); });
+				ReadInto<float>(node, "SpecularMultiplier", [&](float v) { own.SetSpecularMultiplier(v, true); });
+				ReadInto<float>(node, "AOMultiplier", [&](float v) { own.SetAOMultiplier(v, true); });
+				if (const YAML::Node parameters = node["Parameters"]; parameters && parameters.IsMap())
+					for (const auto& value : parameters) own.SetGraphParameter(value.first.as<std::string>(), value.second.as<glm::vec4>());
 			});
 	}
 
@@ -372,13 +457,13 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Texture() {
 		return ComponentSerializer::For<TextureComponent>("TextureComponent",
 			[](YAML::Emitter& out, TextureComponent& c) {
-				out << YAML::Key << "AlbedoPath" << YAML::Value << c.AlbedoPath;
-				out << YAML::Key << "NormalPath" << YAML::Value << c.NormalPath;
-				out << YAML::Key << "MetallicPath" << YAML::Value << c.MetallicPath;
-				out << YAML::Key << "RoughnessPath" << YAML::Value << c.RoughnessPath;
-				out << YAML::Key << "SpecularPath" << YAML::Value << c.SpecularPath;
-				out << YAML::Key << "EmissionPath" << YAML::Value << c.EmissionPath;
-				out << YAML::Key << "AOPath" << YAML::Value << c.AOPath;
+				out << YAML::Key << "AlbedoPath" << YAML::Value << Project::StoredAssetPath(c.AlbedoPath);
+				out << YAML::Key << "NormalPath" << YAML::Value << Project::StoredAssetPath(c.NormalPath);
+				out << YAML::Key << "MetallicPath" << YAML::Value << Project::StoredAssetPath(c.MetallicPath);
+				out << YAML::Key << "RoughnessPath" << YAML::Value << Project::StoredAssetPath(c.RoughnessPath);
+				out << YAML::Key << "SpecularPath" << YAML::Value << Project::StoredAssetPath(c.SpecularPath);
+				out << YAML::Key << "EmissionPath" << YAML::Value << Project::StoredAssetPath(c.EmissionPath);
+				out << YAML::Key << "AOPath" << YAML::Value << Project::StoredAssetPath(c.AOPath);
 				out << YAML::Key << "MetallicMultiplier" << YAML::Value << c.MetallicMultiplier;
 				out << YAML::Key << "RoughnessMultiplier" << YAML::Value << c.RoughnessMultiplier;
 				out << YAML::Key << "SpecularMultiplier" << YAML::Value << c.SpecularMultiplier;
@@ -433,6 +518,29 @@ namespace Lunex::ComponentSerializers::Entries {
 		if (const auto textures = node["Textures"]; textures && textures.IsMap())
 			for (const auto& t : textures) use.Textures[t.first.as<std::string>()] = t.second.as<std::string>("");
 		return use;
+	}
+
+	ComponentSerializer PostProcessZone() {
+		return ComponentSerializer::For<PostProcessZoneComponent>("PostProcessZoneComponent",
+			[](YAML::Emitter& out, const PostProcessZoneComponent& c) {
+				YamlFields::WriteEnum(out, "Area", c.Area);
+				LNX_POST_ZONE_FIELDS(LNX_YAML_WRITE_FIELD)
+				out << YAML::Key << "Values" << YAML::Value << YAML::BeginMap;
+				for (const PostProcessOverride& v : c.Values) out << YAML::Key << v.Name << YAML::Value << v.Value;
+				out << YAML::EndMap;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "PostProcessZoneComponent";
+				auto& c = entity.AddOrReplaceComponent<PostProcessZoneComponent>();
+				YamlFields::ReadEnum(node, "Area", c.Area);
+				LNX_POST_ZONE_FIELDS(LNX_YAML_READ_FIELD)
+				if (const YAML::Node values = node["Values"]; values && values.IsMap())
+					for (const auto& value : values) {
+						PostProcessOverride own{ value.first.as<std::string>() };
+						YamlFields::Read(values, own.Name.c_str(), own.Value, kName);
+						c.Values.push_back(std::move(own));   // (one this version does not know is kept)
+					}
+			});
 	}
 
 	ComponentSerializer RenderStyle() {

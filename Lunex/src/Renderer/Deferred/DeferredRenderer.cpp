@@ -226,6 +226,7 @@ namespace Lunex {
 	void DeferredRenderer::Shutdown() {
 		LNX_PROFILE_FUNCTION();
 		PostProcessRenderer::Shutdown();
+		s_Data.ForwardQueue.clear();   // (holds materials)
 		s_Data.Initialized = false;
 		LNX_LOG_INFO("DeferredRenderer shutdown");
 	}
@@ -288,7 +289,7 @@ namespace Lunex {
 	// ============================================================================
 
 	// Meshes are recorded for the motion blur only while it is on
-	static bool TracksMotion() { return PostProcessRenderer::GetConfig().EnableMotionBlur; }
+	static bool TracksMotion() { return PostProcessRenderer::ForView().EnableMotionBlur; }
 
 	// The light the shafts come from: the directional light marked as sun, else the first active one
 	static PostProcessFrameInputs::SunLight FindSun() {
@@ -425,11 +426,11 @@ namespace Lunex {
 		s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
 	}
 
-	static void UploadTransform(const glm::mat4& transform, const Model& model, int entityID, const std::vector<glm::mat4>* bones) {
+	static void UploadTransform(const glm::mat4& transform, const MeshComponent& mesh, int entityID, const std::vector<glm::mat4>* bones) {
 		s_Data.TransformBuffer.Transform = transform;
 		s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
 		s_Data.TransformBuffer.EntityID = entityID;
-		s_Data.TransformBuffer.Skinned = model.IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
+		s_Data.TransformBuffer.Skinned = mesh.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : SkinningBuffer::UploadWind(mesh);
 		s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
 		s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(DeferredRendererData::TransformData));
 	}
@@ -552,7 +553,7 @@ namespace Lunex {
 		if (!IsModelVisible(*meshComponent.DrawnModel(), transform))
 			return;
 
-		UploadTransform(transform, *meshComponent.DrawnModel(), entityID, bones);
+		UploadTransform(transform, meshComponent, entityID, bones);
 
 		// Imported per-submesh materials only while no material was assigned to the entity
 		if (meshComponent.DrawsSubmeshMaterials(!materialComponent.IsDefaultMaterial())) {
@@ -587,7 +588,7 @@ namespace Lunex {
 		if (!IsModelVisible(*meshComponent.DrawnModel(), transform))
 			return;
 
-		UploadTransform(transform, *meshComponent.DrawnModel(), entityID, bones);
+		UploadTransform(transform, meshComponent, entityID, bones);
 
 		// Default material (also the fallback for submeshes without an imported material)
 		memset(&s_Data.MaterialBuffer, 0, sizeof(DeferredRendererData::MaterialUniformData));
@@ -675,7 +676,7 @@ namespace Lunex {
 		// When inactive, the lighting shader applies tone mapping + gamma itself
 		bool postProcessActive = IsPostProcessingActive();
 		s_Data.PostProcessControlBuffer.SkipToneMapGamma = postProcessActive ? 1 : 0;
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		const bool contact = postProcessActive && pp.EnableContactShadows;
 		s_Data.PostProcessControlBuffer.ContactLength = contact ? pp.ContactShadowLength : 0.0f;
 		s_Data.PostProcessControlBuffer.ContactThickness = pp.ContactShadowThickness;
@@ -813,7 +814,7 @@ namespace Lunex {
 			if (environment && environment->IsLoaded()) Renderer3D::BindEnvironment(environment);
 			else Renderer3D::UnbindEnvironment();
 		}
-		s_Data.WaterShader->Bind();
+		StylePass::WaterShader(s_Data.WaterShader)->Bind();
 		glBindTextureUnit(16, s_Data.SceneCopyTex);
 		// (the depth of the opaque scene is still in the G-buffer)
 		glBindTextureUnit(0, s_Data.GBuffer.GetDepthAttachmentRendererID());
@@ -827,9 +828,11 @@ namespace Lunex {
 		glDepthMask(GL_TRUE);
 
 		std::vector<uint8_t> bytes;
+		const WaterEye eye = WaterAroundEye(scene, s_Data.CameraBuffer.ViewPos, s_Data.CameraBuffer.ViewProjection);
 		const auto draw = [&](const WaterSurface& water, bool inside) {
 			WaterLook look = water.Look;
 			if (inside) look.Grid.z = 2;
+			look.Eye = eye.Plane;
 			const size_t vertices = inside ? sizeof(WaterVertex) : water.Vertices.size() * sizeof(WaterVertex);
 			bytes.resize(sizeof(look) + vertices);
 			std::memcpy(bytes.data(), &look, sizeof(look));
@@ -848,7 +851,7 @@ namespace Lunex {
 		glNamedFramebufferDrawBuffers(fbo, 1, color);
 		for (const WaterSurface* water : seen) draw(*water, false);
 
-		if (const WaterSurface* around = WaterSurfaceAround(scene, s_Data.CameraBuffer.ViewPos)) {
+		if (const WaterSurface* around = eye.Of) {
 			// (with the water in it, seen from below; nothing writes it while it is read)
 			glDepthMask(GL_FALSE);
 			glDisable(GL_DEPTH_TEST);
@@ -948,7 +951,7 @@ namespace Lunex {
 				glDisable(GL_BLEND);
 				glDepthMask(GL_TRUE);
 			}
-			UploadTransform(item.Transform, *item.Mesh->DrawnModel(), item.EntityID, item.HasBones ? &item.Bones : nullptr);
+			UploadTransform(item.Transform, *item.Mesh, item.EntityID, item.HasBones ? &item.Bones : nullptr);
 			if (item.Instance) FillMaterialBuffer(item.Instance->GetUniformData());
 			else FillMaterialBuffer(item.Asset->GetUniformData());
 			Ref<Shader> shader = runtime->Bind(MaterialGraph::GraphRuntime::Mode::ForwardHDR, *item.Asset->GetNodeGraph(),
@@ -993,7 +996,7 @@ namespace Lunex {
 			for (int slot = 0; slot < 8; slot++) Texture2D::UnbindSlot(slot);
 			for (const auto& item : queue) {
 				if (!item.Mesh || !item.Mesh->DrawnModel()) continue;
-				UploadTransform(item.Transform, *item.Mesh->DrawnModel(), item.EntityID, item.HasBones ? &item.Bones : nullptr);
+				UploadTransform(item.Transform, *item.Mesh, item.EntityID, item.HasBones ? &item.Bones : nullptr);
 				const auto& meshes = item.Mesh->DrawnModel()->GetMeshes();
 				if (item.Submesh >= 0) { if (item.Submesh < static_cast<int>(meshes.size())) meshes[item.Submesh]->DrawGeometry(); }
 				else for (const auto& mesh : meshes) mesh->DrawGeometry();

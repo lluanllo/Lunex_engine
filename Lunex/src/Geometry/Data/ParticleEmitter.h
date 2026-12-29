@@ -82,6 +82,13 @@ namespace Lunex::Geo {
 		int LightCount = 8;
 		float Intensity = 1.0f, Softness = 0.3f, BreakUp = 0.0f, Stretch = 0.0f;
 
+		// ---- Gas ----
+		struct GasFeed {                     // what each particle leaves in the Gas Domain it crosses
+			float Fuel = 0.0f, Temperature = 0.0f, Smoke = 0.0f;
+			float Flow = 0.0f;               // how fast (per second); 0 = nothing
+			float Radius = 0.1f, InheritVelocity = 1.0f;
+		} Gas;
+
 		// ---- Trail ----
 		float TrailLength = 0.0f;            // seconds of the path it leaves (0 = none)
 		float TrailWidth = 0.5f, TrailEnd = 0.0f;   // x its size, at the particle and at the end

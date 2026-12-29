@@ -3,6 +3,8 @@
 
 #include "Scripting/ScriptBuild.h"
 #include "Plugins/PluginManager.h"
+#include "Renderer/Textures/TextureDiskCache.h"
+#include "Resources/Mesh/ModelCache.h"
 #include "Log/Log.h"
 
 #include <yaml-cpp/yaml.h>
@@ -158,6 +160,7 @@ namespace Lunex::GameExporter {
 			std::vector<size_t> FileMounts;
 			std::set<std::string> Known;
 			std::deque<size_t> ToScan;
+			std::map<size_t, std::string> Instead;  // by file: what goes in its place
 
 			size_t AddMount(const std::string& name, const fs::path& source) {
 				Mounts.push_back({ name, fs::absolute(source).lexically_normal() });
@@ -244,6 +247,35 @@ namespace Lunex::GameExporter {
 				if (leaveOut && leaveOut->count(Key(it->path()))) continue;
 				files.Add(mount, it->path());
 			}
+		}
+
+		// What the engine made from the files that go in (Cache/): the game does not make it again on its first start
+		void AddCache(Collection& files, size_t mount, const fs::path& projectDir, bool keepImages) {
+			static const std::set<std::string> images = { ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".psd" };
+			const fs::path cache = projectDir / "Cache";
+			const size_t count = files.Files.size();
+			size_t textures = 0, missing = 0, models = 0;
+			uintmax_t left = 0;
+			for (size_t i = 0; i < count; ++i) {
+				if (files.FileMounts[i] != mount || !images.count(Lower(files.Files[i].extension().string()))) continue;
+				bool found = false;
+				for (const bool color : { false, true }) {
+					const fs::path entry = TextureDiskCache::Find(cache / "Textures", files.Files[i], color);
+					if (!entry.empty()) { files.Add(mount, entry); textures++; found = true; }
+				}
+				if (!found) missing++;
+				else if (!keepImages) {
+					std::error_code size;
+					const uintmax_t bytes = fs::file_size(files.Files[i], size);
+					if (const std::string standIn = TextureDiskCache::StandInFor(files.Files[i]); !standIn.empty()) { files.Instead[i] = standIn; if (!size) left += bytes; }
+				}
+			}
+			for (const ModelCache::Entry& entry : ModelCache::Current(cache / "Models", projectDir))
+				if (files.Known.count(Key(entry.Source))) { files.Add(mount, entry.File); models++; }
+			std::error_code ec;
+			for (fs::directory_iterator it(cache / "Geometry", ec), end; !ec && it != end; it.increment(ec))
+				if (Lower(it->path().extension().string()) == ".lcl") files.Add(mount, it->path());
+			LNX_LOG_INFO("Compile Project: {0} textures and {1} models go already prepared; {2} images were never loaded here; {3} MB of images stay out", textures, models, missing, left >> 20);
 		}
 
 		bool CopyInto(const fs::path& from, const fs::path& to, std::string& error) {
@@ -477,8 +509,12 @@ namespace Lunex::GameExporter {
 			for (const std::string& relative : EngineRelativePaths(text)) {
 				const fs::path path = (engineDir / relative).lexically_normal();
 				if (fs::is_regular_file(path, ec)) files.Add(engineMount, path);
+				// (a scan of the Nature tool is its folder)
+				else if (fs::is_regular_file(path / "scan.yaml", ec)) for (const auto& entry : fs::directory_iterator(path, ec)) if (entry.is_regular_file(ec)) files.Add(engineMount, entry.path());
 			}
 		}
+
+		if (profile.IncludeCache) AddCache(files, projectMount, projectDir, profile.KeepImages);   // (after the scan: they point nowhere)
 
 		// ---- Manifest
 		YAML::Emitter manifest;
@@ -501,7 +537,10 @@ namespace Lunex::GameExporter {
 
 		AssetPack::Writer writer;
 		for (const auto& mount : files.Mounts) writer.AddMount(mount.Name, mount.Source);
-		for (size_t i = 0; i < files.Files.size(); ++i) writer.AddFile(files.FileMounts[i], files.Files[i]);
+		for (size_t i = 0; i < files.Files.size(); ++i) {
+			const auto instead = files.Instead.find(i);
+			writer.AddFile(files.FileMounts[i], files.Files[i], instead != files.Instead.end() ? instead->second : std::string());
+		}
 		writer.AddText(AssetPack::kManifestEntry, manifest.c_str());
 
 		// ---- The game folder

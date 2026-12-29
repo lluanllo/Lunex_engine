@@ -73,6 +73,16 @@ namespace Lunex {
 		return outcome;
 	}
 
+	int PieceGraph::Cut(const std::vector<uint8_t>& links) {
+		int cut = 0;
+		for (size_t i = 0; i < m_Links.size() && i / 8 < links.size(); i++) {
+			if (!((links[i / 8] >> (i % 8)) & 1u) || m_Links[i].Health <= 0.0f) continue;
+			m_Links[i].Health = 0.0f;
+			cut++;
+		}
+		return cut;
+	}
+
 	void PieceGraph::CutAll() { for (Link& link : m_Links) link.Health = 0.0f; }
 
 	int PieceGraph::Groups(std::vector<int>& group) const {

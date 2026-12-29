@@ -3,7 +3,7 @@
 #include "../lib/frame.glsl"
 #define WATER_VERTEX
 #include "../../../shared/water.glsl"
-layout(set = 1, binding = 0, std430) readonly buffer Water { WaterLook Look; WaterVertex Vert[]; };
+layout(set = 1, binding = 0, std430) readonly buffer WaterSheetData { WaterLook Look; WaterVertex Vert[]; };
 
 layout(location = 0) out vec3 vPos;
 layout(location = 1) out vec3 vAcross;

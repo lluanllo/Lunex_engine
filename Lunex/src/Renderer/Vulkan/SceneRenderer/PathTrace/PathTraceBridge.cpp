@@ -8,8 +8,10 @@
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/VolumeMedium.h"
 #include "Resources/Mesh/Model.h"
+#include "Renderer/Vulkan/GpuVertex.h"
 
 #include <algorithm>
+#include <cstring>
 #include <iterator>
 
 namespace Lunex::VulkanScene {
@@ -20,6 +22,19 @@ namespace Lunex::VulkanScene {
 			return format == RHI::TextureFormat::RGBA8 || format == RHI::TextureFormat::SRGBA8 || format == RHI::TextureFormat::BC3 ||
 				format == RHI::TextureFormat::BC3_SRGB || format == RHI::TextureFormat::BC7 || format == RHI::TextureFormat::BC7_SRGB;
 		}
+	}
+
+	void SetTraceMaterial(PathTraceItem& t, const GraphBinding& gb, int material, const std::vector<VulkanTexture2D*>* classicTextures) {
+		if (gb.Compiled) {
+			t.Graph = gb.Compiled;
+			t.ParamsOffset = gb.ParamsOffset;
+			t.ParamsSize = gb.ParamsSize;
+			for (int i = 0; i < MaterialGraph::kMaxGraphTextures && i < 12; i++) t.Textures[i] = gb.Tex[i];
+			return;
+		}
+		t.Material = material;
+		if (classicTextures)
+			for (size_t i = 0; i < classicTextures->size() && i < 12; i++) t.Textures[i] = (*classicTextures)[i];
 	}
 
 	PathTraceItem MakeTraceItem(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount,
@@ -36,7 +51,7 @@ namespace Lunex::VulkanScene {
 			t.Dynamic = true;
 			t.Version = mesh.GetVertexVersion();
 			const uint32_t other = (VulkanContext::Get().GetFrameIndex() + 1) % kFramesInFlight;
-			if (g.Dynamic[other].Handle && g.Dynamic[other].Size >= g.VertexCount * sizeof(Vertex) && g.DynamicVersion[other] != 0) t.PrevVertices = g.Dynamic[other].Handle;
+			if (g.Dynamic[other].Handle && g.Dynamic[other].Size >= g.VertexCount * sizeof(GpuVertex) && g.DynamicVersion[other] != 0) t.PrevVertices = g.Dynamic[other].Handle;
 		}
 		t.Model = d.Model;
 		t.Entity = d.Entity;
@@ -45,19 +60,11 @@ namespace Lunex::VulkanScene {
 		t.Bones = d.Skinned ? g.Bones.Handle : VK_NULL_HANDLE;
 		t.BoneOffset = static_cast<uint32_t>(d.BoneOffset);
 		t.BoneCount = boneCount;
+		SetTraceMaterial(t, gb, material, classicTextures);
 		bool glows = false;
-		if (gb.Compiled) {
-			t.Graph = gb.Compiled;
-			t.ParamsOffset = gb.ParamsOffset;
-			t.ParamsSize = gb.ParamsSize;
-			for (int i = 0; i < MaterialGraph::kMaxGraphTextures && i < 12; i++) t.Textures[i] = gb.Tex[i];
-			glows = gb.Compiled->Emissive;
-		}
+		if (gb.Compiled) glows = gb.Compiled->Emissive;
 		else {
 			const GPUMaterial& gm = data.Materials[material];
-			t.Material = material;
-			if (classicTextures)
-				for (size_t i = 0; i < classicTextures->size() && i < 12; i++) t.Textures[i] = (*classicTextures)[i];
 			t.ClassicAlpha = gm.Albedo.a < 0.999f;
 			if (t.Textures[0]) t.ClassicAlpha |= HasAlpha(t.Textures[0]->GetFormat());
 			glows = gm.Emission.r + gm.Emission.g + gm.Emission.b > 0.0f;
@@ -68,7 +75,7 @@ namespace Lunex::VulkanScene {
 		if (glows && !t.UniformEmission) t.Emission = gb.Emission;
 		// (not what is known by the numbers of its triangles: lights, cut-outs with their opacity in the structure)
 		const bool wholeOnly = glows || (gb.Compiled && gb.Compiled->AlphaByUV);
-		if (!wholeOnly && !t.Dynamic && !t.Skinned && g.Lods.Count > 0 && g.LodIndices.Handle) {
+		if (!wholeOnly && !t.Dynamic && g.Lods.Count > 0 && g.LodIndices.Handle) {
 			t.Lods = g.Lods.Level;
 			t.LodCount = g.Lods.Count;
 			t.LodIndices = g.LodIndices.Handle;
@@ -79,7 +86,7 @@ namespace Lunex::VulkanScene {
 
 	PathTraceInput MakeTraceInput(const VulkanRenderView& view, const SceneFrameData& data, uint32_t lightCount, const FrameResources& frame,
 		const FrameUBO& ubo, const EnvironmentTexture& environment) {
-		const PostProcessConfig& settings = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& settings = PostProcessRenderer::ForView();
 		PathTraceInput in;
 		in.View = view.ViewID;
 		in.Width = view.Width;
@@ -97,10 +104,25 @@ namespace Lunex::VulkanScene {
 		in.VolumeMajorants = volumes.GetMajorants();
 		in.VolumeAtlas = volumes.GetAtlasView();
 		in.VolumeSampler = volumes.GetSampler();
+		const CloudLayer& clouds = Resources().Clouds;
+		in.CloudMap = ubo.CloudMap; in.CloudSun = ubo.CloudSun; in.CloudInfo = ubo.CloudInfo;
+		in.CloudShadow = clouds.GetShadowView();
+		in.CloudDome = clouds.GetDomeView();
+		in.SmokeMap = ubo.SmokeMap; in.SmokeInfo = ubo.SmokeInfo;
+		in.SmokeShadow = Resources().Smoke.GetView();
+		if (view.ViewID < kPreviewFirstView) {
+			TracedGas gas = Resources().Gas.GetTraced(data.Gas);
+			in.GasCount = static_cast<uint32_t>(gas.Domains.size());
+			in.GasData.resize(gas.Domains.size() * sizeof(GPUTracedGas));
+			if (in.GasCount > 0) std::memcpy(in.GasData.data(), gas.Domains.data(), in.GasData.size());
+			in.GasImages = std::move(gas.Images);
+			in.GasState = gas.State;
+		}
 		in.LensRadius = view.LensRadius;
 		in.FocusDistance = view.LensFocus;
 		in.Blades = view.LensBlades;
 		in.Items = &data.Traced;
+		in.Decals = &data.TracedDecals;
 		in.Lights = frame.Lights.Buf.Handle;
 		in.Materials = frame.Materials.Buf.Handle;
 		in.GraphParams = frame.GraphParams.Buf.Handle;
@@ -125,8 +147,8 @@ namespace Lunex::VulkanScene {
 	}
 
 	bool TraceView(VkCommandBuffer cmd, VulkanPathTracer& tracer, const VulkanRenderView& view, const SceneFrameData& data,
-		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment) {
-		return tracer.Render(cmd, MakeTraceInput(view, data, lightCount, frame, ubo, environment));
+		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment, const ReflectionTraceRequest& reflections) {
+		return tracer.Render(cmd, MakeTraceInput(view, data, lightCount, frame, ubo, environment), reflections);
 	}
 
 	void CopyPathTracerStatistics(const VulkanPathTracer::Statistics& ts, VulkanSceneRenderer::Statistics& stats) {

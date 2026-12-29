@@ -63,6 +63,8 @@ namespace Lunex::VulkanScene {
 
 		// The draws of a job. Its mesh's vertices are bound here, the pipeline and the frame set by the pass
 		void Draw(VkCommandBuffer cmd, const GPUMesh& mesh, int job, bool again) const;
+		// A constant of the pipelines of bricks: where those of the mesh are (raster/voxel/voxel.vert). `push` has the rest
+		static void PushVoxels(const PassContext& pc, const GPUMesh& mesh, PushData push);
 		// For the view that colors them (raster/editor/clusters.vert)
 		VkDeviceAddress CommandsOf(int job, bool again) const;
 
@@ -74,7 +76,7 @@ namespace Lunex::VulkanScene {
 		struct Look { glm::mat4 View, Proj; glm::ivec4 Size; glm::uvec4 Levels[4]; glm::vec4 Info; };
 
 		uint32_t AddView(const ClusterView& view, bool camera);
-		void AddJobs(std::vector<DrawBatch>& batches, const std::vector<DrawItem>& items, const DrawLists& lists, uint32_t view);
+		void AddJobs(std::vector<DrawBatch>& batches, const std::vector<DrawItem>& items, const DrawLists& lists, uint32_t view, uint32_t foliage);
 		bool EnsurePipelines();
 		bool PreparePyramid(DepthPyramid& pyramid, uint32_t width, uint32_t height) const;
 		void BuildPyramid(PassContext& pc, DepthPyramid& pyramid);

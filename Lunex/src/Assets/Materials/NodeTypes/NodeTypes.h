@@ -42,6 +42,7 @@ namespace Lunex::MaterialGraph::NodeTypes {
 	void RegisterColorNodeTypes(NodeTypeRegistrar& reg);
 	void RegisterVectorNodeTypes(NodeTypeRegistrar& reg);
 	void RegisterConverterNodeTypes(NodeTypeRegistrar& reg);
+	void RegisterNatureNodeTypes(NodeTypeRegistrar& reg);
 	void RegisterLegacyNodeTypes(NodeTypeRegistrar& reg);
 
 }

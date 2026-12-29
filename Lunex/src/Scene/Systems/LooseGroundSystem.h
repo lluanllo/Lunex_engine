@@ -13,6 +13,7 @@
 #include "Scene/Core/ISceneSystem.h"
 #include "Scene/Core/SceneContext.h"
 #include "Scene/Entity.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
 
 #include <glm/glm.hpp>
@@ -66,6 +67,7 @@ namespace Lunex {
 			bool Ready = false;             // its ground is measured
 			bool NoGround = false;          // there is none within its reach
 			int Cells = 0, Triangles = 0, Bodies = 0, Awake = 0, Tiles = 0;
+			int Flying = 0, Lying = 0;      // lumps
 			float Cell = 0.0f;              // metres: a large one uses larger cells than asked for
 			double Milliseconds = 0.0;      // of its last step
 		};
@@ -83,6 +85,7 @@ namespace Lunex {
 
 		void Prepare(entt::entity e, LooseGroundComponent& component, bool wait);
 		void MoveBodies(btDiscreteDynamicsWorld& world, entt::entity e, LooseGroundComponent& component, float dt);
+		void Drift(btDiscreteDynamicsWorld& world, const LooseGroundComponent& component, const ForceFields& winds, float dt);
 		void Walk(float dt);
 		void Show(entt::entity e, LooseGroundComponent& component);
 		void LetGo();

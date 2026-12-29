@@ -95,12 +95,15 @@ namespace Lunex::AI {
 		void RenameKey(const std::string& name, const std::string& to);
 
 		bool Save();
+		std::string FileText() const;   // what Save writes
 		// Keys and graph, and back into this same object (undo history)
 		std::string ToText() const;
 		void FromText(const std::string& text);
 		static Ref<BehaviorTree> Load(const std::filesystem::path& path);
 		// Cached by path, read again when the file changes
 		static Ref<BehaviorTree> GetOrLoad(const std::filesystem::path& path);
+		// The changes made here are thrown away: the next GetOrLoad reads the file
+		void Forget() { m_LoadedTime = {}; }
 		// A tree that wanders around, ready to be changed
 		static Ref<BehaviorTree> CreateNew(const std::filesystem::path& path);
 

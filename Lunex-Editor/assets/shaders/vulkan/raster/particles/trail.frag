@@ -1,6 +1,9 @@
 // Fragment: the ribbon of a particle: soft at its sides, it fades to its end and where it goes into the scene
 
 #include "common.glsl"
+#ifdef STYLED
+#include "styled.glsl"
+#endif
 
 layout(location = 0) in vec4 vColor;
 layout(location = 1) in vec2 vAcross;
@@ -17,6 +20,9 @@ void main() {
 		if (d < 1.0) c.a *= clamp((ViewDepthOf(d) - vDepth.x) * vDepth.y, 0.0, 1.0);
 	}
 	if (c.a < 0.004) discard;
+#ifdef STYLED
+	c = Styled(c, vDepth.x);
+#endif
 	oColor = Has(kLit) && !Has(kAdditive) ? vec4(c.rgb * c.a, c.a) : c;   // (premultiplied, as sprite.frag)
 	oEntity = EM.Flags.y;
 }

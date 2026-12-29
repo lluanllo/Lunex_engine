@@ -34,6 +34,7 @@ namespace Lunex {
 		if (const char* v = std::getenv("LUNEX_SOAK_SCENE")) m_Scene = v;
 		if (const char* v = std::getenv("LUNEX_SOAK_SECONDS")) m_Seconds = static_cast<float>(std::atof(v));
 		if (const char* v = std::getenv("LUNEX_SOAK_IMAGE_EVERY")) m_ImageEvery = static_cast<float>(std::atof(v));
+		if (const char* v = std::getenv("LUNEX_SOAK_HITCH")) m_Hitch = std::max(static_cast<float>(std::atof(v)), 1.0f);
 		if (const char* v = std::getenv("LUNEX_SOAK_SIZE")) std::sscanf(v, "%ux%u", &m_Width, &m_Height);
 		if (const char* v = std::getenv("LUNEX_SOAK_STRESS")) m_Stress = std::atoi(v) != 0;
 		m_Csv = "time,playing,fps,frame_p50,frame_p95,frame_p99,frame_max,pt_ms,trace_ms,blas_ms,samples,ram_mb,handles,video_mb,budget_mb,path_mb,entities,bodies,contacts,meshes,voices\n";
@@ -119,11 +120,11 @@ namespace Lunex {
 			snprintf(line, sizeof(line), "%.3f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%u,%u\n", m_Time, seconds * 1000.0f, ft.Fence, ft.Acquire, ft.Submit, ft.Present, ft.Immediate, ft.Immediates, ft.Uploads);
 			
 			m_FrameLog += line;
-			if (seconds > 0.1f) {
+			if (seconds * 1000.0f > m_Hitch) {
 				// What a long frame was spent on
 				std::ofstream hitches(m_Output / "hitches.csv", std::ios::app);
 				for (const auto& section : FrameProfiler::GetLastFrame()) {
-					if (section.CpuMs < 2.0f) continue;
+					if (section.CpuMs < 0.02f * m_Hitch) continue;
 					snprintf(line, sizeof(line), "%.2f,%.1f,%d,%.2f,", m_Time, seconds * 1000.0f, section.Depth, section.CpuMs);
 					hitches << line << section.Name << std::endl;
 				}

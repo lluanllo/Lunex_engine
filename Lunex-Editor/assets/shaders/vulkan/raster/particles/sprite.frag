@@ -1,6 +1,9 @@
 // Fragment: a particle: its texture (or a soft disc), broken up by noise, that fades where it goes into the scene
 
 #include "common.glsl"
+#ifdef STYLED
+#include "styled.glsl"
+#endif
 
 layout(location = 0) in vec4 vColor;
 layout(location = 1) in vec2 vCorner;
@@ -64,6 +67,9 @@ void main() {
 	}
 	if (c.a < 0.004) discard;
 	c.rgb *= max(shade, 0.05);
+#ifdef STYLED
+	c = Styled(c, vDepth.x);
+#endif
 	oColor = Has(kLit) && !Has(kAdditive) ? vec4(c.rgb * c.a, c.a) : c;   // (premultiplied: light on smoke is not a glow)
 	oEntity = EM.Flags.y;
 #endif

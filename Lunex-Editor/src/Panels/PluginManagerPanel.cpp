@@ -2,7 +2,12 @@
 #include "UI/UICore.h"
 #include "UI/Controls/ValueSlider.h"
 #include "PluginManagerPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
+#include "UI/Components/PropertyCard.h"
+#include "UI/Components/Readouts.h"
+#include "UI/Controls/EmptyState.h"
 
+#include "Panels/ContentBrowser/AssetFileOperations.h"
 #include "Plugins/PluginManager.h"
 #include "Project/Project.h"
 #include "Utils/PlatformUtils.h"
@@ -11,6 +16,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cstdio>
 
 namespace Lunex {
@@ -18,11 +24,9 @@ namespace Lunex {
 	namespace {
 		void List(const char* label, const std::vector<std::string>& items) {
 			if (items.empty()) return;
-			std::string text;
-			for (const std::string& i : items) text += (text.empty() ? "" : ", ") + i;
+			ImGui::Spacing();
 			ImGui::TextDisabled("%s", label);
-			ImGui::SameLine(110.0f);
-			ImGui::TextWrapped("%s", text.c_str());
+			UI::Chips(items);
 		}
 
 		constexpr const char* kImportTitle = "Import plugin";
@@ -110,49 +114,69 @@ namespace Lunex {
 	void PluginManagerPanel::OnImGuiRender() {
 		if (!m_Open) return;
 		ImGui::SetNextWindowSize(ImVec2(620.0f, 480.0f), ImGuiCond_FirstUseEver);
+		EditorLayouts::Place("Plugins");
 		if (!ImGui::Begin("Plugins", &m_Open)) { ImGui::End(); return; }
 
+		// What makes them, always in sight
+		if (UI::Button("+ New Plugin", UI::ButtonVariant::Primary)) ImGui::OpenPopup("##NewPlugin");
+		ImGui::SameLine();
+		if (UI::Button("Import...")) ChoosePackage();
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("A .lxplugin file someone made. It can also be dropped on the editor");
 		const auto& plugins = Plugins::GetPlugins();
-		if (plugins.empty()) ImGui::TextDisabled("This project has no plugins (Assets/Plugins/<Name>/<Name>.luplugin).");
+		if (!plugins.empty()) {
+			const size_t loaded = static_cast<size_t>(std::count_if(plugins.begin(), plugins.end(), [](const Plugins::PluginInfo& p) { return p.Loaded; }));
+			ImGui::SameLine();
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextDisabled("%zu in the project, %zu loaded", plugins.size(), loaded);
+		}
+		NewPopup();
+		ImportModal();
+		if (!m_Message.empty()) UI::Note(UI::Icon::Info, m_MessageIsError ? UI::Colors::Danger() : UI::Colors::Success(), m_Message);
+		ImGui::Separator();
 
 		std::string reload, toggle, exportName;
 		std::filesystem::path exportFolder;
 		bool toggleTo = false;
+		if (plugins.empty()) {
+			if (UI::EmptyState(UI::Icon::Plugin, "This project has no plugins", "C++ that adds panels, menus, commands, nodes and services for the scripts", "New Plugin")) ImGui::OpenPopup("##NewPlugin");
+		}
+		else ImGui::BeginChild("##plugins");
 		for (const Plugins::PluginInfo& p : plugins) {
+			const bool broken = !p.Errors.empty();
+			const UI::Color tint = broken ? UI::Colors::Danger() : p.Loaded ? UI::Colors::Success() : UI::Colors::TextMuted();
 			ImGui::PushID(p.Name.c_str());
+			if (!UI::BeginPropertyCard((p.Name + "  " + p.Version).c_str(), { .Symbol = UI::Icon::Plugin, .Tint = tint })) { ImGui::PopID(); continue; }
+
 			bool enabled = p.Enabled;
-			if (UI::Checkbox("##enabled", &enabled)) { toggle = p.Name; toggleTo = enabled; }
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Enabled: loaded in the editor and taken into games");
+			if (UI::Checkbox("Enabled", &enabled)) { toggle = p.Name; toggleTo = enabled; }
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Loaded in the editor and taken into games");
 			ImGui::SameLine();
-			const bool open = ImGui::TreeNodeEx("##plugin", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap, "%s  %s", p.Name.c_str(), p.Version.c_str());
-			const ImVec4 color = !p.Errors.empty() ? UI::Colors::Danger().ToImVec4() : p.Loaded ? UI::Colors::Success().ToImVec4() : UI::Colors::TextSecondary().ToImVec4();
-			ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 230.0f);
-			ImGui::TextColored(color, "%s", !p.Errors.empty() ? "Errors" : p.Loaded ? "Loaded" : p.Enabled ? "Not loaded" : "Disabled");
-			ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 130.0f);
-			if (ImGui::SmallButton("Export...")) exportName = p.Name, exportFolder = p.Folder;
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pack it in one file to import it in another project");
-			ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 70.0f);
-			if (ImGui::SmallButton("Reload")) reload = p.Name;
+			UI::Pill(broken ? "Errors" : p.Loaded ? "Loaded" : p.Enabled ? "Not loaded" : "Disabled", tint);
+			if (p.EditorOnly) { ImGui::SameLine(); UI::Pill("Editor only", UI::Colors::Info()); }
+
+			if (!p.Description.empty()) ImGui::TextWrapped("%s", p.Description.c_str());
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextWrapped("%s%s", p.Author.empty() ? "" : ("By " + p.Author + ", in ").c_str(), p.Folder.generic_string().c_str());
+			ImGui::PopStyleColor();
+			for (const std::string& e : p.Errors) UI::Note(UI::Icon::Info, UI::Colors::Danger(), e);
+			List("Services", p.Services);
+			List("Commands", p.Commands);
+			List("Nodes", p.Nodes);
+			List("Menu", p.MenuItems);
+
+			ImGui::Spacing();
+			if (UI::Button("Edit Code")) AssetFiles::OpenCode(p.Module);
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("In Visual Studio, with the solution of the project");
+			ImGui::SameLine();
+			if (UI::Button("Reload")) reload = p.Name;
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Compile its sources again and load it");
-			if (open) {
-				if (!p.Description.empty()) ImGui::TextWrapped("%s", p.Description.c_str());
-				if (!p.Author.empty()) { ImGui::TextDisabled("Author"); ImGui::SameLine(110.0f); ImGui::TextUnformatted(p.Author.c_str()); }
-				ImGui::TextDisabled("Folder"); ImGui::SameLine(110.0f); ImGui::TextWrapped("%s", p.Folder.generic_string().c_str());
-				if (p.EditorOnly) { ImGui::TextDisabled("Editor only"); ImGui::SameLine(110.0f); ImGui::TextUnformatted("left out of games"); }
-				List("Services", p.Services);
-				List("Commands", p.Commands);
-				List("Nodes", p.Nodes);
-				List("Menu", p.MenuItems);
-				for (const std::string& e : p.Errors) {   // compiler lines are long: wrapped
-					ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::Danger().ToImVec4());
-					ImGui::TextWrapped("%s", e.c_str());
-					ImGui::PopStyleColor();
-				}
-				ImGui::TreePop();
-			}
-			ImGui::Separator();
+			ImGui::SameLine();
+			if (UI::Button("Export...")) exportName = p.Name, exportFolder = p.Folder;
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pack it in one file to import it in another project");
+			UI::EndPropertyCard();
 			ImGui::PopID();
 		}
+		if (!plugins.empty()) ImGui::EndChild();
 		// (changed after the loop: the list changes with them)
 		if (!toggle.empty() && !Plugins::SetEnabled(toggle, toggleTo)) { m_Message = "Could not change " + toggle; m_MessageIsError = true; }
 		if (!reload.empty()) {
@@ -170,20 +194,26 @@ namespace Lunex {
 			}
 		}
 
-		ImGui::Spacing();
-		ImGui::TextUnformatted("New plugin");
-		ImGui::SetNextItemWidth(220.0f);
-		const bool enter = ImGui::InputTextWithHint("##newplugin", "Name (letters, digits, _)", m_NewName, sizeof(m_NewName), ImGuiInputTextFlags_EnterReturnsTrue);
-		ImGui::SameLine();
-		if ((ImGui::Button("Create") || enter) && m_NewName[0]) {
-			std::string error;
-			if (Plugins::Create(m_NewName, error)) { m_Message = std::string("Created Plugins/") + m_NewName; m_MessageIsError = false; m_NewName[0] = '\0'; }
-			else { m_Message = error; m_MessageIsError = true; }
-		}
-		if (UI::Button("Import plugin...")) ChoosePackage();
-		ImportModal();
-		if (!m_Message.empty()) ImGui::TextColored((m_MessageIsError ? UI::Colors::Danger() : UI::Colors::Success()).ToImVec4(), "%s", m_Message.c_str());
 		ImGui::End();
+	}
+
+	void PluginManagerPanel::NewPopup() {
+		if (!ImGui::BeginPopup("##NewPlugin")) return;
+		ImGui::TextDisabled("Name: letters, digits and _");
+		if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16.0f);
+		const bool enter = ImGui::InputTextWithHint("##newplugin", "MyPlugin", m_NewName, sizeof(m_NewName), ImGuiInputTextFlags_EnterReturnsTrue);
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!m_NewName[0]);
+		if ((UI::Button("Create", UI::ButtonVariant::Primary) || enter) && m_NewName[0]) {
+			std::string error;
+			const bool ok = Plugins::Create(m_NewName, error);
+			Report(ok, ok ? std::string("Created Plugins/") + m_NewName : error);
+			if (ok) m_NewName[0] = '\0';
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndDisabled();
+		ImGui::EndPopup();
 	}
 
 }

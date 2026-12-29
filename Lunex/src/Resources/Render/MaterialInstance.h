@@ -25,6 +25,19 @@ namespace Lunex {
 	 */
 	class MaterialInstance {
 	public:
+		// What this instance has of its own; the rest is read from the asset
+		struct Values {
+			std::optional<glm::vec4> Albedo;
+			std::optional<float> Metallic, Roughness, Specular;
+			std::optional<glm::vec3> EmissionColor;
+			std::optional<float> EmissionIntensity, NormalIntensity;
+			std::optional<float> MetallicMultiplier, RoughnessMultiplier, SpecularMultiplier, AOMultiplier;
+			// Named Value / RGB nodes and sockets of the surface of a node material
+			std::unordered_map<std::string, glm::vec4> Parameters;
+
+			bool Any() const;
+		};
+
 		MaterialInstance(Ref<MaterialAsset> baseAsset);
 		
 		static Ref<MaterialInstance> Create(const std::filesystem::path& assetPath);
@@ -38,7 +51,8 @@ namespace Lunex {
 		
 		Ref<MaterialAsset> GetBaseAsset() const { return m_BaseAsset; }
 		void SetBaseAsset(Ref<MaterialAsset> asset);
-		bool HasLocalOverrides() const { return m_HasLocalOverrides; }
+		bool HasLocalOverrides() const { return m_Own.Any(); }
+		const Values& GetOverrides() const { return m_Own; }
 		void ResetOverrides();
 
 		// ========== PBR PROPERTIES ==========
@@ -109,15 +123,15 @@ namespace Lunex {
 		// ========== NODE GRAPH PARAMETERS ==========
 		// Per-instance values for named Value/RGB nodes of a graph material (scripts use this
 		// for procedural effects, e.g. a "Wetness" value raised when a character enters water)
-		void SetGraphParameter(const std::string& name, const glm::vec4& value) { m_GraphParams[name] = value; m_HasLocalOverrides = true; }
+		void SetGraphParameter(const std::string& name, const glm::vec4& value) { m_Own.Parameters[name] = value; }
 		bool GetGraphParameter(const std::string& name, glm::vec4& out) const {
-			auto it = m_GraphParams.find(name);
-			if (it == m_GraphParams.end()) return false;
+			auto it = m_Own.Parameters.find(name);
+			if (it == m_Own.Parameters.end()) return false;
 			out = it->second;
 			return true;
 		}
-		void ClearGraphParameter(const std::string& name) { m_GraphParams.erase(name); }
-		const std::unordered_map<std::string, glm::vec4>& GetGraphParameters() const { return m_GraphParams; }
+		void ClearGraphParameter(const std::string& name);   // back to the value of the asset
+		const std::unordered_map<std::string, glm::vec4>& GetGraphParameters() const { return m_Own.Parameters; }
 
 		// ========== INFO ==========
 		
@@ -127,23 +141,7 @@ namespace Lunex {
 
 	private:
 		Ref<MaterialAsset> m_BaseAsset;
-		bool m_HasLocalOverrides = false;
-
-		std::unordered_map<std::string, glm::vec4> m_GraphParams;
-		std::optional<glm::vec4> m_AlbedoOverride;
-		std::optional<float> m_MetallicOverride;
-		std::optional<float> m_RoughnessOverride;
-		std::optional<float> m_SpecularOverride;
-		std::optional<glm::vec3> m_EmissionColorOverride;
-		std::optional<float> m_EmissionIntensityOverride;
-		std::optional<float> m_NormalIntensityOverride;
-
-		std::optional<float> m_MetallicMultiplierOverride;
-		std::optional<float> m_RoughnessMultiplierOverride;
-		std::optional<float> m_SpecularMultiplierOverride;
-		std::optional<float> m_AOMultiplierOverride;
-
-		void MarkAsOverridden() { m_HasLocalOverrides = true; }
+		Values m_Own;
 	};
 
 } // namespace Lunex

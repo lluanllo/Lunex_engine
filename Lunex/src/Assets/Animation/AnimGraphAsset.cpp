@@ -175,6 +175,8 @@ namespace Lunex {
 		return true;
 	}
 
+	void AnimGraphAsset::Forget(const std::filesystem::path& path) { s_Cache.Forget(path); }
+
 	Ref<AnimGraphAsset> AnimGraphAsset::GetOrLoad(const std::filesystem::path& path) {
 		return s_Cache.Get(path, [](const std::filesystem::path& p) { return LoadFromFile(p); },
 			[](const AnimGraphAsset& a) { return a.IsDirty(); });

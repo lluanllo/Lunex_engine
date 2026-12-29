@@ -53,7 +53,7 @@ Rules that hold today, and that a change should keep:
 2. The executable defines `CreateApplication`:
    - editor: `Lunex-Editor/src/Editor/LunexEditorApp.cpp`, which pushes `EditorLayer`;
    - runtime: `Lunex-Runtime/src/RuntimeApp.cpp`. `GameBoot::Prepare` finds and unpacks the game **before** the window opens; then it pushes `RuntimeLayer`.
-3. The `Application` constructor (`Lunex/src/Core/Application.cpp`): graphics API (`RHI::ResolveStartupAPI`), window, `RHI::Initialize` (Vulkan falls back to OpenGL), `Renderer::Init`, `AssetManager::Initialize`, `MaterialRegistry`, ImGui layer.
+3. The `Application` constructor (`Lunex/src/Core/Application.cpp`): `KeepFullSpeedInBackground` (Windows 11 moves a program whose window is behind others to slow cores), graphics API (`RHI::ResolveStartupAPI`), window, `RHI::Initialize` (Vulkan falls back to OpenGL), `Renderer::Init`, `AssetManager::Initialize`, `MaterialRegistry`, ImGui layer.
 4. The layer starts the job system, the input manager and the settings sections (`InitEngineServices` in `EditorLayer` and in `RuntimeLayer`). **The job system does not exist before that**, so code that runs in the `Application` constructor cannot use it.
 
 ## Frame
@@ -74,7 +74,7 @@ Changing scene, loading a slot and quitting are requests that take effect betwee
 
 `Application::~Application` closes, in this order, the network session, the plugins, the audio, frame generation, the material registry, the asset manager, the renderer and the job system. Then its members go: the layers and the window.
 
-**Trap:** `LayerStack::~LayerStack` deletes the layers without calling `OnDetach`. `EditorLayer::OnDetach` and `RuntimeLayer::OnDetach` do not run at exit. Anything a layer owns has to clean up in a destructor, not in `OnDetach` (`~DevTools` is an example).
+At exit, `Application::~Application` calls `OnDetach` of the layers first, the last one first, while the engine is whole (`EditorLayer::OnDetach` saves what the tools keep; `RuntimeLayer::OnDetach` stops the scene, so scripts get their `OnDestroy`). `ImGuiLayer::OnDetach` does not run, because the panels still hold textures of its. The layers are deleted at the very end, when the renderer and the workers have already stopped: do not save or free GPU resources in the destructor of a layer.
 
 ## Ownership
 

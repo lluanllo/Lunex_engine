@@ -9,6 +9,7 @@
 
 #include "UI/Icons/Icons.h"
 
+#include <filesystem>
 #include <functional>
 
 namespace Lunex {
@@ -21,6 +22,7 @@ namespace Lunex {
 		OverlayPreferences* Overlays = nullptr;              // collider overlays (Viewport page)
 		FramePacingPreferences* Pacing = nullptr;            // frames per second of the editor (Viewport page)
 		std::function<void(bool)> OnGraphicsAPISwitch;       // true = Vulkan: relaunch on the other API
+		std::function<void(const std::filesystem::path&)> OnOpenScene;
 		std::function<void()> OnOpenWorldNodes;              // node editor of the World
 	};
 

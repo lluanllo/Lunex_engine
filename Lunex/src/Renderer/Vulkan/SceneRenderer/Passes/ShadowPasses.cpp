@@ -41,6 +41,7 @@ namespace Lunex::VulkanScene::Passes {
 					if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
 					if (d.CutSun) BindHoles(pc, d, push);
 					DrawShadowGeometry(pc, d, batch);
+					if (batch.VoxelJob >= 0) { DrawShadowVoxels(pc, d, batch, r.Pipelines.ShadowVoxelPipe, push); bound = VK_NULL_HANDLE; }
 					pc.Stats.ShadowDrawCalls++;
 					pc.Stats.ShadowInstances += batch.Count;
 				}
@@ -82,6 +83,7 @@ namespace Lunex::VulkanScene::Passes {
 					if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
 					if (d.CutLocal) BindHoles(pc, d, push);
 					DrawShadowGeometry(pc, d, batch);
+					if (batch.VoxelJob >= 0) { DrawShadowVoxels(pc, d, batch, r.Pipelines.ShadowVoxelLocalPipe, push); bound = VK_NULL_HANDLE; }
 					pc.Stats.ShadowDrawCalls++;
 					pc.Stats.ShadowInstances += batch.Count;
 				}

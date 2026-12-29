@@ -1,8 +1,12 @@
 #include "stpch.h"
 #include "UI/UICore.h"
+#include "UI/Controls/UIText.h"
 #include "UI/Controls/ValueSlider.h"
 #include "CompileProjectPanel.h"
+#include "UI/Components/PropertyCard.h"
+#include "UI/Components/Readouts.h"
 #include "UI/Controls/PickerMenu.h"
+#include "UI/Controls/UIButton.h"
 
 #include "Project/Project.h"
 #include "Scripting/Runtime/GameSettings.h"
@@ -25,9 +29,7 @@ namespace Lunex {
 	namespace fs = std::filesystem;
 
 	namespace {
-		const ImVec4 kGreen(0.45f, 0.85f, 0.45f, 1.0f);
-		const ImVec4 kYellow(0.95f, 0.75f, 0.3f, 1.0f);
-		const ImVec4 kRed(0.95f, 0.4f, 0.35f, 1.0f);
+		ImVec4 Good() { return UI::Colors::Success().ToImVec4(); }
 		constexpr float kLabelWidth = 150.0f;
 
 		void OpenFolder(const fs::path& folder) {
@@ -239,21 +241,24 @@ namespace Lunex {
 	}
 
 	void CompileProjectPanel::DrawList() {
-		ImGui::TextDisabled("PROFILES");
+		ImGui::TextDisabled("Profiles");
+		const float line = ImGui::GetTextLineHeight(), height = line * 2.0f + 14.0f;
 		for (const BuildProfile& profile : m_Profiles.Profiles) {
 			ImGui::PushID(profile.Name.c_str());
 			const bool selected = profile.Name == m_Profiles.Selected;
 			const ImVec2 start = ImGui::GetCursorScreenPos();
 			// Two lines: the name, then what the profile builds
-			if (ImGui::Selectable("##profile", selected, 0, ImVec2(0.0f, 36.0f))) {
+			if (ImGui::Selectable("##profile", selected, 0, ImVec2(0.0f, height))) {
 				m_Profiles.Selected = profile.Name;
 				std::snprintf(m_Rename, sizeof(m_Rename), "%s", profile.Name.c_str());
 				m_Dirty = true;
 			}
-			const std::string what = std::string(BuildConfigurationName(profile.Configuration)) + "  " + profile.Platform + "  " + profile.GraphicsApi;
-			ImGui::GetWindowDrawList()->AddText(ImVec2(start.x + 2.0f, start.y + 1.0f), ImGui::GetColorU32(ImGuiCol_Text), profile.Name.c_str());
-			ImGui::GetWindowDrawList()->AddText(ImVec2(start.x + 2.0f, start.y + 19.0f),
-				ImGui::GetColorU32(profile.IsShipping() ? kGreen : UI::Colors::Info().ToImVec4()), what.c_str());
+			ImDrawList* const dl = ImGui::GetWindowDrawList();
+			const ImU32 tint = ImGui::GetColorU32((profile.IsShipping() ? UI::Colors::Success() : UI::Colors::Info()).ToImVec4());
+			UI::DrawIcon(dl, profile.IsShipping() ? UI::Icon::Package : UI::Icon::Console, ImVec2(start.x + 6.0f, start.y + (height - line * 1.4f) * 0.5f), line * 1.4f, tint);
+			const float x = start.x + line * 1.4f + 16.0f;
+			dl->AddText(ImVec2(x, start.y + 5.0f), ImGui::GetColorU32(ImGuiCol_Text), profile.Name.c_str());
+			dl->AddText(ImVec2(x, start.y + line + 9.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled), (profile.Platform + ", " + profile.GraphicsApi).c_str());
 			ImGui::PopID();
 		}
 		ImGui::Spacing();
@@ -298,99 +303,123 @@ namespace Lunex {
 	void CompileProjectPanel::DrawProfile(BuildProfile& profile) {
 		ImGui::BeginDisabled(m_Running);
 
-		// Name: renamed when the field is left, if no other profile has it
-		Label("Name");
-		ImGui::InputText("##name", m_Rename, sizeof(m_Rename));
-		if (ImGui::IsItemDeactivatedAfterEdit()) {
-			std::string name = m_Rename;
-			while (!name.empty() && name.back() == ' ') name.pop_back();
-			if (!name.empty() && name != profile.Name && !m_Profiles.Find(name)) {
-				profile.Name = name;
-				m_Profiles.Selected = name;
+		if (UI::BeginPropertyCard("What It Builds", { .Symbol = UI::Icon::Package })) {
+			// Name: renamed when the field is left, if no other profile has it
+			Label("Name");
+			ImGui::InputText("##name", m_Rename, sizeof(m_Rename));
+			if (ImGui::IsItemDeactivatedAfterEdit()) {
+				std::string name = m_Rename;
+				while (!name.empty() && name.back() == ' ') name.pop_back();
+				if (!name.empty() && name != profile.Name && !m_Profiles.Find(name)) {
+					profile.Name = name;
+					m_Profiles.Selected = name;
+					m_Dirty = true;
+				}
+				std::snprintf(m_Rename, sizeof(m_Rename), "%s", profile.Name.c_str());
+			}
+
+			Label("Configuration");
+			int configuration = static_cast<int>(profile.Configuration);
+			const char* configurations[] = { "Development", "Shipping" };
+			if (ImGui::Combo("##configuration", &configuration, configurations, 2)) {
+				profile.Configuration = static_cast<BuildConfiguration>(configuration);
 				m_Dirty = true;
 			}
-			std::snprintf(m_Rename, sizeof(m_Rename), "%s", profile.Name.c_str());
+			ImGui::Indent(kLabelWidth);
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextDisabled(profile.IsShipping()
+				? "For players: no console or stats, the testing options of the command line are ignored, the log keeps warnings and errors."
+				: "For testing: console (F1 or `), stats (F3), --exec, --scene, --debug-draw; the full log.");
+			ImGui::PopTextWrapPos();
+			ImGui::Unindent(kLabelWidth);
+
+			Label("Platform");
+			m_Dirty |= Combo("##platform", profile.Platform, { { "Windows", "Windows (x64)" } });
+			Label("Graphics API");
+			m_Dirty |= Combo("##api", profile.GraphicsApi, { { "Vulkan", "Vulkan" }, { "OpenGL", "OpenGL" } });
+			Label("Renderer");
+			m_Dirty |= Combo("##renderer", profile.RenderEngine, { { "", "The project's" }, { "Rasterizer", "Rasterizer" }, { "PathTracer", "Path tracer" } });
+
+			Label("Start scene");
+			std::vector<std::pair<std::string, std::string>> scenes = { { "", "The project's" } };
+			for (const std::string& scene : m_Scenes) scenes.push_back({ scene, scene });
+			m_Dirty |= Combo("##scene", profile.StartScene, scenes);
+
+			Label("Game name");
+			m_Dirty |= InputString("##game", profile.GameName, m_ProjectName.c_str());
+
+			Label("Output folder");
+			const std::string game = profile.GameName.empty() ? m_ProjectName : profile.GameName;
+			const std::string defaultOutput = BuildProfiles::DefaultOutput(m_ProjectFile, game, profile.Name).string();
+			m_Dirty |= InputString("##output", profile.OutputDirectory, defaultOutput.c_str(), -90.0f);
+			ImGui::SameLine();
+			if (ImGui::Button("Browse...", ImVec2(-1.0f, 0.0f))) {
+				const std::string folder = FileDialogs::SelectFolder();
+				if (!folder.empty()) {
+					profile.OutputDirectory = (fs::path(folder) / BuildProfiles::DefaultOutput(m_ProjectFile, game, profile.Name).filename()).string();
+					m_Dirty = true;
+				}
+			}
+
+			UI::EndPropertyCard();
 		}
 
-		Label("Configuration");
-		int configuration = static_cast<int>(profile.Configuration);
-		const char* configurations[] = { "Development", "Shipping" };
-		if (ImGui::Combo("##configuration", &configuration, configurations, 2)) {
-			profile.Configuration = static_cast<BuildConfiguration>(configuration);
-			m_Dirty = true;
-		}
-		ImGui::Indent(kLabelWidth);
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled(profile.IsShipping()
-			? "For players: no console or stats, the testing options of the command line are ignored, the log keeps warnings and errors."
-			: "For testing: console (F1 or `), stats (F3), --exec, --scene, --debug-draw; the full log.");
-		ImGui::PopTextWrapPos();
-		ImGui::Unindent(kLabelWidth);
-
-		Label("Platform");
-		m_Dirty |= Combo("##platform", profile.Platform, { { "Windows", "Windows (x64)" } });
-		Label("Graphics API");
-		m_Dirty |= Combo("##api", profile.GraphicsApi, { { "Vulkan", "Vulkan" }, { "OpenGL", "OpenGL" } });
-		Label("Renderer");
-		m_Dirty |= Combo("##renderer", profile.RenderEngine, { { "", "The project's" }, { "Rasterizer", "Rasterizer" }, { "PathTracer", "Path tracer" } });
-
-		Label("Start scene");
-		std::vector<std::pair<std::string, std::string>> scenes = { { "", "The project's" } };
-		for (const std::string& scene : m_Scenes) scenes.push_back({ scene, scene });
-		m_Dirty |= Combo("##scene", profile.StartScene, scenes);
-
-		Label("Game name");
-		m_Dirty |= InputString("##game", profile.GameName, m_ProjectName.c_str());
-
-		Label("Output folder");
-		const std::string game = profile.GameName.empty() ? m_ProjectName : profile.GameName;
-		const std::string defaultOutput = BuildProfiles::DefaultOutput(m_ProjectFile, game, profile.Name).string();
-		m_Dirty |= InputString("##output", profile.OutputDirectory, defaultOutput.c_str(), -90.0f);
-		ImGui::SameLine();
-		if (ImGui::Button("Browse...", ImVec2(-1.0f, 0.0f))) {
-			const std::string folder = FileDialogs::SelectFolder();
-			if (!folder.empty()) {
-				profile.OutputDirectory = (fs::path(folder) / BuildProfiles::DefaultOutput(m_ProjectFile, game, profile.Name).filename()).string();
+		if (UI::BeginPropertyCard("Window", { .Symbol = UI::Icon::Interface })) {
+			Label("Fullscreen");
+			m_Dirty |= UI::Checkbox("##fullscreen", &profile.Fullscreen);
+			Label("Size");
+			int size[2] = { static_cast<int>(profile.Width), static_cast<int>(profile.Height) };
+			if (ImGui::InputInt2("##size", size)) {
+				profile.Width = static_cast<uint32_t>(std::clamp(size[0], 0, 16384));
+				profile.Height = static_cast<uint32_t>(std::clamp(size[1], 0, 16384));
 				m_Dirty = true;
 			}
+			if (profile.Width == 0 || profile.Height == 0) {
+				ImGui::Indent(kLabelWidth);
+				ImGui::TextDisabled("0: the project's resolution");
+				ImGui::Unindent(kLabelWidth);
+			}
+			Label("VSync");
+			int vsync = profile.VSync + 1;
+			const char* vsyncs[] = { "The project's", "Off", "On" };
+			if (ImGui::Combo("##vsync", &vsync, vsyncs, 3)) { profile.VSync = vsync - 1; m_Dirty = true; }
+			Label("Frame rate limit");
+			if (ImGui::InputInt("##fps", &profile.FrameRateLimit, 10, 30)) { profile.FrameRateLimit = std::clamp(profile.FrameRateLimit, 0, 1000); m_Dirty = true; }
+			if (profile.FrameRateLimit == 0) {
+				ImGui::Indent(kLabelWidth);
+				ImGui::TextDisabled("0: no limit");
+				ImGui::Unindent(kLabelWidth);
+			}
+			UI::EndPropertyCard();
 		}
 
-		ImGui::SeparatorText("Window");
-		Label("Fullscreen");
-		m_Dirty |= UI::Checkbox("##fullscreen", &profile.Fullscreen);
-		Label("Size");
-		int size[2] = { static_cast<int>(profile.Width), static_cast<int>(profile.Height) };
-		if (ImGui::InputInt2("##size", size)) {
-			profile.Width = static_cast<uint32_t>(std::clamp(size[0], 0, 16384));
-			profile.Height = static_cast<uint32_t>(std::clamp(size[1], 0, 16384));
-			m_Dirty = true;
-		}
-		if (profile.Width == 0 || profile.Height == 0) {
-			ImGui::Indent(kLabelWidth);
-			ImGui::TextDisabled("0: the project's resolution");
-			ImGui::Unindent(kLabelWidth);
-		}
-		Label("VSync");
-		int vsync = profile.VSync + 1;
-		const char* vsyncs[] = { "The project's", "Off", "On" };
-		if (ImGui::Combo("##vsync", &vsync, vsyncs, 3)) { profile.VSync = vsync - 1; m_Dirty = true; }
-		Label("Frame rate limit");
-		if (ImGui::InputInt("##fps", &profile.FrameRateLimit, 10, 30)) { profile.FrameRateLimit = std::clamp(profile.FrameRateLimit, 0, 1000); m_Dirty = true; }
-		if (profile.FrameRateLimit == 0) {
-			ImGui::Indent(kLabelWidth);
-			ImGui::TextDisabled("0: no limit");
-			ImGui::Unindent(kLabelWidth);
-		}
+		if (UI::BeginPropertyCard("Contents", { .Symbol = UI::Icon::Folder })) {
+			Label("Prepared assets");
+			if (ImGui::Checkbox("##cache", &profile.IncludeCache)) m_Dirty = true;
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Packs the textures already compressed and the models already imported.\nThe game is bigger, and its first start does not have to make them again.");
+			ImGui::SameLine();
+			ImGui::TextDisabled(profile.IncludeCache ? "Bigger game, short first start" : "Smaller game, the first start prepares everything");
+			ImGui::BeginDisabled(!profile.IncludeCache);
+			Label("Original images");
+			if (ImGui::Checkbox("##images", &profile.KeepImages)) m_Dirty = true;
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Packs also the image files of the textures that go prepared.\nOnly for a game whose scripts open those files themselves.");
+			ImGui::SameLine();
+			ImGui::TextDisabled(profile.KeepImages ? "Every texture goes twice" : "Prepared textures go without their image");
+			ImGui::EndDisabled();
 
-		DrawOverrides(profile);
-		DrawExcluded(profile);
+			DrawExcluded(profile);
+			UI::EndPropertyCard();
+		}
+		if (UI::BeginPropertyCard("Settings It Changes", { .Symbol = UI::Icon::Settings, .DefaultOpen = !profile.Overrides.empty() })) {
+			DrawOverrides(profile);
+			UI::EndPropertyCard();
+		}
 		ImGui::EndDisabled();
 	}
 
 	void CompileProjectPanel::DrawOverrides(BuildProfile& profile) {
-		ImGui::SeparatorText("Setting overrides");
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("Project settings this build changes when the game starts, by path: PostProcessPreferences.EnableSSGI = false");
+		UI::TextWrapped("Project settings this build changes when the game starts, by path: PostProcessPreferences.EnableSSGI = false", UI::TextVariant::Muted);
 		ImGui::PopTextWrapPos();
 		int remove = -1;
 		if (!profile.Overrides.empty() && ImGui::BeginTable("##overrides", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
@@ -406,7 +435,7 @@ namespace Lunex {
 				// Paths that name no setting of this project in red
 				SettingValue current;
 				const bool known = o.Path.empty() || GameSettings::Get(o.Path, current);
-				if (!known) ImGui::PushStyleColor(ImGuiCol_Text, kRed);
+				if (!known) ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::Danger().ToImVec4());
 				m_Dirty |= InputString("##path", o.Path, "Section.Field");
 				if (!known) {
 					ImGui::PopStyleColor();
@@ -415,30 +444,32 @@ namespace Lunex {
 				ImGui::TableNextColumn();
 				m_Dirty |= InputString("##value", o.Value, "value");
 				ImGui::TableNextColumn();
-				if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+				if (UI::IconButton("##remove", UI::Icon::Close, { .Size = ImGui::GetFrameHeight(), .Tooltip = "Remove" })) remove = static_cast<int>(i);
 				ImGui::PopID();
 			}
 			ImGui::EndTable();
 		}
 		if (remove >= 0) { profile.Overrides.erase(profile.Overrides.begin() + remove); m_Dirty = true; }
-		if (ImGui::Button("+ Override")) { profile.Overrides.push_back({}); m_Dirty = true; }
+		if (UI::Button("+ Setting")) { profile.Overrides.push_back({}); m_Dirty = true; }
 	}
 
 	void CompileProjectPanel::DrawExcluded(BuildProfile& profile) {
-		ImGui::SeparatorText("Excluded folders");
+		ImGui::Spacing();
+		ImGui::TextUnformatted("Folders Left Out");
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("Asset folders left out of this build (tests, work in progress). The start scene can't be in one.");
+		UI::TextWrapped("Assets this build does not take (tests, work in progress). The start scene can't be in one of them.", UI::TextVariant::Muted);
 		ImGui::PopTextWrapPos();
 		int remove = -1;
 		for (size_t i = 0; i < profile.ExcludeFolders.size(); ++i) {
 			ImGui::PushID(static_cast<int>(1000 + i));
-			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+			if (UI::IconButton("##remove", UI::Icon::Close, { .Size = ImGui::GetFrameHeight(), .Tooltip = "Remove" })) remove = static_cast<int>(i);
 			ImGui::SameLine();
+			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted(profile.ExcludeFolders[i].c_str());
 			ImGui::PopID();
 		}
 		if (remove >= 0) { profile.ExcludeFolders.erase(profile.ExcludeFolders.begin() + remove); m_Dirty = true; }
-		if (ImGui::Button("+ Folder")) ImGui::OpenPopup("##addfolder");
+		if (UI::Button("+ Folder")) ImGui::OpenPopup("##addfolder");
 		if (UI::PickerMenu::Begin("##addfolder")) {
 			if (m_Folders.empty()) ImGui::TextDisabled("The assets have no folders");
 			else {
@@ -460,10 +491,11 @@ namespace Lunex {
 		UI::Checkbox("Save the scene and the project first", &m_SaveFirst);
 		ImGui::SameLine();
 		UI::Checkbox("Run the game when it is ready", &m_RunWhenDone);
-		ImGui::SameLine(ImGui::GetContentRegionMax().x - 170.0f);
 		const std::string label = "Build " + profile.Name;
+		const float width = std::max(ImGui::CalcTextSize(label.c_str()).x + 40.0f, 170.0f);
+		ImGui::SameLine(ImGui::GetContentRegionMax().x - width);
 		ImGui::BeginDisabled(m_Scenes.empty());
-		if (ImGui::Button(label.c_str(), ImVec2(170.0f, 0.0f))) Start();
+		if (UI::Button(label, UI::ButtonVariant::Primary, UI::ButtonSize::Medium, UI::Size(width, 0.0f))) Start();
 		ImGui::EndDisabled();
 	}
 
@@ -478,23 +510,22 @@ namespace Lunex {
 		ImGui::Text("Building %s...", m_BuildingProfile.c_str());
 		ImGui::ProgressBar(progress, ImVec2(-1.0f, 0.0f));
 		ImGui::TextWrapped("%s", step.c_str());
-		ImGui::TextDisabled("This window can be closed: the console says when the game is ready.");
+		UI::TextWrapped("This window can be closed: the console says when the game is ready.", UI::TextVariant::Muted);
 	}
 
 	void CompileProjectPanel::DrawResult() {
 		if (m_Result.Success) {
-			ImGui::TextColored(kGreen, "%s is ready: %zu files, %s pack, %zu scripts, %.1f s", m_BuildingProfile.c_str(), m_Result.Files,
+			ImGui::TextColored(Good(), "%s is ready: %zu files, %s pack, %zu scripts, %.1f s", m_BuildingProfile.c_str(), m_Result.Files,
 				Megabytes(m_Result.PackBytes).c_str(), m_Result.Scripts, m_Result.Seconds);
 			ImGui::TextWrapped("%s", m_Result.Executable.string().c_str());
-			for (const std::string& warning : m_Result.Warnings) ImGui::TextColored(kYellow, "%s", warning.c_str());
-			if (ImGui::Button("Run game", ImVec2(120.0f, 0.0f))) RunGame(m_Result.Executable);
+			for (const std::string& warning : m_Result.Warnings) UI::Note(UI::Icon::Info, UI::Colors::Warning(), warning);
+			if (UI::Button("Run Game", UI::ButtonVariant::Primary, UI::ButtonSize::Medium, UI::Size(120.0f, 0.0f))) RunGame(m_Result.Executable);
 			ImGui::SameLine();
-			if (ImGui::Button("Open folder", ImVec2(120.0f, 0.0f))) OpenFolder(m_Result.Executable.parent_path());
+			if (ImGui::Button("Open Folder", ImVec2(120.0f, 0.0f))) OpenFolder(m_Result.Executable.parent_path());
 			ImGui::SameLine();
 		}
 		else {
-			ImGui::TextColored(kRed, "%s could not be built", m_BuildingProfile.c_str());
-			ImGui::TextWrapped("%s", m_Result.Error.c_str());
+			UI::Note(UI::Icon::Info, UI::Colors::Danger(), m_BuildingProfile + " could not be built\n" + m_Result.Error);
 		}
 		if (ImGui::Button("Dismiss", ImVec2(120.0f, 0.0f))) m_HasResult = false;
 		ImGui::Separator();

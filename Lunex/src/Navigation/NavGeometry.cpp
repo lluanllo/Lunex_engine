@@ -84,7 +84,7 @@ namespace Lunex::Navigation {
 				Entity e{ id, &scene };
 				const auto& mesh = e.GetComponent<MeshComponent>();
 				if (!mesh.MeshModel || mesh.MeshModel->IsSkinned() || !IsStaticGeometry(e)) continue;
-				if (mesh.Generated || e.HasComponent<ClothComponent>() || e.HasComponent<SoftBodyComponent>() || e.HasComponent<ShapeKeysComponent>() || e.HasComponent<TerrainComponent>()) collect.Mesh(*mesh.MeshModel, scene.GetWorldTransform(e));
+				if (mesh.Generated || e.HasComponent<ClothComponent>() || e.HasComponent<CableComponent>() || e.HasComponent<SoftBodyComponent>() || e.HasComponent<ShapeKeysComponent>() || e.HasComponent<TerrainComponent>()) collect.Mesh(*mesh.MeshModel, scene.GetWorldTransform(e));
 				else placed->push_back({ mesh.MeshModel, scene.GetWorldTransform(e) });
 			}
 

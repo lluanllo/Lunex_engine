@@ -3,6 +3,8 @@
 #include "RHI/RHIDevice.h"
 #include "RHI/RHI.h"
 #include "Log/Log.h"
+#include "Textures/TextureDiskCache.h"
+#include "Textures/TextureLibrary.h"
 
 #include "stb_image.h"
 
@@ -56,6 +58,17 @@ namespace Lunex {
 	Texture2D::DecodedImage Texture2D::DecodeFromFile(const std::string& path) {
 		DecodedImage image;
 		image.Path = path;
+
+		// In an exported game: the pixels are in the prepared texture
+		if (TextureDiskCache::IsStandIn(path)) {
+			BlockCompression::Image prepared;
+			if (TextureDiskCache::Read(TextureLibrary::CacheDirectory(), path, true, prepared)) image.Pixels = BlockCompression::Decode(prepared);
+			if (image.Pixels.empty()) { LNX_LOG_ERROR("Failed to load texture: {0} - its prepared texture is missing", path); return image; }
+			image.Width = prepared.Width;
+			image.Height = prepared.Height;
+			image.Channels = prepared.Format == RHI::TextureFormat::BC4 ? 1 : 4;
+			return image;
+		}
 
 		int width = 0, height = 0, channels = 0;
 		// Thread-local flip flag: safe when several workers decode at once
@@ -170,6 +183,17 @@ namespace Lunex {
 		return true;
 	}
 
+	void Texture2D::TakeFrom(const Texture2D& other) {
+		m_RHITexture = other.m_RHITexture;   // (a new serial: what was made from the old contents is made again)
+		m_Path = other.m_Path;
+		m_Width = other.m_Width;
+		m_Height = other.m_Height;
+		m_MipLevels = other.m_MipLevels;
+		m_Dropped = other.m_Dropped;
+		m_IsLoaded = other.m_IsLoaded;
+		m_IsCompressed = other.m_IsCompressed;
+	}
+
 	Ref<RHI::RHITexture2D> Texture2D::MakeImage(const BlockCompression::Image& image) const {
 		RHI::TextureCreateInfo info;
 		info.Width = image.Width;
@@ -267,6 +291,8 @@ namespace Lunex {
 	}
 
 	Ref<Texture2D> Texture2D::Create(const std::string& path) {
-		return CreateRef<Texture2D>(path);
+		const Ref<Texture2D> texture = CreateRef<Texture2D>(path);
+		TextureLibrary::Track(texture);
+		return texture;
 	}
 }

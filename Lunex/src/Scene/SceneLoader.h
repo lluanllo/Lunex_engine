@@ -44,6 +44,9 @@ namespace Lunex {
 		// The same, with what it is doing, for a loading screen
 		struct Status { std::string What, Detail; float Progress = -1.0f; };
 		Status GetStatus() const;
+		bool Exists(const std::string& path) const;
+		// That one, as its file is now: taking it costs nothing more
+		bool IsReady(const std::string& path) const;
 
 		// Once per frame while a game runs: about that long on the main thread
 		void Update(float milliseconds = 3.0f);

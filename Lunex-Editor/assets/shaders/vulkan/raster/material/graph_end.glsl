@@ -1,12 +1,18 @@
 // End of a material made with nodes: main() of the fragment stage (G-buffer, shaded when FORWARD, or only where there is
-// something when CUT: shadow maps)
+// something when CUT: shadow maps; over the G-buffer when DECAL)
 
 void main() {
+#ifdef DECAL
+	DecalBegin();
+#endif
+#ifdef VOXEL
+	VoxelBegin();
+#endif
 	LnxBSDF gm = lnx_evaluate_graph();
 #ifdef CUT
 	if (gm.Alpha < 0.5) discard;
 #else
-#ifndef FORWARD
+#if !defined(FORWARD) && !defined(DECAL) && !defined(VOXEL)   // (what a voxel has of holes, it was made with)
 	if (gm.Alpha < 0.5) discard;
 #endif
 	float metallic = clamp(gm.Metallic, 0.0, 1.0);
@@ -27,6 +33,7 @@ void main() {
 	gSheen = clamp(gm.Sheen, 0.0, 1.0); gSheenRough = gm.SheenRoughness; gSheenTint = gm.SheenTint;
 	gAniso = clamp(gm.Anisotropy, 0.0, 1.0); gTangent = tangent;
 	vec3 V = ViewDir(vPos);
+	SetFaceNormal(V);
 	vec3 color = Shade(vPos, N, V, albedo, F0, metallic, roughness, ao) + max(gm.Emission, vec3(0.0));
 	// Transmission: the opaque scene seen through the surface (refracted), blurred by roughness
 	if (transmission > 0.0) {
@@ -47,8 +54,14 @@ void main() {
 	s.Coat = clamp(gm.Coat, 0.0, 1.0); s.CoatRough = gm.CoatRoughness; s.CoatTint = gm.CoatTint;
 	s.Sheen = clamp(gm.Sheen, 0.0, 1.0); s.SheenRough = gm.SheenRoughness; s.SheenTint = gm.SheenTint;
 	s.Aniso = clamp(gm.Anisotropy, 0.0, 1.0); s.Tangent = tangent;
+#ifdef DECAL
+	WriteDecal(s, alpha);
+#else
 	WriteGBuffer(s);
 #endif
+#endif
+#ifndef DECAL
 	oEntity = Inst[vInstance].Ids.x;
+#endif
 #endif
 }

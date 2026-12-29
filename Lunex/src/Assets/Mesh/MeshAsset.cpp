@@ -29,6 +29,7 @@ namespace Lunex {
 		options.GenerateNormals = GenerateNormals;
 		options.GenerateTangents = GenerateTangents;
 		options.Optimize = OptimizeMesh;
+		options.Weld = WeldVertices;
 		return options;
 	}
 
@@ -309,6 +310,7 @@ namespace Lunex {
 		out << YAML::Key << "GenerateNormals" << YAML::Value << m_ImportSettings.GenerateNormals;
 		out << YAML::Key << "GenerateTangents" << YAML::Value << m_ImportSettings.GenerateTangents;
 		out << YAML::Key << "OptimizeMesh" << YAML::Value << m_ImportSettings.OptimizeMesh;
+		out << YAML::Key << "WeldVertices" << YAML::Value << m_ImportSettings.WeldVertices;
 		out << YAML::Key << "ImportMaterials" << YAML::Value << m_ImportSettings.ImportMaterials;
 		out << YAML::Key << "ImportLights" << YAML::Value << m_ImportSettings.ImportLights;
 		out << YAML::Key << "Collision" << YAML::Value << static_cast<int>(m_ImportSettings.Collision);
@@ -350,6 +352,7 @@ namespace Lunex {
 		m_ImportSettings.GenerateNormals = node["GenerateNormals"].as<bool>(true);
 		m_ImportSettings.GenerateTangents = node["GenerateTangents"].as<bool>(true);
 		m_ImportSettings.OptimizeMesh = node["OptimizeMesh"].as<bool>(true);
+		m_ImportSettings.WeldVertices = node["WeldVertices"].as<bool>(false);
 		m_ImportSettings.ImportMaterials = node["ImportMaterials"].as<bool>(true);
 		m_ImportSettings.ImportLights = node["ImportLights"].as<bool>(true);
 		m_ImportSettings.Collision = static_cast<MeshCollision>(std::clamp(node["Collision"].as<int>(0), 0, 2));

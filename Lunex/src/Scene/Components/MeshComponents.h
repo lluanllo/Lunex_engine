@@ -62,6 +62,9 @@ namespace Lunex {
 		bool Generated = false;
 		std::vector<Ref<MaterialAsset>> GeneratedMaterials;
 
+		// Runtime: the air around a plant, now and one frame ago (one matrix: shaders/shared/nature_wind.glsl). Null: still
+		std::shared_ptr<const std::vector<glm::mat4>> Wind;
+
 		// Runtime: drawn instead of MeshModel while it is broken (neither saved nor copied)
 		std::shared_ptr<const MeshPieces> Pieces;
 		const Ref<Model>& DrawnModel() const { return Pieces ? Pieces->Shown : MeshModel; }
@@ -260,7 +263,7 @@ namespace Lunex {
 		// Get the material output directory for auto-generated .lumat files
 		std::filesystem::path GetMaterialOutputDirectory() const {
 			if (!MaterialOutputDir.empty()) {
-				return MaterialOutputDir;
+				return Project::ResolveAssetPath(MaterialOutputDir);
 			}
 			
 			// Default: create materials directory next to the model file
@@ -268,7 +271,7 @@ namespace Lunex {
 			if (Asset && Asset->HasValidSource()) {
 				sourcePath = Asset->GetSourcePath().string();
 			} else if (!FilePath.empty()) {
-				sourcePath = FilePath;
+				sourcePath = Project::ResolveAssetPath(FilePath).string();
 			}
 			
 			// Materials/<model>: two models of one folder never share a material by name
@@ -578,37 +581,37 @@ namespace Lunex {
 		// Load texture helpers
 		void LoadAlbedo(const std::string& path) {
 			AlbedoPath = path;
-			AlbedoMap = Texture2D::Create(path);
+			AlbedoMap = Texture2D::Create(Project::ResolveAssetPath(path).string());
 		}
 
 		void LoadNormal(const std::string& path) {
 			NormalPath = path;
-			NormalMap = Texture2D::Create(path);
+			NormalMap = Texture2D::Create(Project::ResolveAssetPath(path).string());
 		}
 
 		void LoadMetallic(const std::string& path) {
 			MetallicPath = path;
-			MetallicMap = Texture2D::Create(path);
+			MetallicMap = Texture2D::Create(Project::ResolveAssetPath(path).string());
 		}
 
 		void LoadRoughness(const std::string& path) {
 			RoughnessPath = path;
-			RoughnessMap = Texture2D::Create(path);
+			RoughnessMap = Texture2D::Create(Project::ResolveAssetPath(path).string());
 		}
 
 		void LoadSpecular(const std::string& path) {
 			SpecularPath = path;
-			SpecularMap = Texture2D::Create(path);
+			SpecularMap = Texture2D::Create(Project::ResolveAssetPath(path).string());
 		}
 
 		void LoadEmission(const std::string& path) {
 			EmissionPath = path;
-			EmissionMap = Texture2D::Create(path);
+			EmissionMap = Texture2D::Create(Project::ResolveAssetPath(path).string());
 		}
 
 		void LoadAO(const std::string& path) {
 			AOPath = path;
-			AOMap = Texture2D::Create(path);
+			AOMap = Texture2D::Create(Project::ResolveAssetPath(path).string());
 		}
 
 		// Check if any texture is loaded

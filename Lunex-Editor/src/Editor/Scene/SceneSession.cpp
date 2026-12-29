@@ -280,6 +280,7 @@ namespace Lunex {
 	}
 
 	void SceneSession::Stop() {
+		m_Change.Cancel();
 		SceneLoader::Get().Cancel();
 		if (m_Mode == SceneMode::Play) m_Active->OnRuntimeStop();
 		else if (m_Mode == SceneMode::Simulate) m_Active->OnSimulationStop();
@@ -304,13 +305,13 @@ namespace Lunex {
 	}
 
 	void SceneSession::TogglePause() {
-		if (IsEditing() || !m_Active) return;
+		if (IsEditing() || !m_Active || m_Change.Holds()) return;
 		m_Active->SetPaused(!m_Active->IsPaused());
 		LNX_LOG_INFO("{0} {1}", SceneModeToString(m_Mode), m_Active->IsPaused() ? "paused" : "resumed");
 	}
 
 	bool SceneSession::IsPaused() const {
-		return !IsEditing() && m_Active && m_Active->IsPaused();
+		return !IsEditing() && m_Active && m_Active->IsPaused() && !m_Change.Holds();   // (the loading screen holds it)
 	}
 
 	void SceneSession::StepFrame() {
@@ -332,6 +333,7 @@ namespace Lunex {
 
 	void SceneSession::Update(Timestep ts, EditorCamera& camera) {
 		Hear(ts, camera);
+		m_FrameSeconds = ts.GetSeconds();
 		switch (m_Mode) {
 			case SceneMode::Edit:     m_Active->OnUpdateEditor(ts, camera); break;
 			case SceneMode::Simulate: m_Active->OnUpdateSimulation(ts, camera); break;
@@ -345,23 +347,39 @@ namespace Lunex {
 
 	void SceneSession::ProcessRuntimeRequests() {
 		if (!IsPlaying()) return;
+		if (m_Change.Update(m_FrameSeconds)) {
+			const std::string scene = m_Change.GetScene();
+			const bool changed = ChangeTo(scene, m_Change.GetSlot());
+			if (!changed) LNX_LOG_ERROR("Could not load the scene {0}", scene);
+			m_Change.Taken(changed);
+		}
+		m_Change.HoldStill(*m_Active);
 		ProcessScriptRequests();
 		ProcessInterfaceRequests();
-		if (IsPlaying()) SceneLoader::Get().Update();
+		if (IsPlaying() && !m_Change.IsLoading()) SceneLoader::Get().Update();   // (the change does it)
+	}
+
+	bool SceneSession::GoTo(const std::string& scene, const std::string& loadedSlot) {
+		if (!m_Change.Begin(scene, loadedSlot)) return ChangeTo(scene, loadedSlot);
+		m_Change.HoldStill(*m_Active);
+		return true;
+	}
+
+	bool SceneSession::ChangeTo(const std::string& scene, const std::string& loadedSlot) {
+		LoadedScene next = SceneLoader::Get().Take(scene);
+		// Saved from a scene that was never written to disk: the one being edited (without a reader)
+		if (!next && !loadedSlot.empty()) next.World = Scene::Copy(m_Edited);
+		if (!next) return false;
+		SaveGame::SetCurrentScene(scene);
+		SwapRuntimeScene(next, loadedSlot);
+		LNX_LOG_INFO("LoadScene: switched to {0}", scene);
+		return true;
 	}
 
 	void SceneSession::ProcessScriptRequests() {
 		std::string requested;
 		if (!ScriptingEngine::ConsumePendingSceneLoad(requested)) return;
-
-		const LoadedScene next = SceneLoader::Get().Take(requested);
-		if (!next) {
-			LNX_LOG_ERROR("LoadScene: scene not found: {0}", requested);
-			return;
-		}
-		SaveGame::SetCurrentScene(requested);
-		SwapRuntimeScene(next);
-		LNX_LOG_INFO("LoadScene: switched to {0}", requested);
+		if (!GoTo(requested)) LNX_LOG_ERROR("LoadScene: scene not found: {0}", requested);
 	}
 
 	void SceneSession::ProcessInterfaceRequests() {
@@ -369,10 +387,7 @@ namespace Lunex {
 		for (const UISystem::Action& action : UISystem::ConsumeActions()) {
 			switch (action.Type) {
 				case ClickAction::LoadScene: {
-					const LoadedScene next = SceneLoader::Get().Take(action.Target);
-					if (!next) { LNX_LOG_ERROR("UI: scene not found: {0}", action.Target); break; }
-					SaveGame::SetCurrentScene(action.Target);
-					SwapRuntimeScene(next);
+					if (!GoTo(action.Target)) { LNX_LOG_ERROR("UI: scene not found: {0}", action.Target); break; }
 					return;   // the other actions belonged to the previous scene
 				}
 				case ClickAction::Pause: Scene::SetTimeScale(0.0f); break;
@@ -385,13 +400,7 @@ namespace Lunex {
 		}
 
 		std::string slot, scene;
-		if (SaveGame::ConsumePendingLoad(slot, scene)) {
-			LoadedScene next = SceneLoader::Get().Take(scene);
-			// Saved from a scene that was never written to disk: the one being edited (without a reader)
-			if (!next) next.World = Scene::Copy(m_Edited);
-			SaveGame::SetCurrentScene(scene);
-			SwapRuntimeScene(next, slot);
-		}
+		if (SaveGame::ConsumePendingLoad(slot, scene)) GoTo(scene, slot);
 		if (Scene::ConsumeQuitRequest()) Stop();
 	}
 

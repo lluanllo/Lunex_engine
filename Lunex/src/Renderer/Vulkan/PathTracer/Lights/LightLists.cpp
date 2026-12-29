@@ -18,18 +18,18 @@ namespace Lunex::PathTrace {
 		float AsFloat(uint32_t v) { float f; std::memcpy(&f, &v, 4); return f; }
 		uint32_t AsWord(float v) { uint32_t u; std::memcpy(&u, &v, 4); return u; }
 
-		uint64_t KeyOf(const std::vector<ListedLight>& lights) {
-			uint64_t h = 1469598103934665603ull;
-			const auto add = [&](float v) { h = (h ^ AsWord(v)) * 1099511628211ull; };
-			for (const ListedLight& l : lights) {
-				add(static_cast<float>(l.Reach.Type));
-				for (int a = 0; a < 3; a++) { add(l.Reach.Center[a]); add(l.Direction[a]); }
-				add(l.Reach.Radius);
-				add(l.CosCone);
-				// (it only orders the long lists: a lamp that flickers does not make them again)
-				add(l.Power > 0.0f ? static_cast<float>(std::ilogb(l.Power)) : 0.0f);
-			}
-			return h;
+		// Room given to a light that moves
+		float RoomOf(const ListedLight& l) { return std::clamp(l.Reach.Radius * 0.1f, 0.25f, 1.0f); }
+
+		// Whether everything `now` reaches was already listed as `was`
+		bool Covers(const ListedLight& was, const ListedLight& now) {
+			if (now.Reach.Type != was.Reach.Type) return false;
+			if (now.Reach.Type != LightReach::Kind::Sphere) return true;
+			// (its power only orders the lists that are looked at in part: a lamp that flickers does not make them again)
+			if ((now.Power > 0.0f) != (was.Power > 0.0f) || now.Power > 4.0f * was.Power || was.Power > 4.0f * now.Power) return false;
+			const bool still = now.Reach.Center == was.Reach.Center && now.Reach.Radius == was.Reach.Radius;
+			if (!still && glm::distance(now.Reach.Center, was.Reach.Center) + now.Reach.Radius > was.Reach.Radius) return false;
+			return was.CosCone <= -1.0f || (now.Direction == was.Direction && now.CosCone >= was.CosCone && still);
 		}
 
 		// Whether the sphere around a box touches the cone of a light. Only ever wrong by saying yes
@@ -53,12 +53,33 @@ namespace Lunex::PathTrace {
 	}
 
 	bool LightLists::Update(const std::vector<ListedLight>& lights) {
-		const uint64_t key = lights.size() > kLightsLooked ? KeyOf(lights) : 0;
-		if (key == m_Key) return false;
-		m_Key = key;
+		if (lights.size() <= kLightsLooked) {
+			if (m_Listed.empty()) return false;
+			m_Listed.clear();
+			m_Moves.clear();
+			m_Data.assign(8, 0u);
+			m_Version++;
+			return true;
+		}
+		const bool same = lights.size() == m_Listed.size();
+		if (!same) m_Moves.assign(lights.size(), 0);
+		bool good = same;
+		for (size_t i = 0; same && i < lights.size(); i++) {
+			if (Covers(m_Listed[i], lights[i])) continue;
+			good = false;
+			const LightReach& was = m_Listed[i].Reach, & now = lights[i].Reach;
+			if (was.Type == now.Type && (was.Center != now.Center || lights[i].Direction != m_Listed[i].Direction)) m_Moves[i] = 1;
+		}
+		if (good) return false;
+		m_Listed = lights;
+		for (size_t i = 0; i < m_Listed.size(); i++) {
+			if (!m_Moves[i] || m_Listed[i].Reach.Type != LightReach::Kind::Sphere) continue;
+			m_Listed[i].Reach.Radius += RoomOf(m_Listed[i]);
+			m_Listed[i].CosCone = -1.0f;   // (wherever it turns to)
+		}
 		m_Version++;
 		m_Data.assign(8, 0u);
-		if (key) Build(lights);
+		Build(m_Listed);
 		return true;
 	}
 

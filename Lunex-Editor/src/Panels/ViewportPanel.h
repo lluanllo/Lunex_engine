@@ -36,6 +36,8 @@
 #include "../Viewport/ArmatureEditTool.h"
 #include "../Viewport/SculptTextureBar.h"
 #include "../Viewport/AudioReachTool.h"
+#include "../Viewport/DecalTool.h"
+#include "../Viewport/CableTool.h"
 #include "../Viewport/JointTool.h"
 #include "../Viewport/CurveTool.h"
 #include "../Viewport/PhysicsHandTool.h"
@@ -103,6 +105,8 @@ namespace Lunex {
 		const ViewportSettings& GetSettings() const { return m_Settings; }
 		GameUIOverlay& GetGameUI() { return m_GameUI; }
 		CurveTool& GetCurveTool() { return m_CurveTool; }
+		DecalTool& GetDecalTool() { return m_DecalTool; }
+		CableTool& GetCableTool() { return m_CableTool; }
 		ScatterTool& GetScatter() { return m_Scatter; }
 		// Entity under the mouse (read from the renderer's ID image)
 		void SetHoveredEntity(Entity entity) { m_HoveredEntity = entity; }
@@ -110,6 +114,7 @@ namespace Lunex {
 		// ---- Callbacks ----
 		void SetOnSceneDropCallback(PathCallback callback) { m_OnSceneDrop = std::move(callback); }
 		void SetOnModelDropCallback(PathCallback callback) { m_OnModelDrop = std::move(callback); }
+		void SetOnNatureDropCallback(PathCallback callback) { m_OnNatureDrop = std::move(callback); }
 		void SetOnMeshAssetDropCallback(PathCallback callback) { m_OnMeshAssetDrop = std::move(callback); }
 		void SetOnPrefabDropCallback(PathCallback callback) { m_OnPrefabDrop = std::move(callback); }
 		// "Frame Selected" from the context menu
@@ -153,6 +158,8 @@ namespace Lunex {
 		WeightPaintTool m_WeightPaint;          // Weight Paint mode: the brush and the bones
 		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
 		AudioReachTool m_AudioReach;            // Object mode: how far the selected sound is heard
+		DecalTool m_DecalTool;                  // Object mode: the pins of the decals
+		CableTool m_CableTool;                  // Object mode: the ends and the length of the selected cable
 		JointTool m_JointTool;                  // Object mode: anchor, axis and limits of the selected joint
 		CurveTool m_CurveTool;                  // Object mode: the curve or the route of the selected entity
 		PhysicsHandTool m_Hand;                 // Simulate: grab, push and blow up what the physics moves
@@ -171,7 +178,7 @@ namespace Lunex {
 		glm::vec2 m_ViewportSize = { 0.0f, 0.0f };
 		glm::vec2 m_ViewportBounds[2] = { glm::vec2(0.0f), glm::vec2(0.0f) };
 
-		PathCallback m_OnSceneDrop, m_OnModelDrop, m_OnMeshAssetDrop, m_OnPrefabDrop;
+		PathCallback m_OnSceneDrop, m_OnModelDrop, m_OnMeshAssetDrop, m_OnPrefabDrop, m_OnNatureDrop;
 		std::function<void()> m_OnFocus, m_OnCameraToView;
 	};
 

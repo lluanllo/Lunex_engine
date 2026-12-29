@@ -79,8 +79,17 @@ namespace Lunex {
 			context.DebugDraw = &m_Boot.DebugDraw;
 			context.Quit = [] { Scene::RequestQuit(); };
 			m_Dev.Init(context, m_Boot.ShowConsole, m_Boot.ShowStats);
-			if (!m_Boot.Exec.empty()) m_Dev.Execute(m_Boot.Exec);
 		}
+		if (m_Session.Active()) OnGameStarted();   // else after its loading screen
+	}
+
+	// The first scene plays
+	void RuntimeLayer::OnGameStarted() {
+		m_Started = true;
+		if (!m_Session.Active()->GetPrimaryCameraEntity())
+			LNX_LOG_WARN("The scene {0} has no primary camera: drawn from a default view", m_FirstScene);
+		LNX_LOG_INFO("Game started: {0} ({1}, {2})", m_Boot.Title, m_FirstScene, RenderEngineToString(RenderPipelineRegistry::GetRequested()));
+		if (m_Boot.DevTools() && !m_Boot.Exec.empty()) m_Dev.Execute(m_Boot.Exec);
 		StartNetwork();
 	}
 
@@ -162,14 +171,10 @@ namespace Lunex {
 		Resize();
 
 		const std::string scene = m_Boot.StartScene.empty() ? config.StartScene.generic_string() : m_Boot.StartScene;
-		if (!m_Session.Start(scene)) {
-			GameBoot::ShowError("Could not load the start scene: " + scene);
-			return false;
-		}
-		if (!m_Session.Active()->GetPrimaryCameraEntity())
-			LNX_LOG_WARN("The scene {0} has no primary camera: drawn from a default view", scene);
-		LNX_LOG_INFO("Game started: {0} ({1}, {2})", m_Boot.Title, scene, RenderEngineToString(RenderPipelineRegistry::GetRequested()));
-		return true;
+		m_FirstScene = scene;
+		if (m_Session.Start(scene)) return true;
+		GameBoot::ShowError("Could not load the start scene: " + scene);
+		return false;
 	}
 
 	void RuntimeLayer::Resize() {
@@ -201,22 +206,26 @@ namespace Lunex {
 		Resize();
 		if (m_Width == 0 || m_Height == 0) return;
 
+		// Behind an opaque loading screen the scene is not drawn: all the time is for the next one
+		const bool drawn = m_Session.Active() && !m_Session.Loading().Covers();
 		BeginFrame();
 		m_Session.Update(ts);
-		Ref<Scene> scene = m_Session.Active();
-		if (!IsVulkan()) FinishOpenGLFrame(*scene);
+		if (Ref<Scene> scene = m_Session.Active(); scene && drawn && !IsVulkan()) FinishOpenGLFrame(*scene);
 
 		// Scene changes, saves and loads the game asked for, once its frame is simulated
 		if (!m_Session.ProcessRequests()) {
+			if (!m_Started) GameBoot::ShowError("Could not load the start scene: " + m_FirstScene);
 			m_Running = false;
 			m_Framebuffer->Unbind();
 			Application::Get().Close();
 			return;
 		}
-		if (IsVulkan()) RenderVulkan(*m_Session.Active());
+		// (once its screen goes away: the first frames, that compile and start DLSS, are too long for a connection)
+		if (!m_Started && m_Session.Active() && !m_Session.Loading().IsLoading()) OnGameStarted();
+		if (IsVulkan() && m_Session.Active() && !m_Session.Loading().Covers()) RenderVulkan(*m_Session.Active());
 		ReportFrameCounters();
 		m_Framebuffer->Unbind();
-		++m_Frames;
+		if (!m_Session.Loading().IsLoading()) ++m_Frames;   // (--frames: of the game)
 
 		// --join-first: the first game found
 		if (m_JoinFirstPending) {
@@ -331,7 +340,8 @@ namespace Lunex {
 
 	void RuntimeLayer::OnImGuiRender() {
 		if (!m_Running || m_Width == 0 || m_Height == 0) return;
-		const uint64_t texture = IsVulkan() ? VulkanSceneRenderer::Get().GetOutputTextureID() : m_Framebuffer->GetColorAttachmentRendererID();
+		const Ref<Scene> scene = m_Session.Active();
+		const uint64_t texture = !scene ? 0 : IsVulkan() ? VulkanSceneRenderer::Get().GetOutputTextureID() : m_Framebuffer->GetColorAttachmentRendererID();
 
 		const ImGuiViewport* viewport = ImGui::GetMainViewport();
 		ImGui::SetNextWindowPos(viewport->Pos);
@@ -348,12 +358,14 @@ namespace Lunex {
 		const ImVec2 max(min.x + viewport->Size.x, min.y + viewport->Size.y);
 		// The renderer's image is bottom-up, like the editor viewport shows it
 		if (texture) ImGui::GetWindowDrawList()->AddImage((ImTextureID)(intptr_t)texture, min, max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
-		if (Ref<Scene> scene = m_Session.Active()) {
+		SceneChange& loading = m_Session.Loading();
+		if (scene && !loading.HidesGame()) {
 			UISystem::View view;
 			view.Min = { min.x, min.y };
 			view.Size = { viewport->Size.x, viewport->Size.y };
 			view.Running = view.Keys = true;
 			view.Pointer = ImGui::IsWindowHovered();
+			if (loading.IsLoading()) view.Pointer = view.Keys = false;
 			glm::mat4 viewProjection;
 			if (UISystem::GameViewProjection(*scene, viewProjection)) {
 				view.ViewProjection = &viewProjection;
@@ -362,6 +374,7 @@ namespace Lunex {
 			}
 			UISystem::Render(*scene, ImGui::GetWindowDrawList(), view);
 		}
+		loading.Draw(ImGui::GetWindowDrawList(), { min.x, min.y }, { viewport->Size.x, viewport->Size.y });
 		ImGui::End();
 		ImGui::PopStyleColor();
 		ImGui::PopStyleVar(3);
@@ -450,17 +463,15 @@ namespace Lunex {
 		LNX_LOG_INFO("Window: {0}x{1}", rect[2], rect[3]);
 	}
 
-	// What the window shows (automated runs, --screenshot): the last presented frame
+	// The frame that is being made (automated runs, --screenshot)
 	void RuntimeLayer::TakeScreenshot() {
-		int width = 0, height = 0;
-		std::vector<uint8_t> pixels;
-		if (!CaptureWindow(NativeWindow(), width, height, pixels)) { LNX_LOG_ERROR("Runtime: could not read the window for the screenshot"); return; }
-
-		std::error_code ec;
-		std::filesystem::create_directories(m_Boot.Screenshot.parent_path(), ec);
-		if (stbi_write_png(m_Boot.Screenshot.string().c_str(), width, height, 4, pixels.data(), width * 4))
-			LNX_LOG_INFO("Runtime: screenshot {0}", m_Boot.Screenshot.string());
-		else LNX_LOG_ERROR("Runtime: could not write {0}", m_Boot.Screenshot.string());
+		CaptureFrame(NativeWindow(), [file = m_Boot.Screenshot](int width, int height, std::vector<uint8_t>&& pixels) {
+			if (pixels.empty()) { LNX_LOG_ERROR("Runtime: could not read the window for the screenshot"); return; }
+			std::error_code ec;
+			std::filesystem::create_directories(file.parent_path(), ec);
+			if (stbi_write_png(file.string().c_str(), width, height, 4, pixels.data(), width * 4)) LNX_LOG_INFO("Runtime: screenshot {0}", file.string());
+			else LNX_LOG_ERROR("Runtime: could not write {0}", file.string());
+		});
 	}
 
 }

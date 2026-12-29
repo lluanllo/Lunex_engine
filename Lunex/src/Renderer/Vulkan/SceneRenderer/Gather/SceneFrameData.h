@@ -34,10 +34,11 @@ namespace Lunex::VulkanScene {
 		bool Skinned = false;
 		uint64_t PoseVersion = 0;               // changes with the pose (0 = not known: it may be another every frame)
 		int PrevModel = -1;                     // last frame's model in the bones buffer (-1 = did not move)
-		int PrevBones = -1;                     // last frame's skinning matrices in it (-1 = same pose)
+		int PrevBones = -1;                     // last frame's skinning matrices in it (-1 = same pose). Without bones: the wind of a plant (-1 = none)
 		bool TrackMotion = true;                // false: no motion vectors (mesh particles: no identity across frames)
 		VkDescriptorSet Textures = VK_NULL_HANDLE;
 		VkPipeline Pipeline = VK_NULL_HANDLE;   // graph material pipeline (null = classic)
+		VkPipeline Voxels = VK_NULL_HANDLE;     // the same material for the clusters that are bricks (foliage)
 		VkPipeline BackFaces = VK_NULL_HANDLE;  // blended graph material: far side, drawn first
 		uint32_t ParamsOffset = 0;              // graph params (dynamic offset)
 		VkPipeline CutSun = VK_NULL_HANDLE, CutLocal = VK_NULL_HANDLE;   // caster with holes: its material says where (null = whole)
@@ -53,6 +54,7 @@ namespace Lunex::VulkanScene {
 	// Graph material of an asset for one draw (no pipeline and no Compiled = use the classic path)
 	struct GraphBinding {
 		VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE;
+		const MaterialGraph::CompiledGraph* Opaque = nullptr;   // raster: what Pipeline was made from, if it goes to the G-buffer
 		VkDescriptorSet Textures = VK_NULL_HANDLE;
 		uint32_t ParamsOffset = 0;
 		bool Forward = false;
@@ -62,6 +64,14 @@ namespace Lunex::VulkanScene {
 		uint32_t ParamsSize = 0;
 		VulkanTexture2D* Tex[MaterialGraph::kMaxGraphTextures] = {};
 		std::shared_ptr<const EmissionMap> Emission;   // bake of the light it gives, when it is not the same everywhere
+	};
+
+	// What a decal is painted with: its surface over the one there is, in two draws (raster/lib/decal.glsl)
+	struct DecalItem {
+		GPUDecal Data;
+		VkDescriptorSet Textures = VK_NULL_HANDLE;
+		uint32_t ParamsOffset = 0;
+		VkPipeline Cover = VK_NULL_HANDLE, Add = VK_NULL_HANDLE;
 	};
 
 	// A point / spot light (or emissive box) that wants shadow tiles
@@ -94,6 +104,7 @@ namespace Lunex::VulkanScene {
 		uint32_t PunctualCount = 0;
 		int SunIndex = -1;                       // the shadowed directional light
 		std::vector<LocalShadowCandidate> LocalCandidates;
+		glm::vec4 Flash{ 0.0f }, FlashAt{ 0.0f }, FlashFoot{ 0.0f, 0.0f, 0.0f, -1.0f };   // lightning (FrameUBO)
 		// Emissive entities (path tracer): average emitted light, and its color when uniform
 		std::unordered_map<int, float> RadianceOf;
 		std::unordered_map<int, glm::vec3> UniformEmissionOf;
@@ -104,6 +115,9 @@ namespace Lunex::VulkanScene {
 		std::vector<uint8_t> GraphParams;        // every graph material's params, aligned
 		std::vector<DrawItem> Draws, Transparent, Casters;
 		std::vector<PathTraceItem> Traced;
+		std::vector<PathTraceDecal> TracedDecals;
+		std::vector<DecalItem> Decals;           // in the order they are painted
+		std::vector<uint32_t> DecalMovers;       // a bit for each entity of Draws that moves around (when there are decals)
 		std::vector<MeshCrowd> Crowds;
 		uint32_t CrowdInstances = 0;             // of all of them
 		uint32_t FirstCrowdMatrix = 0;           // in the bones buffer (set by UploadFrame)
@@ -115,7 +129,8 @@ namespace Lunex::VulkanScene {
 		ForceFields Fields;                       // those that move particles or gas
 		std::vector<GasDomain> Gas;              // fire and smoke (Gather/GasGatherer), the farthest first
 		std::vector<const WaterSurface*> Water;  // those in the view (at most kMaxWaters); the scene owns them
-		int WaterInside = -1;                    // which of them the eye is in
+		int WaterInside = -1;                    // which of them the eye is in, or at the surface of
+		glm::vec4 WaterPlane{ 0.0f };            // its surface there (WaterLook::Eye)
 		std::unordered_map<uint64_t, int> GasLightOf;   // the light that the fire of each gives
 		CloudSettings Clouds;                    // the clouds of the sky (after GatherLights: they need the sun)
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)

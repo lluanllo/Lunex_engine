@@ -57,6 +57,12 @@ namespace Lunex {
 			}
 		}
 
+		// Changed since it was read: in the same object, that others hold
+		if (Ref<MaterialAsset> held = GetMaterialByPath(path); held && !held->IsDirty() && NormalizePath(held->GetPath()) == normalizedPath && held->Reload()) {
+			AddFileWatcher(path, held->GetID());
+			return held;
+		}
+
 		Ref<MaterialAsset> material = MaterialAsset::LoadFromFile(path);
 		if (material) RegisterMaterial(material);
 		return material;
@@ -147,13 +153,12 @@ namespace Lunex {
 			return;
 		}
 
-		Ref<MaterialAsset> reloaded = MaterialAsset::LoadFromFile(path);
-		if (!reloaded) {
+		// In the same object: entities and models hold it
+		if (!material->Reload()) {
 			LNX_LOG_ERROR("MaterialRegistry::ReloadMaterial - Failed to reload: {0}", path.string());
 			return;
 		}
-
-		m_MaterialCache[id] = reloaded;
+		AddFileWatcher(path, id);
 		LNX_LOG_INFO("Material reloaded: {0}", material->GetName());
 	}
 
@@ -162,20 +167,6 @@ namespace Lunex {
 		auto it = m_PathToUUID.find(normalizedPath);
 		if (it != m_PathToUUID.end()) {
 			ReloadMaterial(it->second);
-		}
-	}
-
-	void MaterialRegistry::ReloadModifiedMaterials() {
-		UpdateFileTimestamps();
-	}
-
-	void MaterialRegistry::Update() {
-		static float timeSinceLastCheck = 0.0f;
-		timeSinceLastCheck += 0.016f;
-
-		if (timeSinceLastCheck >= 1.0f) {
-			ReloadModifiedMaterials();
-			timeSinceLastCheck = 0.0f;
 		}
 	}
 
@@ -226,6 +217,12 @@ namespace Lunex {
 		}
 	}
 
+	void MaterialRegistry::ForgetProject() {
+		m_MaterialCache.clear();
+		m_PathToUUID.clear();
+		m_FileWatchers.clear();
+	}
+
 	void MaterialRegistry::ClearAll() {
 		m_MaterialCache.clear();
 		m_PathToUUID.clear();
@@ -251,31 +248,6 @@ namespace Lunex {
 	void MaterialRegistry::RemoveFileWatcher(const std::filesystem::path& path) {
 		std::string normalizedPath = NormalizePath(path);
 		m_FileWatchers.erase(normalizedPath);
-	}
-
-	void MaterialRegistry::UpdateFileTimestamps() {
-		std::vector<UUID> materialsToReload;
-
-		for (auto& [pathStr, watchData] : m_FileWatchers) {
-			if (!std::filesystem::exists(watchData.Path)) {
-				continue;
-			}
-
-			try {
-				auto currentModified = std::filesystem::last_write_time(watchData.Path);
-				if (currentModified != watchData.LastModified) {
-					watchData.LastModified = currentModified;
-					materialsToReload.push_back(watchData.MaterialID);
-				}
-			}
-			catch (const std::exception& e) {
-				LNX_LOG_ERROR("Failed to check file modification time: {0}", e.what());
-			}
-		}
-
-		for (UUID id : materialsToReload) {
-			ReloadMaterial(id);
-		}
 	}
 
 	Ref<MaterialAsset> MaterialRegistry::CreateDefaultMaterial() {

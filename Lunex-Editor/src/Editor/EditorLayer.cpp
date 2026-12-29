@@ -1,4 +1,6 @@
 ﻿#include "EditorLayer.h"
+
+#include "Editor/Code/VisualStudio.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
 #include "Scene/Systems/SoftBodySystem.h"
 
@@ -26,6 +28,7 @@
 #include "Scene/Lighting/LightSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/SceneRenderSystem.h"
+#include "Renderer/Sky/Lightning.h"
 #include "Scene/World/World.h"
 #include "Renderer/Outline/OutlineRenderer.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
@@ -120,14 +123,10 @@ namespace Lunex {
 
 	void EditorLayer::OnDetach() {
 		LNX_PROFILE_FUNCTION();
+		VisualStudio::Shutdown();
 		m_SceneViews.Flush();
+		m_ViewportPanel.GetScatter().Save();
 		OutlineRenderer::Get().Shutdown();
-
-		JobSystem::Get().WaitForAllJobs();
-		JobSystem::Shutdown();
-		LNX_LOG_INFO("JobSystem shut down");
-
-		InputManager::Get().Shutdown();
 	}
 
 	void EditorLayer::InitEngineServices() {
@@ -148,7 +147,7 @@ namespace Lunex {
 			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_SceneViews, m_GizmoOperation,
 			m_ContentBrowserPanel, m_SceneHierarchyPanel, m_ViewportPanel, m_StatsPanel, m_OutlinePreferencesPanel.GetPreferences(),
 			m_ConsolePanel, m_InputSettingsPanel,
-			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); }, [this] { m_Search.Open(); } });
+			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); }, [this] { m_Search.Open(); }, [this] { SaveAll(); } });
 	}
 
 	void EditorLayer::ConnectSessions() {
@@ -160,13 +159,39 @@ namespace Lunex {
 			m_Unsaved.OnSceneSaved(previous);
 		};
 		m_Scenes.OnOpened = [this] { m_Unsaved.OnSceneOpened(); };
-		m_Scenes.Guard = [this](std::function<void()> discard) { m_Unsaved.Guard(std::move(discard)); };
+		m_Scenes.Guard = [this](std::function<void()> discard, bool project) {
+			m_Unsaved.Guard(std::move(discard), {}, project ? UnsavedWork::Scope::Everything : UnsavedWork::Scope::Scene);
+		};
+		m_Unsaved.Documents = [this] {
+			OpenDocuments documents;
+			m_MaterialGraphPanel.CollectDocuments(documents);
+			m_BlueprintEditorPanel.CollectDocuments(documents);
+			m_GeometryNodesPanel.CollectDocuments(documents);
+			m_AnimGraphPanel.CollectDocuments(documents);
+			m_BehaviorTreePanel.CollectDocuments(documents);
+			m_NaturePanel.CollectDocuments(documents);
+			m_SoundGraphPanel.CollectDocuments(documents);
+			m_SequencerPanel.CollectDocuments(documents);
+			m_DataTablePanel.CollectDocuments(documents);
+			return documents;
+		};
+		m_SourceFiles.OnModel = [this](const Ref<MeshAsset>& mesh) { m_EntityOperations.ReplaceMeshAsset(mesh); };
+		m_Unsaved.OnRecovered = [this](const std::vector<std::filesystem::path>& files) {
+			for (const std::filesystem::path& file : files)
+				if (file.extension() == ".lumat") MaterialRegistry::Get().ReloadMaterialByPath(file);
+			// The scene may hold what the other files had before
+			if (!m_Scenes.Path().empty() && m_Scenes.IsEditing() && !m_Scenes.IsModified()) m_Scenes.Open(std::filesystem::path(m_Scenes.Path()));
+		};
 		m_Scenes.OnAskSavePath = [this](const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen,
 			std::function<void()> cancelled) { m_SceneDialog.OpenToSave(current, std::move(chosen), std::move(cancelled)); };
 		m_Scenes.OnAskOpenPath = [this](const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen) {
 			m_SceneDialog.OpenToOpen(current, std::move(chosen));
 		};
-		m_Projects.OnLoaded = [this](const Ref<Project>& project) { OnProjectLoaded(project); };
+		m_Projects.OnLoaded = [this](const Ref<Project>& project) {
+			m_Unsaved.CloseDocuments();
+			m_SourceFiles.Reset();
+			OnProjectLoaded(project);
+		};
 		m_Projects.OnMessage = [this](const std::string& message, bool error) {
 			m_ConsolePanel.AddLog(message, error ? LogLevel::Error : LogLevel::Info, "Project");
 		};
@@ -184,9 +209,13 @@ namespace Lunex {
 	void EditorLayer::ConnectViewport() {
 		using Path = std::filesystem::path;
 		m_ViewportPanel.SetViews(m_SceneViews);
+		m_ViewportPanel.GetGameUI().SetLoading(m_Scenes.Loading());
 		m_ViewportPanel.SetOnSceneDropCallback([this](const Path& path) { m_Scenes.RequestOpen(path); });
 		m_ViewportPanel.SetOnModelDropCallback([this](const Path& path) { m_AssetPlacement.DropModel(path); });
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
+		m_ViewportPanel.SetOnNatureDropCallback([this](const Path& path) { m_AssetPlacement.DropNature(path); });
+		m_NaturePanel.OnPlace = [this](const Path& path) { m_AssetPlacement.DropNature(path); };
+		m_NaturePanel.OnEditMaterial = [this](const Path& path) { if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material); };
 		m_ViewportPanel.SetOnPrefabDropCallback([this](const Path& path) { m_AssetPlacement.DropPrefab(path); });
 		m_ViewportPanel.GetScatter().Thumbnail = [this](const Path& path) { return m_ContentBrowserPanel.GetThumbnail(path); };
 		m_ViewportPanel.SetOnFocusCallback([this] { FocusSelectedEntity(); });
@@ -207,6 +236,7 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnNewProjectCallback([this] { m_ProjectLauncher.OpenCreate(); });
 		m_MenuBarPanel.SetOnOpenProjectCallback([this] { m_Projects.RequestOpenWithDialog(); });
 		m_MenuBarPanel.SetOnSaveProjectCallback([this] { m_Projects.Save(); });
+		m_MenuBarPanel.OnSaveAll = [this] { SaveAll(); };
 		m_MenuBarPanel.SetOnSaveProjectAsCallback([this] { m_Projects.SaveAs(); ShowProjectName(); });
 		m_MenuBarPanel.SetOnNewSceneCallback([this] { m_Scenes.RequestNew(); });
 		m_MenuBarPanel.SetOnOpenSceneCallback([this] { m_Scenes.RequestOpenWithDialog(); });
@@ -232,11 +262,11 @@ namespace Lunex {
 		m_MenuBarPanel.OnPaste = [this] { m_EntityOperations.Paste(); };
 		m_MenuBarPanel.CanCopy = [this] { return m_Scenes.IsEditing() && !m_Selection.IsEmpty(); };
 		m_MenuBarPanel.CanPaste = [this] { return m_Scenes.IsEditing() && m_EntityOperations.CanPaste(); };
-		m_MenuBarPanel.OnToggleStats = [this] { m_StatsPanel.Toggle(); };
-		m_MenuBarPanel.OnToggleSceneCost = [this] { m_SceneCostPanel.Toggle(); };
+		m_MenuBarPanel.OnToggleStats = [this] { if (!EditorLayouts::BringForward("Stats")) m_StatsPanel.Toggle(); };
+		m_MenuBarPanel.OnToggleSceneCost = [this] { if (!EditorLayouts::BringForward("Scene Cost")) m_SceneCostPanel.Toggle(); };
 		m_MenuBarPanel.IsSceneCostOpen = [this] { return m_SceneCostPanel.IsOpen(); };
 		m_SceneCostPanel.OnSelect = [this](const std::vector<Entity>& entities) { m_Selection.Set(entities); };
-		m_MenuBarPanel.OnToggleConsole = [this] { m_ConsolePanel.Toggle(); };
+		m_MenuBarPanel.OnToggleConsole = [this] { if (!EditorLayouts::BringForward("Console")) m_ConsolePanel.Toggle(); };
 		m_MenuBarPanel.IsConsoleOpen = [this] { return m_ConsolePanel.IsOpen(); };
 		m_MenuBarPanel.IsStatsOpen = [this] { return m_StatsPanel.IsOpen(); };
 		m_MenuBarPanel.OnToggleTimeline = [this] { m_TimelinePanel.SetOpen(!m_TimelinePanel.IsOpen()); };
@@ -244,13 +274,16 @@ namespace Lunex {
 
 		// Windows
 		m_MenuBarPanel.SetOnOpenInputSettingsCallback([this] { m_InputSettingsPanel.Open(); });
-		m_MenuBarPanel.SetOnOpenJobSystemPanelCallback([this] { m_JobSystemPanel.Toggle(); });
-		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this] { m_AnimationEditorPanel.Toggle(); });
-		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { m_OutlinePreferencesPanel.Toggle(); });
-		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
-		m_MenuBarPanel.OnOpenUIEditor = [this] { m_UIEditorPanel.Toggle(); };
-		m_MenuBarPanel.OnOpenSequencer = [this] { m_SequencerPanel.Toggle(); };
-		m_MenuBarPanel.OnOpenPlugins = [this] { m_PluginManagerPanel.Toggle(); };
+		m_MenuBarPanel.SetOnOpenJobSystemPanelCallback([this] { if (!EditorLayouts::BringForward("Job System Monitor")) m_JobSystemPanel.Toggle(); });
+		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this] { if (!EditorLayouts::BringForward("Animation Editor")) m_AnimationEditorPanel.Toggle(); });
+		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { if (!EditorLayouts::BringForward("Outline Preferences")) m_OutlinePreferencesPanel.Toggle(); });
+		m_MenuBarPanel.OnOpenAudio = [this] { if (!EditorLayouts::BringForward("Audio")) m_AudioMixerPanel.Toggle(); };
+		m_MenuBarPanel.OnTakePicture = [this] { m_Picture.Open(); };
+		m_MenuBarPanel.OnOpenMultiplayer = [this] { if (!EditorLayouts::BringForward("Multiplayer")) m_MultiplayerPanel.Toggle(); };
+		m_MultiplayerPanel.OnSelect = [this](Entity entity) { m_Selection.Select(entity); };
+		m_MenuBarPanel.OnOpenUIEditor = [this] { if (!EditorLayouts::BringForward("UI Editor")) m_UIEditorPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenSequencer = [this] { if (!EditorLayouts::BringForward("###SequencerPanel")) m_SequencerPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenPlugins = [this] { if (!EditorLayouts::BringForward("Plugins")) m_PluginManagerPanel.Toggle(); };
 		m_UIEditorPanel.GameImage = [this]() -> uint64_t {
 			return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? VulkanSceneRenderer::Get().GetOutputTextureID() : m_Framebuffer->GetColorAttachmentRendererID();
 		};
@@ -275,7 +308,6 @@ namespace Lunex {
 			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
 		});
 		m_PropertiesPanel.SetOnRevealAssetCallback([this](const std::filesystem::path& path) { m_ContentBrowserPanel.Reveal(path); });
-		m_ShaderEditorPanel.SetOnMaterialMade([this](const std::filesystem::path& path) { m_ContentBrowserPanel.Reveal(path); });
 		m_PropertiesPanel.SetOnMaterialEditCallback([this](Ref<MaterialAsset> material) { OpenMaterialNodes(material); });
 		// A saved material gets a new thumbnail (memory and disk cache)
 		m_MaterialGraphPanel.SetOnSavedCallback([this](const std::filesystem::path& path) {
@@ -299,6 +331,7 @@ namespace Lunex {
 		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_GizmoSettingsPanel,
 			m_ContentBrowserPanel.GetPreferences(), m_FramePacing.GetPreferences() });
 		SettingsContext& settings = m_SettingsPanel.GetContext();
+		settings.OnOpenScene = [this](const std::filesystem::path& path) { m_Scenes.RequestOpen(path); };
 		settings.Overlays = &m_OutlinePreferencesPanel.GetPreferences();
 		settings.Pacing = &m_FramePacing.GetPreferences();
 		settings.OnGraphicsAPISwitch = [this](bool vulkan) { SwitchGraphicsAPI(vulkan); };
@@ -328,7 +361,9 @@ namespace Lunex {
 		connect(m_Soak);
 		// What is measured starts from everything loaded: those open projects and scenes at once
 		if (!m_Benchmark.IsActive() && !m_Soak.IsActive()) {
-			m_Projects.Present = [this](const std::filesystem::path& file, std::function<bool()> open) { m_Loading.OpenProject(file, std::move(open)); };
+			m_Projects.Present = [this](const std::filesystem::path& file, std::function<bool()> open, ProjectController::Work work) {
+				m_Loading.OpenProject(file, std::move(open), std::move(work));
+			};
 			m_Scenes.OnOpenRequested = [this](const std::filesystem::path& file) { m_Loading.OpenScene(file); };
 		}
 
@@ -350,9 +385,17 @@ namespace Lunex {
 				else m_AssetPlacement.ImportModels(files, true);
 			};
 			m_UiTest.OnOpenScene = [this](const std::filesystem::path& path) { m_Loading.OpenScene(Project::GetActiveAssetDirectory() / path); };
+			m_UiTest.OnSaveProjectAs = [this](const std::filesystem::path& file) { m_Projects.SaveAs(file); };
 			m_UiTest.OnPlay = [this] { m_Scenes.Play(); };
 			m_UiTest.OnSimulate = [this] { m_Scenes.Simulate(); };
 			m_UiTest.OnStop = [this] { m_Scenes.Stop(); };
+			m_UiTest.OnPicture = [this](const std::filesystem::path& file, const glm::ivec2& size, int frames) { m_Picture.Take(file, size, frames); };
+			m_UiTest.OnCamera = [this](const glm::vec3& eye, const glm::vec3& target, float fov) {
+				if (fov > 0.0f) m_EditorCamera.SetFieldOfView(fov);
+				m_EditorCamera.SetPosition(eye);
+				m_EditorCamera.LookAt(target);
+			};
+			m_UiTest.IsTakingPicture = [this] { return m_Picture.IsActive(); };
 			m_UiTest.OnPause = [this] { m_Scenes.TogglePause(); };
 			m_UiTest.OnFinished = [] { Application::Get().Close(); };
 			m_UiTest.OnSelect = [this](const std::string& name) {
@@ -380,19 +423,26 @@ namespace Lunex {
 
 	void EditorLayer::OnUpdate(Timestep ts) {
 		LNX_PROFILE_FUNCTION();
-		m_FramePacing.Wait(!m_Scenes.IsEditing() || m_Loading.IsActive() || m_Benchmark.IsActive() || m_Soak.IsActive() || m_UiTest.IsActive());
+		m_FramePacing.Wait(!m_Scenes.IsEditing() || m_Loading.IsActive() || m_Benchmark.IsActive() || m_Soak.IsActive() || m_UiTest.IsActive() || m_Picture.IsActive());
 		if (m_Soak.IsActive()) m_Soak.Update(ts, m_Scenes.Active().get());
 		ts = m_Benchmark.BeginFrame(ts);
 
 		FrameProfiler::BeginFrame(ts.GetMilliseconds());
 		JobSystem::Get().FlushMainThreadCommands(0);   // results of worker jobs for the main thread
 
+		m_Dockspace.Update();
 		m_Loading.Update();
 		if (m_Loading.HoldsViewport()) return;
+		if (!m_Loading.IsActive() && !m_Benchmark.IsActive() && !m_Soak.IsActive()) m_SourceFiles.Update(ts, m_Scenes.Active().get(), m_Scenes.IsEditing());
 
 		if (m_Scenes.IsEditing() || m_Scenes.IsPlaying()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get(), m_Scenes.IsPlaying());
 		InputManager::Get().Update(ts);
 
+		if (m_Scenes.IsEditing()) {   // (the lightning that the World page tries; a running scene moves its own)
+			WorldLightning::Get().Eye = m_EditorCamera.GetPosition();
+			WorldLightning::Get().Ahead = m_EditorCamera.GetForwardDirection();
+			WorldLightning::AdvanceCalled(ts);
+		}
 		World::Get().ApplyIfChanged();   // the World graph (Settings > World, World Nodes, undo) into the sky
 		ResizeViewport();
 		RenderViewport(ts);
@@ -406,7 +456,7 @@ namespace Lunex {
 	}
 
 	void EditorLayer::ResizeViewport() {
-		m_ViewportSize = m_ViewportPanel.GetViewportSize();
+		m_ViewportSize = m_Picture.SizeOr(m_ViewportPanel.GetViewportSize());
 		if (!IsVulkan()) m_Benchmark.OverrideViewportSize(m_ViewportSize);   // (Vulkan: its view is overridden)
 		const uint32_t width = static_cast<uint32_t>(m_ViewportSize.x);
 		const uint32_t height = static_cast<uint32_t>(m_ViewportSize.y);
@@ -433,7 +483,7 @@ namespace Lunex {
 		m_SequencerPanel.OnUpdate(m_Scenes.Active(), m_Scenes.IsEditing(), ts.GetSeconds(), m_EditorCamera);
 		Plugins::EditorUpdate(ts.GetSeconds());
 		UpdateCameraLock();
-		ShowOverlays(*m_Scenes.Active(), m_ViewportPanel.GetSettings().ShowOverlays && !m_Scenes.IsPlaying());
+		ShowOverlays(*m_Scenes.Active(), m_ViewportPanel.GetSettings().ShowOverlays && !m_Scenes.IsPlaying() && !m_Picture.HidesOverlays());
 		if (!IsVulkan()) {   // OpenGL draws through the editor camera
 			m_Benchmark.Animate(*m_Scenes.Active());
 			m_Benchmark.OverrideCamera(m_EditorCamera);
@@ -473,12 +523,14 @@ namespace Lunex {
 
 	void EditorLayer::RenderVulkanScene(Scene& scene, const std::optional<glm::ivec2>& mouse, const std::optional<glm::ivec4>& boxRequest) {
 		if (m_ViewportSize.x <= 0.0f || m_ViewportSize.y <= 0.0f) return;
+		// Editing behind another tab (a blueprint, a material) nobody sees it, and it is most of the frame
+		if (!m_ViewportPanel.IsVisible() && m_Scenes.IsEditing() && !m_Loading.IsActive() && !m_Picture.IsActive() && !m_Benchmark.IsActive() && !m_Soak.IsActive()) return;
 
 		ViewportViewRequest request;
 		request.Mode = m_Scenes.Mode();
 		request.Size = m_ViewportSize;
 		request.Shading = m_ViewportPanel.GetSettings().Shading;
-		request.Overlays = m_ViewportPanel.GetSettings().ShowOverlays;
+		request.Overlays = m_ViewportPanel.GetSettings().ShowOverlays && !m_Picture.HidesOverlays();
 		request.Mouse = mouse;
 		request.PickRect = boxRequest;
 		VulkanRenderView view = BuildVulkanViewportView(scene, m_EditorCamera, m_Selection, request);
@@ -492,6 +544,7 @@ namespace Lunex {
 			ProfileScope scope("Vulkan scene");
 			VulkanSceneRenderer::Get().Render(scene, view);
 		}
+		m_Picture.AfterRender();
 		m_Benchmark.EndFrame();
 	}
 
@@ -550,7 +603,7 @@ namespace Lunex {
 		settings.OutlineColor = preferences.OutlineColor;
 		settings.ColliderLineWidth = preferences.ColliderLineWidth;
 		settings.GizmoLineWidth = preferences.GizmoLineWidth;
-		settings.Visible = m_ViewportPanel.GetSettings().ShowOverlays;
+		settings.Visible = m_ViewportPanel.GetSettings().ShowOverlays && !m_Picture.HidesOverlays();
 		m_OverlayRenderer.Render(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Selection, *m_Framebuffer, settings);
 	}
 
@@ -634,7 +687,9 @@ namespace Lunex {
 		m_AnimGraphPanel.OnImGuiRender();
 		m_BehaviorTreePanel.SetContext(m_Scenes.Active());
 		m_BehaviorTreePanel.OnImGuiRender();
+		m_NaturePanel.OnImGuiRender();
 		m_DataTablePanel.OnImGuiRender();
+		m_CloudMapPanel.OnImGuiRender();
 		m_SequencerPanel.OnImGuiRender();
 		m_PluginManagerPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
@@ -642,7 +697,7 @@ namespace Lunex {
 		m_UIEditorPanel.OnImGuiRender();
 		m_CompileProject.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();
-		m_ShaderEditorPanel.OnImGuiRender();
+		m_SoundGraphPanel.OnImGuiRender();
 		m_MusicEditorPanel.OnImGuiRender();
 
 		// The animation editor follows the selection (only rigged entities retarget it)
@@ -665,6 +720,8 @@ namespace Lunex {
 		{ ProfileScope scope("Console"); m_ConsolePanel.OnImGuiRender(); }
 		m_InputSettingsPanel.OnImGuiRender();
 		{ ProfileScope scope("JobSystem"); m_JobSystemPanel.OnImGuiRender(); }
+		m_MultiplayerPanel.OnImGuiRender();
+		m_Picture.OnImGuiRender();
 		m_MeshImportModal.OnImGuiRender();
 		m_OutlinePreferencesPanel.OnImGuiRender();
 	}
@@ -738,7 +795,7 @@ namespace Lunex {
 		if (m_Scenes.IsEditing() && modifiers == 0 && (m_ViewportPanel.IsViewportHovered() || m_ViewportPanel.IsViewportFocused())) {
 			CurveTool& curve = m_ViewportPanel.GetCurveTool();
 			if ((key == Key::Delete || key == Key::X) && curve.OnDelete()) return true;
-			if ((key == Key::Enter || key == Key::Escape) && curve.OnFinish()) return true;
+			if ((key == Key::Enter || key == Key::Escape) && (curve.OnFinish() || m_ViewportPanel.GetDecalTool().OnFinish() || m_ViewportPanel.GetCableTool().OnFinish())) return true;
 		}
 		InputManager::Get().OnKeyPressed(key, modifiers);
 		return false;
@@ -801,12 +858,13 @@ namespace Lunex {
 
 		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
 		m_EntityOperations.ClearClipboard();   // its assets are of the other project
-		m_ViewportPanel.GetScatter().Clear();
+		m_ViewportPanel.GetScatter().Open(project->GetProjectDirectory());
 		m_EntityOperations.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
 		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
 		m_ProjectAutosave.Reset();   // its options were applied while it loaded
 
-		const std::filesystem::path startScene = project->GetConfig().StartScene;
+		std::filesystem::path startScene = m_Projects.TakeSceneToShow();
+		if (startScene.empty()) startScene = project->GetConfig().StartScene;
 		const std::filesystem::path startScenePath = startScene.empty() ? std::filesystem::path() : project->GetAssetFileSystemPath(startScene);
 		ShowProjectName();
 		auto opened = [this, startScenePath](bool found) {
@@ -847,6 +905,11 @@ namespace Lunex {
 		std::string name = path.empty() ? "Untitled" : path.stem().string();
 		if (m_Scenes.IsModified()) name += " *";
 		m_MenuBarPanel.SetSceneName(name);
+	}
+
+	void EditorLayer::SaveAll() {
+		m_Projects.Save();
+		m_Unsaved.SaveAll();
 	}
 
 	// The relaunched editor gets the scene as it is: saved, or back to its file (Don't save)

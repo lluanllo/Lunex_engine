@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "ScenePasses.h"
 
+#include "Renderer/PostProcess/ColorGrade.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 
 #include <algorithm>
@@ -20,15 +21,18 @@ namespace Lunex::VulkanScene::Passes {
 		}
 
 		void ToneMap(PassContext& pc, const BloomResult& bloom, VkPipeline pipeline) {
-			const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+			const PostProcessConfig& pp = PostProcessRenderer::ForView();
 			const ViewTargets& vt = pc.Targets;
 			const bool post = pc.View.PostProcess;
 			vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 			BindPostSet(pc, PostSet(pc, vt.HDR.get(), bloom.Chain ? vt.Bloom[0].get() : nullptr, bloom.Flare ? vt.Flare.get() : nullptr));
-			PushPost(pc, {
+			const ColorGrade grade = post ? ColorGrade::Of(pp) : ColorGrade();
+			const PostGradePush push{ {
 				glm::vec4(pp.BloomIntensity, post ? pp.Exposure * vt.EyeExposure : 1.0f, post ? pp.Gamma : 2.2f, pp.ChromaticAberrationIntensity),
 				glm::vec4(pp.VignetteIntensity, pp.VignetteRoundness, pp.VignetteSmoothness, pp.LensFlareIntensity), {},
-				glm::ivec4((bloom.Visible ? 1 : 0) | (bloom.Flare ? 2 : 0), post && pp.EnableVignette ? 1 : 0, post && pp.EnableChromaticAberration ? 1 : 0, post ? pp.ToneMapOperator : 0) });
+				glm::ivec4((bloom.Visible ? 1 : 0) | (bloom.Flare ? 2 : 0), post && pp.EnableVignette ? 1 : 0, post && pp.EnableChromaticAberration ? 1 : 0, post ? pp.ToneMapOperator : 0) },
+				grade.White, grade.Shadows, glm::vec4(glm::vec3(grade.Mids), post ? grade.Mids.w : 0.0f), grade.Highlights };
+			vkCmdPushConstants(pc.Cmd, pc.Pipelines().PostLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 			DrawFullscreen(pc.Cmd);
 		}
 
@@ -49,6 +53,16 @@ namespace Lunex::VulkanScene::Passes {
 				}
 			};
 			draw(-1);
+			// (bricks: a color for each voxel)
+			if (groups && pc.Pipelines().VoxelGroupPipe) {
+				vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().VoxelGroupPipe);
+				for (const DrawBatch& batch : lists.Opaque) {
+					if (batch.VoxelJob < 0) continue;
+					const GPUMesh& mesh = *data.Draws[batch.Item].Mesh;
+					ClusterCulling::PushVoxels(pc, mesh, PushData{});
+					for (const bool again : { false, true }) clusters.Draw(pc.Cmd, mesh, batch.VoxelJob, again);
+				}
+			}
 			// The selected ones again, highlighted
 			if (!groups) for (size_t i = 0; i < pc.View.Selected.size() && i < 16; i++) draw(pc.View.Selected[i]);
 		}
@@ -60,7 +74,7 @@ namespace Lunex::VulkanScene::Passes {
 				ForEachVisible(data, [&](const DrawItem& d) {
 					if (d.Clusters || !pipes.LevelPipes[d.Skinned ? 1 : 0]) return;
 					vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.LevelPipes[d.Skinned ? 1 : 0]);
-					PushDraw(pc, { d.Model, d.Lod + 1, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
+					PushDraw(pc, { d.Model, d.Lod + 1, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0, -1, d.PrevBones });
 					DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);
 				});
 				Clusters(pc, data, lists, pipes.ClusterGroupPipe, true);
@@ -79,7 +93,7 @@ namespace Lunex::VulkanScene::Passes {
 				const VkPipeline pipeline = pipes.WirePipes[d.Skinned ? 1 : 0][xray];
 				if (!pipeline || (d.Clusters && !xray)) return;
 				if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
-				PushDraw(pc, { d.Model, (IsSelected(view, d.Entity) ? 1 : 0) | (xray ? 2 : 0), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
+				PushDraw(pc, { d.Model, (IsSelected(view, d.Entity) ? 1 : 0) | (xray ? 2 : 0), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0, -1, d.PrevBones });
 				DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);   // (over the depth of the triangles that were drawn)
 			});
 			if (!xray) Clusters(pc, data, lists, pipes.ClusterWirePipe, false);
@@ -128,7 +142,7 @@ namespace Lunex::VulkanScene::Passes {
 				BindFrameSet(pc, pipes.Layout);
 				bound = pipeline;
 			}
-			PushDraw(pc, { d.Model, 0, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
+			PushDraw(pc, { d.Model, 0, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0, -1, d.PrevBones });
 			DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);   // (over the depth of the triangles that were drawn)
 		});
 		vkCmdEndRendering(pc.Cmd);
@@ -140,7 +154,7 @@ namespace Lunex::VulkanScene::Passes {
 		ViewTargets& vt = pc.Targets;
 		const ScenePipelines& pipes = pc.Pipelines();
 		// FXAA: tone mapped into its own image first, smoothed into the output under the overlays
-		const bool fxaa = pc.View.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 1 && pipes.FxaaPipe && pipes.ToneMapPipe;
+		const bool fxaa = pc.View.PostProcess && PostProcessRenderer::ForView().AntiAliasing == 1 && pipes.FxaaPipe && pipes.ToneMapPipe;
 		const bool styled = pc.View.PostProcess && data.Style.Has(false) && pipes.ToneMapPipe;
 		if (fxaa || styled) {
 			if (!vt.ToneMapped) vt.ToneMapped = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(pc.Width(), pc.Height(), RHI::TextureFormat::RGBA8));
@@ -151,6 +165,7 @@ namespace Lunex::VulkanScene::Passes {
 			if (styled) StyleAfterToneMapping(pc, data.Style, !fxaa);
 		}
 		vt.Output->Transition(pc.Cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		vt.Depth->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);   // (a pass that gave up may have left it for reading)
 		VkRenderingAttachmentInfo colors[2] = {
 			Attachment(vt.Output.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false),
 			Attachment(vt.Entity.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false),

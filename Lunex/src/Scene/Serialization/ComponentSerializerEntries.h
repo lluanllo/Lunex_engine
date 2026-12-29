@@ -25,6 +25,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Text();
 	ComponentSerializer Mesh();
 	ComponentSerializer GeometryNodes();
+	ComponentSerializer Nature();
 	ComponentSerializer Terrain();
 	ComponentSerializer Volume();
 	ComponentSerializer GasDomain();
@@ -51,12 +52,15 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer ConeCollider3D();
 	ComponentSerializer CharacterController3D();
 	ComponentSerializer Cloth();
+	ComponentSerializer Cable();
 	ComponentSerializer Destructible();
 	ComponentSerializer SoftBody();
 	ComponentSerializer Water();
 	ComponentSerializer Field();
+	ComponentSerializer Decal();
 	ComponentSerializer LooseGround();
 	ComponentSerializer RenderStyle();
+	ComponentSerializer PostProcessZone();
 	ComponentSerializer Ragdoll();
 	ComponentSerializer Joint();
 

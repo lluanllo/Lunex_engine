@@ -239,10 +239,22 @@ namespace Lunex::AI {
 			random.Run = Actions::RandomPoint;
 			random.Summary = [](const Node& n) { return ParamText(n, "Radius") + " m -> " + KeyOr(n, "Save In"); };
 
-			NodeDef& patrol = b.Add("BT.Patrol", "Next Patrol Point", NodeKind::Task, "Puts in a key the next point of a route: the children of an entity, in their order", {
-				Key("Route", "", "The entity whose children are the points", kEntity), Pick("Order", { "Around", "Back and forth", "Random" }, ""), Key("Save In", "", "", kVector) });
+			NodeDef& patrol = b.Add("BT.Patrol", "Next Patrol Point", NodeKind::Task, "Puts in a key the next point of a route: the points of a curve, or the children of an entity, in their order", {
+				Key("Route", "", "The entity with the curve, or whose children are the points", kEntity), Pick("Order", { "Around", "Back and forth", "Random" }, ""), Key("Save In", "", "", kVector) });
 			patrol.Run = Actions::NextPatrolPoint;
 			patrol.Summary = [](const Node& n) { return KeyOr(n, "Route") + " -> " + KeyOr(n, "Save In"); };
+
+			NodeDef& follow = b.Add("BT.FollowRoute", "Follow Route", NodeKind::Task, "Walks along the curve of its Route, with its stops, only while this node runs. When something else in the tree takes over it stays where it is, and afterwards goes back to the closest point. Fails without a Route", {
+				Pick("Until", { "The route ends", "It leaves a stop" }, "The route ends only with its Mode in Once") });
+			follow.Enter = [](Step& s) {
+				if (!s.Self.HasComponent<RouteComponent>()) return;
+				auto& run = s.Self.GetComponent<RouteComponent>().Run;
+				s.M.Count = static_cast<int>(run.Reached);
+				Route::Release(run);
+			};
+			follow.Run = Actions::FollowRoute;
+			follow.Leave = [](Step& s, bool) { if (s.Self.HasComponent<RouteComponent>()) Route::Hold(s.Self.GetComponent<RouteComponent>().Run); };
+			follow.Summary = [](const Node& n) { return "until " + std::string(ParamText(n, "Until") == "It leaves a stop" ? "it leaves a stop" : "the route ends"); };
 		}
 
 		void AddBlackboardTasks(Builder& b) {

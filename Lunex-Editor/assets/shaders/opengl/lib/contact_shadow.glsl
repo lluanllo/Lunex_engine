@@ -12,6 +12,19 @@ float ContactViewDistance(float ndcZ) {
 	return u_Projection[3][2] / (ndcZ + u_Projection[2][2]);
 }
 
+// Whether what is seen at `at` is as deep as `behind`: nothing says how thick it is, but a leaf or a blade of grass is not
+// thicker than wide. `radius`: pixels of `behind` there
+bool ContactIsDeep(sampler2D depth, ivec2 at, float scene, float behind, float radius, ivec2 size) {
+	const int r = clamp(int(radius * 0.5 + 0.5), 1, 64);
+	const float far_ = scene + behind * 1.5;
+	bvec2 thin = bvec2(true);
+	for (int s = -1; s <= 1; s += 2) {
+		thin.x = thin.x && ContactViewDistance(texelFetch(depth, clamp(at + ivec2(s * r, 0), ivec2(0), size - 1), 0).r * 2.0 - 1.0) > far_;
+		thin.y = thin.y && ContactViewDistance(texelFetch(depth, clamp(at + ivec2(0, s * r), ivec2(0), size - 1), 0).r * 2.0 - 1.0) > far_;
+	}
+	return !any(thin);
+}
+
 // 1 = lit, 0 = something in front of P towards L (P on a surface of normal N; L: direction to the light)
 float SunContactShadow(vec3 P, vec3 N, vec3 L) {
 	float len = u_ContactLength;
@@ -43,9 +56,10 @@ float SunContactShadow(vec3 P, vec3 N, vec3 L) {
 		vec3 ndc = c.xyz / c.w;
 		vec2 uv = ndc.xy * 0.5 + 0.5;
 		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
-		float scene = ContactViewDistance(texelFetch(gDepth, ivec2(uv * size), 0).r * 2.0 - 1.0);
+		ivec2 at = ivec2(uv * size);
+		float scene = ContactViewDistance(texelFetch(gDepth, at, 0).r * 2.0 - 1.0);
 		float behind = ContactViewDistance(ndc.z) - scene;
-		if (behind > bias && behind < thickness) {
+		if (behind > bias && behind < thickness && ContactIsDeep(gDepth, at, scene, behind, behind / max(pixel, 1e-6), ivec2(size))) {
 			vec2 edge = min(uv, 1.0 - uv) * 20.0;
 			float fade = (1.0 - t * t) * clamp(min(edge.x, edge.y), 0.0, 1.0) * reach;
 			return 1.0 - u_ContactStrength * fade;

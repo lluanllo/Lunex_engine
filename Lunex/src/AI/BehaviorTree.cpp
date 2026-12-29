@@ -103,8 +103,8 @@ namespace Lunex::AI {
 		catch (const YAML::Exception& e) { LNX_LOG_ERROR("Behavior tree: {0}", e.what()); }
 	}
 
-	bool BehaviorTree::Save() {
-		if (!Graph) return false;
+	std::string BehaviorTree::FileText() const {
+		if (!Graph) return {};
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "BehaviorTree" << YAML::Value << Name;
@@ -113,11 +113,16 @@ namespace Lunex::AI {
 		out << YAML::Key << "Graph" << YAML::Value;
 		Graph->Serialize(out);
 		out << YAML::EndMap;
+		return out.c_str();
+	}
+
+	bool BehaviorTree::Save() {
+		if (!Graph) return false;
 		std::error_code ec;
 		std::filesystem::create_directories(Path.parent_path(), ec);
 		std::ofstream file(Path);
 		if (!file) return false;
-		file << out.c_str();
+		file << FileText();
 		file.close();
 		if (!file) return false;
 		m_LoadedTime = std::filesystem::last_write_time(Path, ec);   // (what is in the cache is this one)
@@ -129,7 +134,7 @@ namespace Lunex::AI {
 			const YAML::Node data = YAML::LoadFile(path.string());
 			auto tree = CreateRef<BehaviorTree>();
 			tree->Path = path;
-			tree->Name = data["BehaviorTree"].as<std::string>(path.stem().string());
+			tree->Name = path.stem().string();   // the one inside is old in a copied or renamed file
 			tree->Keys = ReadKeys(data["Blackboard"]);
 			tree->Graph = std::make_shared<NodeGraph>(&BehaviorRegistry());
 			if (data["Graph"]) tree->Graph->Deserialize(data["Graph"]);

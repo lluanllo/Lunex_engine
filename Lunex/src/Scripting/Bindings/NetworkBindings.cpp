@@ -104,6 +104,11 @@ namespace Lunex::ScriptBindings {
 			return index >= 0 && index < static_cast<int>(found.size()) && NetSession::JoinListing(found[static_cast<size_t>(index)]);
 		};
 		t.GetCorrections = [] { return NetSession::GetStats().Corrections; };
+		t.Explode = [](const float* center, float radius, float force, float upwards) {
+			if (center) NetSession::Explode({ center[0], center[1], center[2] }, radius, force, upwards);
+		};
+		t.BeginRewind = [](uint32_t player) { return NetSession::BeginRewind(player); };
+		t.EndRewind = [] { NetSession::EndRewind(); };
 		RegisterService("Lunex.Network", &t);
 	}
 

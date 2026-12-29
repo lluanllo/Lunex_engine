@@ -42,7 +42,7 @@ namespace Lunex::VulkanScene::Passes {
 		colors[0].loadOp = colors[1].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		BeginPass(cmd, W, H, colors, 2, nullptr);
 		PostMatrixPush push = MotionPush(viewProj, prevViewProj, true);
-		push.P.A = glm::vec4(1.0f / W, 1.0f / H, std::clamp(PostProcessRenderer::GetConfig().TemporalBlend, 0.02f, 1.0f), 0.0f);
+		push.P.A = glm::vec4(1.0f / W, 1.0f / H, std::clamp(PostProcessRenderer::ForView().TemporalBlend, 0.02f, 1.0f), 0.0f);
 		push.P.Flags.z = vt.TemporalValid ? 1 : 0;
 		BindMotion(pc, pipes.TemporalPipe, set, push);
 		DrawFullscreen(cmd);

@@ -31,7 +31,7 @@ namespace Lunex {
 
 	namespace {
 		constexpr float kRow = 23.0f, kSections = 28.0f, kIndent = 18.0f;
-		const ImVec4 kWarn(0.95f, 0.55f, 0.25f, 1.0f);
+		ImVec4 WarnColor() { return UI::Colors::Warning().ToImVec4(); }
 
 		bool Contains(const std::string& text, const char* part) {
 			if (!part[0]) return true;
@@ -41,7 +41,7 @@ namespace Lunex {
 			return a.find(b) != std::string::npos;
 		}
 
-		bool SmallIcon(const char* id, Icon icon, const char* tip, bool selected = false, ImU32 color = IM_COL32(200, 200, 200, 255)) {
+		bool SmallIcon(const char* id, Icon icon, const char* tip, bool selected = false, ImU32 color = UI::Colors::TextPrimary().ToImU32()) {
 			UI::IconButtonProps props;
 			props.Size = 18.0f;
 			props.Selected = selected;
@@ -141,11 +141,11 @@ namespace Lunex {
 		}
 		const bool menu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
 		if (!entity && ImGui::IsItemHovered()) ImGui::SetTooltip("No entity of this scene has that id or name. Right click: use another one");
-		UI::DrawIcon(dl, open ? Icon::ChevronDown : Icon::ChevronRight, ImVec2(p.x + 3.0f, p.y + 5.0f), 12.0f, IM_COL32(180, 180, 180, 255));
+		UI::DrawIcon(dl, open ? Icon::ChevronDown : Icon::ChevronRight, ImVec2(p.x + 3.0f, p.y + 5.0f), 12.0f, UI::Colors::TextSecondary().ToImU32());
 		const Icon icon = entity ? EntityIcons::IconOf(entity) : Icon::EntityEmpty;
-		UI::DrawIcon(dl, icon, ImVec2(p.x + 19.0f, p.y + 4.0f), 14.0f, entity ? EntityIcons::ColorOf(icon) : IM_COL32(150, 150, 150, 255));
+		UI::DrawIcon(dl, icon, ImVec2(p.x + 19.0f, p.y + 4.0f), 14.0f, entity ? EntityIcons::ColorOf(icon) : UI::Colors::TextSecondary().ToImU32());
 		dl->PushClipRect(p, ImVec2(p.x + width - 26.0f, p.y + row.Height), true);
-		dl->AddText(ImVec2(p.x + 38.0f, p.y + (row.Height - ImGui::GetFontSize()) * 0.5f - 1.0f), ImGui::GetColorU32(entity ? UI::Colors::TextPrimary().ToImVec4() : kWarn), binding->Name.c_str());
+		dl->AddText(ImVec2(p.x + 38.0f, p.y + (row.Height - ImGui::GetFontSize()) * 0.5f - 1.0f), ImGui::GetColorU32(entity ? UI::Colors::TextPrimary().ToImVec4() : WarnColor()), binding->Name.c_str());
 		dl->PopClipRect();
 
 		ImGui::SetCursorScreenPos(ImVec2(p.x + width - 24.0f, p.y + 2.0f));
@@ -192,7 +192,7 @@ namespace Lunex {
 			else { if (m_Active != track->ID) m_FitCurves = true; m_Active = track->ID; }
 		}
 		const bool menu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
-		if (many) UI::DrawIcon(dl, m_Expanded.count(track->ID) ? Icon::ChevronDown : Icon::ChevronRight, ImVec2(x, p.y + 6.0f), 10.0f, IM_COL32(160, 160, 160, 255));
+		if (many) UI::DrawIcon(dl, m_Expanded.count(track->ID) ? Icon::ChevronDown : Icon::ChevronRight, ImVec2(x, p.y + 6.0f), 10.0f, UI::Colors::TextSecondary().ToImU32());
 
 		const float fields = def ? (channel || def->Count() == 1 || def->What == PropertyDef::Kind::Color ? 74.0f : std::min(def->Count() * 50.0f, width * 0.5f)) : 0.0f;
 		const float right = p.x + width - 26.0f, middle = p.y + (row.Height - ImGui::GetFontSize()) * 0.5f - 1.0f;
@@ -212,7 +212,7 @@ namespace Lunex {
 			}
 			const bool keyed = HasKeyAt(*track, row.Channel, Frame());
 			const ImVec2 c(p.x + width - 14.0f, p.y + row.Height * 0.5f);
-			const ImU32 color = ImGui::IsItemHovered() ? IM_COL32(255, 220, 130, 255) : keyed ? IM_COL32(240, 190, 70, 255) : IM_COL32(150, 150, 150, 255);
+			const ImU32 color = ImGui::IsItemHovered() ? IM_COL32(255, 220, 130, 255) : keyed ? IM_COL32(240, 190, 70, 255) : UI::Colors::TextSecondary().ToImU32();
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip(keyed ? "Take away the key of this frame" : "Key it at this frame");
 			const ImVec2 d[4] = { ImVec2(c.x, c.y - 5), ImVec2(c.x + 5, c.y), ImVec2(c.x, c.y + 5), ImVec2(c.x - 5, c.y) };
 			if (keyed) dl->AddConvexPolyFilled(d, 4, color);
@@ -267,7 +267,7 @@ namespace Lunex {
 			for (int c = first; c <= last; c++) {
 				ImGui::PushID(c);
 				if (c > first) ImGui::SameLine();
-				if (held(c)) ImGui::PushStyleColor(ImGuiCol_Text, kWarn);
+				if (held(c)) ImGui::PushStyleColor(ImGuiCol_Text, WarnColor());
 				const bool orange = held(c);
 				ImGui::SetNextItemWidth(each);
 				if (ImGui::DragFloat("##v", &now[c], def->Step, def->Min, def->Max, each < 60.0f ? "%.1f" : "%.2f")) SetValue(track, c, now[c]);

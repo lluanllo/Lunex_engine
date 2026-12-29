@@ -26,7 +26,7 @@ namespace Lunex {
 		constexpr ImU32 kLine = IM_COL32(255, 150, 45, 255), kLineHot = IM_COL32(255, 205, 120, 255), kEdge = IM_COL32(15, 15, 18, 210);
 		constexpr ImU32 kPoint = IM_COL32(255, 255, 255, 255), kPicked = IM_COL32(255, 120, 20, 255), kFirst = IM_COL32(95, 215, 110, 255);
 		constexpr ImU32 kStop = IM_COL32(70, 200, 255, 255), kTangent = IM_COL32(170, 170, 185, 255);
-		constexpr float kReach = 11.0f, kLineReach = 8.0f;
+		constexpr float kReach = 11.0f, kLineReach = 8.0f, kPinHeight = 30.0f;
 		constexpr const char* kMenu = "##CurveMenu";
 
 		float Distance(const glm::vec2& p, const glm::vec2& a, const glm::vec2& b, float& along) {
@@ -135,6 +135,11 @@ namespace Lunex {
 			if (d < best) { best = d; hot = { what, index, 0.0f }; }
 		};
 		const bool bezier = c.Kind == Math::SplineKind::Bezier;
+		// Where the route starts, or where it is held: a pin over the line, not to cover the points
+		auto placeAt = [&]() -> std::optional<glm::vec2> {
+			if (!m_Route || m_Route == m_Curve || curve.Empty() || m_Drawing) return {};
+			return projection.WorldToScreen(curve.PositionAt(std::clamp(m_Route.GetComponent<RouteComponent>().Start, 0.0f, 1.0f) * curve.Length()));
+		};
 		if (free) {
 			if (bezier)
 				for (int i = 0; i < static_cast<int>(c.Points.size()); i++) {
@@ -145,13 +150,14 @@ namespace Lunex {
 				for (int i = 0; i < static_cast<int>(m_Route.GetComponent<RouteComponent>().Stops.size()); i++)
 					consider(Part::Stop, i, curve.PositionAt(std::clamp(m_Route.GetComponent<RouteComponent>().Stops[i].At, 0.0f, 1.0f) * curve.Length()), 1.0f);
 			for (int i = 0; i < static_cast<int>(c.Points.size()); i++) consider(Part::Point, i, ToWorld(c.Points[i].Position), 2.0f);
+			if (const auto p = placeAt(); p && glm::length(*p - glm::vec2(0.0f, kPinHeight) - mouse) < best) hot = { Part::Place, 0, 0.0f };
 		}
 
 		// ---- The line, with arrows that say which way ----
 		const int steps = std::clamp(static_cast<int>(curve.Length() * 3.0f), 16, 1024);
 		std::vector<std::optional<glm::vec2>> line(static_cast<size_t>(steps) + 1);
 		for (int i = 0; i <= steps; i++) line[i] = projection.WorldToScreen(curve.PositionAt(curve.Length() * i / steps));
-		float nearest = m_Drag == Part::Stop ? 1e9f : kLineReach, nearestAt = -1.0f;
+		float nearest = m_Drag == Part::Stop || m_Drag == Part::Place ? 1e9f : kLineReach, nearestAt = -1.0f;
 		glm::vec2 nearestPoint(0.0f);
 		for (int i = 0; i < steps; i++) {
 			if (!line[i] || !line[i + 1]) continue;
@@ -204,6 +210,19 @@ namespace Lunex {
 				Label(dl, *p, text);
 			}
 		}
+		if (const auto p = placeAt()) {
+			const auto& r = m_Route.GetComponent<RouteComponent>();
+			const bool over = hot.What == Part::Place || m_Drag == Part::Place;
+			const glm::vec2 head = *p - glm::vec2(0.0f, kPinHeight);
+			dl->AddLine(ToImVec2(*p), ToImVec2(head), kEdge, 5.0f);
+			dl->AddLine(ToImVec2(*p), ToImVec2(head), over ? kLineHot : kPicked, 2.5f);
+			Dot(dl, head, over ? 10.0f : 8.0f, over ? kLineHot : kPicked);
+			if (over) {
+				char text[64];
+				std::snprintf(text, sizeof(text), r.Mode == Route::Mode::Held ? "Held at %.0f %%" : "Starts at %.0f %%", r.Start * 100.0f);
+				Label(dl, head, text);
+			}
+		}
 		if (lineHot && !m_Drawing) { Dot(dl, nearestPoint, 5.0f, kLineHot); Label(dl, nearestPoint, "Click: new point"); }
 
 		// ---- Drawing: a rubber line from the last point to the floor under the mouse ----
@@ -254,7 +273,7 @@ namespace Lunex {
 			}
 			else m_Point = -1;   // (the click goes on to pick an entity)
 		}
-		else if (free && hot.What != Part::None && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] <= 16.0f) {
+		else if (free && hot.What != Part::None && hot.What != Part::Place && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] <= 16.0f) {
 			m_Menu = hot;
 			if (hot.What == Part::Point) m_Menu.At = curve.Length() > 0.0f ? curve.Closest(ToWorld(c.Points[hot.Index].Position)) / curve.Length() : 0.0f;
 			ImGui::OpenPopup(kMenu);
@@ -266,7 +285,11 @@ namespace Lunex {
 			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_Drag = Part::None;
 			else if (m_Moved || glm::length(mouse - m_Press) > 3.0f) {
 				m_Moved = true;
-				if (m_Drag == Part::Stop) {
+				if (m_Drag == Part::Place) {
+					if (nearestAt >= 0.0f) m_Route.GetComponent<RouteComponent>().Start = nearestAt;
+					m_ToStart = true;
+				}
+				else if (m_Drag == Part::Stop) {
 					auto& stops = m_Route.GetComponent<RouteComponent>().Stops;
 					if (m_Index < static_cast<int>(stops.size()) && nearestAt >= 0.0f) stops[m_Index].At = nearestAt;
 				}
@@ -323,7 +346,7 @@ namespace Lunex {
 				w.Start = to;
 				w.Known = true;
 			}
-			if (!m_Preview || curve.Empty()) { w.Run = {}; continue; }
+			if (!m_Preview || curve.Empty() || c.Mode == Route::Mode::Held) { w.Run = {}; continue; }
 
 			if (!w.Run.Started) { w.Run.Started = true; w.Run.Distance = std::clamp(c.Start, 0.0f, 1.0f) * curve.Length(); }
 			Route::Input in;
@@ -431,7 +454,7 @@ namespace Lunex {
 				m_Route.GetComponent<RouteComponent>().Stops.push_back(stop);
 			}
 		}
-		if (!m_Drawing && c.Points.size() > 1 && m_Curve.HasComponent<WaterComponent>() && m_Curve.GetScene()->GetAllEntitiesWith<TerrainComponent>().size() > 0) {
+		if (!m_Drawing && c.Points.size() > 1 && m_Curve.HasComponent<WaterComponent>() && m_Curve.GetComponent<WaterComponent>().Kind == WaterComponent::Shape::River && m_Curve.GetScene()->GetAllEntitiesWith<TerrainComponent>().size() > 0) {
 			ImGui::SameLine(0.0f, 4.0f);
 			if (UI::Button("Dig Its Bed", UI::ButtonVariant::Primary, UI::ButtonSize::Small)) TerrainActions::DigWaterBed(m_Curve);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the terrain fit the river: a bed as deep as its Depth, with banks round it");

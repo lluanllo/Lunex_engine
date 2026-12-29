@@ -33,6 +33,13 @@ namespace Lunex::ModelCache {
 	bool Read(const std::filesystem::path& directory, const std::filesystem::path& projectDirectory,
 		const std::filesystem::path& source, const ModelImportOptions& options, uint32_t importer, ModelData& out);
 
+	struct Entry {
+		std::filesystem::path File;
+		std::filesystem::path Source;
+	};
+	// The entries of sources of the project that Read would use now, by their first bytes (for an exported game)
+	std::vector<Entry> Current(const std::filesystem::path& directory, const std::filesystem::path& projectDirectory);
+
 	// Written aside and renamed; failures only mean the next load imports again
 	void Write(const std::filesystem::path& directory, const std::filesystem::path& projectDirectory,
 		const std::filesystem::path& source, const ModelImportOptions& options, uint32_t importer,

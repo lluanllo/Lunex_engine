@@ -102,7 +102,7 @@ namespace Lunex {
 			if (sculpt.IsSculpting()) m_SculptTexture.Draw(sculpt, rect, editing);
 			if (sculpt.IsSculpting() && m_Scene)
 				m_Sculpt.Update(*m_Scene, m_Selection.GetActive(), sculpt, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
-			else m_Sculpt.Cancel();
+			else m_Sculpt.Finish(m_Scene.get(), sculpt);
 			if (sculpt.IsScattering() && m_Scene) {
 				// (what is painted while the physics runs would be thrown away)
 				const bool paints = sceneState == SceneState::Edit;
@@ -139,6 +139,16 @@ namespace Lunex {
 				m_JointTool.Update(*m_Scene, m_Selection, m_Projection, m_ViewportHovered && !modalThisFrame && !m_ModeSelector.IsOver() &&
 					!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsDragging() && !m_CurveTool.IsOver() && !m_AudioReach.IsOver() && !m_BoxSelection.IsDragging());
 			else m_JointTool.Cancel();
+
+			if (editing && m_Scene && m_Settings.ShowGizmos && sculpt.GetMode() == InteractionMode::Object && !m_Modal.IsActive())
+				m_DecalTool.Update(*m_Scene, m_Selection, m_Projection, m_ViewportHovered && !modalThisFrame && !m_ModeSelector.IsOver() &&
+					!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsDragging() && !m_CurveTool.IsOver() && !m_AudioReach.IsOver() && !m_JointTool.IsOver() && !m_BoxSelection.IsDragging());
+			else m_DecalTool.Cancel();
+
+			if (editing && sceneState != SceneState::Simulate && m_Scene && m_Settings.ShowGizmos && sculpt.GetMode() == InteractionMode::Object && !m_Modal.IsActive())
+				m_CableTool.Update(*m_Scene, m_Selection, m_Projection, m_ViewportHovered && !modalThisFrame && !m_ModeSelector.IsOver() &&
+					!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsDragging() && !m_CurveTool.IsOver() && !m_AudioReach.IsOver() && !m_BoxSelection.IsDragging());
+			else m_CableTool.Cancel();
 
 			// The mouse in the physics that runs. Asking for a gizmo (1 to 4) leaves it for the selection
 			const bool simulating = sceneState == SceneState::Simulate && m_Scene && sculpt.GetMode() == InteractionMode::Object;
@@ -197,11 +207,11 @@ namespace Lunex {
 	// ============================================================================
 
 	bool ViewportPanel::IsTransforming() const {
-		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_Scatter.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging() || m_AudioReach.IsDragging() || m_JointTool.IsDragging();
+		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_Scatter.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging() || m_AudioReach.IsDragging() || m_JointTool.IsDragging() || m_CableTool.IsDragging() || m_DecalTool.IsDragging();
 	}
 
 	bool ViewportPanel::IsOverUI() const {
-		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_ViewMenu.IsOver() || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || (SculptSession::Get().IsScattering() && m_Scatter.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() || m_JointTool.IsOver() || m_Hand.IsOver() || m_Hand.TakesClicks() ||
+		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_ViewMenu.IsOver() || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || (SculptSession::Get().IsScattering() && m_Scatter.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() || m_JointTool.IsOver() || m_CableTool.IsOver() || m_DecalTool.IsOver() || m_Hand.IsOver() || m_Hand.TakesClicks() ||
 			(SculptSession::Get().IsPosing() && (m_PoseBar.IsOver() || m_PoseTool.IsOver())) ||
 			m_ContextMenu.IsOpen();
 	}
@@ -228,7 +238,7 @@ namespace Lunex {
 		Entity active = m_Selection.GetActive();
 		const bool uiElement = active && active.HasComponent<UIElementComponent>();
 		const bool otherMode = SculptSession::Get().GetMode() != InteractionMode::Object;   // Sculpt / Pose have their own tools
-		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode || m_CurveTool.HasPoint() || m_CurveTool.IsDrawing() || m_Hand.HidesGizmo() ? GizmoOperation::None : operation;
+		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode || m_CurveTool.HasPoint() || m_CurveTool.IsDrawing() || m_DecalTool.HidesGizmo() || m_CableTool.IsDragging() || m_Hand.HidesGizmo() ? GizmoOperation::None : operation;
 		m_Gizmo.Draw(m_Selection, m_Projection, shown, m_Pivot, m_Orientation, m_Settings.Snap);
 	}
 
@@ -294,6 +304,7 @@ namespace Lunex {
 			else if (SculptSession::Get().IsScattering()) m_Scatter.AddFile(filePath);
 			else if (ext == ".lumesh") call(m_OnMeshAssetDrop);
 			else if (ext == ".luprefab") call(m_OnPrefabDrop);
+			else if (ext == ".lunature") call(m_OnNatureDrop);
 			else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
 				if (m_Scene) {
 					Entity source = m_Scene->CreateEntity(filePath.stem().string());

@@ -2,6 +2,7 @@
 #include "EngineSettings.h"
 
 #include "ProjectSettings.h"
+#include "Interface/LoadingView.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/Quality.h"
@@ -39,6 +40,7 @@ namespace Lunex::EngineSettings {
 		void PostProcessFields(PostProcessConfig& c, SettingsFieldVisitor& v) {
 			#define LNX_X(f) v.Field(#f, c.f);
 			LNX_POST_PROCESS_FIELDS(LNX_X)
+			LNX_POST_PROCESS_COLORS(LNX_X)
 			#undef LNX_X
 			v.Group("PathTracer", [&c](SettingsFieldVisitor& g) { PathTracerFields(c.PathTracer, g); });
 		}
@@ -47,6 +49,8 @@ namespace Lunex::EngineSettings {
 		void RenderingFields(RenderOptions& c, SettingsFieldVisitor& v) {
 			v.Field("ParallelDrawCollection", c.ParallelDrawCollection);
 			v.Field("TextureStreaming", c.TextureStreaming);
+			v.Field("VirtualGeometry", c.VirtualGeometry);
+			v.Field("VoxelFoliage", c.VoxelFoliage);
 			v.Field("VideoMemoryLimit", c.VideoMemoryLimit);
 			bool culling = DeferredRenderer::IsFrustumCullingEnabled();
 			if (v.Field("FrustumCulling", culling) && v.IsReading()) DeferredRenderer::SetFrustumCullingEnabled(culling);
@@ -60,6 +64,28 @@ namespace Lunex::EngineSettings {
 			#define LNX_X(f) v.Field(#f, c.f);
 			LNX_QUALITY_FIELDS(LNX_X)
 			#undef LNX_X
+		}
+
+		void LoadingScreenFields(LoadingScreenConfig& c, SettingsFieldVisitor& v) {
+			v.Field("Enabled", c.Enabled);
+			v.Field("Style", c.Style);
+			v.Field("Picture", c.Picture);
+			v.Field("PictureBrightness", c.PictureBrightness);
+			v.Field("PictureMoves", c.PictureMoves);
+			v.Field("Title", c.Title);
+			v.Field("Tips", c.Tips);
+			v.Field("TipSeconds", c.TipSeconds);
+			v.Field("ShowStage", c.ShowStage);
+			v.Field("ShowPercent", c.ShowPercent);
+			v.Field("ShowDetail", c.ShowDetail);
+			v.Field("Background", c.Background);
+			v.Field("TextColor", c.TextColor);
+			v.Field("BarColor", c.BarColor);
+			v.Field("MinimumSeconds", c.MinimumSeconds);
+			v.Field("FadeSeconds", c.FadeSeconds);
+			v.Field("WaitForKey", c.WaitForKey);
+			v.Field("WaitText", c.WaitText);
+			v.Field("Interface", c.Interface);
 		}
 
 		void PhysicsFields(PhysicsConfig& c, SettingsFieldVisitor& v) {
@@ -101,6 +127,9 @@ namespace Lunex::EngineSettings {
 
 		ProjectSettings::Register(SettingsSection::ForConfig<PhysicsLayers::Config>("CollisionLayers",
 			[]() -> PhysicsLayers::Config& { return PhysicsLayers::Get(); }, PhysicsLayers::Fields));
+
+		ProjectSettings::Register(SettingsSection::ForConfig<LoadingScreenConfig>("LoadingScreen",
+			[]() -> LoadingScreenConfig& { return LoadingScreenConfig::Get(); }, LoadingScreenFields));
 	}
 
 }

@@ -41,6 +41,8 @@ namespace Lunex::GameWorld {
 
 	WorldClouds::State GetClouds();
 	void SetClouds(bool enabled, const CloudParams& clouds);
+	// A lightning that ends there, now (on this machine only)
+	void StrikeLightning(const glm::vec3& foot, float power);
 
 	// The game stopped: the scene's World graph is applied again if the game changed anything
 	void Undo();

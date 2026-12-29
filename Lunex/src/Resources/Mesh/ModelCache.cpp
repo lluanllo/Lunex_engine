@@ -302,6 +302,7 @@ namespace Lunex::ModelCache {
 			key += options.GenerateNormals ? '1' : '0';
 			key += options.GenerateTangents ? '1' : '0';
 			key += options.Optimize ? '1' : '0';
+			if (options.Weld) key += 'w';
 			const auto* bytes = reinterpret_cast<const unsigned char*>(&options.Transform);
 			for (size_t i = 0; i < sizeof(options.Transform); ++i) {
 				char hex[3];
@@ -384,6 +385,39 @@ namespace Lunex::ModelCache {
 		for (const std::string& name : Companions(source))
 			stamps.push_back(StampOf(source.parent_path() / name, name));
 		return stamps;
+	}
+
+	std::vector<Entry> Current(const std::filesystem::path& directory, const std::filesystem::path& projectDirectory) {
+		std::vector<Entry> entries;
+		std::error_code ec;
+		for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+			if (it->path().extension() != ".lxmd") continue;
+			std::ifstream file(it->path(), std::ios::binary);
+			Header header;
+			if (!file.read(reinterpret_cast<char*>(&header), sizeof(header)) || header.Magic != kMagic || header.Version != kVersion) continue;
+			std::string front(static_cast<size_t>(std::min<uint64_t>(header.Size, 64u << 10)), '\0');   // the key and the stamps come first
+			if (!file.read(front.data(), static_cast<std::streamsize>(front.size()))) continue;
+			Archive a;
+			a.Reading = true;
+			a.At = front.data();
+			a.Left = front.size();
+			std::string key;
+			a.String(key);
+			std::vector<FileStamp> stamps;
+			a.List(stamps, [&](FileStamp& s) { a.String(s.Path); a.Value(s.Size); a.Value(s.Time); });
+			const size_t bar = key.find('|');
+			if (!a.Ok || stamps.empty() || bar == std::string::npos) continue;
+			const std::filesystem::path name = key.substr(0, bar);
+			if (name.is_absolute()) continue;   // outside the project: its path is another one in the game
+			const std::filesystem::path source = projectDirectory / name;
+			bool good = true;
+			for (const FileStamp& s : stamps) {
+				const FileStamp now = StampOf(s.Path.empty() ? source : source.parent_path() / s.Path, s.Path);
+				good = good && now.Size == s.Size && now.Time == s.Time;
+			}
+			if (good) entries.push_back({ it->path(), source });
+		}
+		return entries;
 	}
 
 	bool Read(const std::filesystem::path& directory, const std::filesystem::path& projectDirectory,

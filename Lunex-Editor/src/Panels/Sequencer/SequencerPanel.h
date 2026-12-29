@@ -16,6 +16,7 @@
 #include "Cinematics/Sequence.h"
 #include "Cinematics/SequencePlayer.h"
 #include "Core/Core.h"
+#include "Editor/Scene/OpenDocument.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 
@@ -50,6 +51,8 @@ namespace Lunex {
 		// After the panels, and before anyone reads the scene (save, Play, undo): its own values back
 		void EndFrame();
 		void OnImGuiRender();
+		// Its document, when there is one
+		void CollectDocuments(OpenDocuments& out);
 
 	private:
 		using Track = Cinematics::Track;
@@ -153,7 +156,7 @@ namespace Lunex {
 		struct SavedView { glm::vec3 Position, Forward; float FieldOfView; };
 		std::optional<SavedView> m_SavedView;
 
-		bool m_Open = false, m_Dirty = false, m_Editing = false, m_Visible = false, m_DockChecked = false;
+		bool m_Open = false, m_Dirty = false, m_Editing = false, m_Visible = false;
 		int m_Focus = 0;
 		uint64_t m_Watched = 0;
 		bool m_AutoKey = false, m_ThroughCameras = true, m_Snap = true, m_Loop = false, m_Curves = false, m_Seconds = false;

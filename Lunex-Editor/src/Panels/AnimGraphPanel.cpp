@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "AnimGraphPanel.h"
+#include "UI/Components/Readouts.h"
+#include "UI/Icons/Icons.h"
 #include "UI/UILayout.h"
 #include "UI/Controls/ContextMenu.h"
 
@@ -213,6 +215,15 @@ namespace Lunex {
 
 	// ------------------------------------------------------------------ frame
 
+	void AnimGraphPanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Asset) return;
+		out.push_back({ m_Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] { return m_Asset->ToText(); }, [this] {
+			AnimGraphAsset::Forget(m_Path);
+			m_Asset = nullptr;
+			m_Open = m_Dirty = false;
+		} });
+	}
+
 	void AnimGraphPanel::OnImGuiRender() {
 		if (!m_Open || !m_Asset) return;
 		auto root = m_Asset->Document().Root;
@@ -259,7 +270,7 @@ namespace Lunex {
 				ImGui::TextColored(UI::Colors::Success().ToImVec4(), "Debugging %s", m_Debug.GetName().c_str());
 			else ImGui::TextDisabled("%s (not running yet)", m_Debug.GetName().c_str());
 		}
-		else ImGui::TextDisabled("No Animator of the scene uses this graph");
+		else UI::TextWrapped("No Animator of the scene uses this graph", UI::TextVariant::Muted);
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
 		ImGui::PopStyleVar();
@@ -298,7 +309,7 @@ namespace Lunex {
 			ImGui::SetNextItemWidth(width * 0.33f);
 			if (ImGui::Combo("##type", &type, kParamTypes, IM_ARRAYSIZE(kParamTypes))) { p.Type = static_cast<Anim::ParamType>(type); changed = true; }
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+			if (UI::RemoveButton()) remove = static_cast<int>(i);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the parameter");
 
 			// Default, then the live value of the character (changes it while it runs)
@@ -372,7 +383,7 @@ namespace Lunex {
 				if (!a.Graph.empty() && SameFile(Project::ResolveAssetPath(a.Graph), m_Path)) users.push_back(Entity{ id, m_Scene.get() });
 			}
 		}
-		if (users.empty()) { ImGui::TextDisabled("No Animator uses this graph. Set it in an Animator to see it run."); return; }
+		if (users.empty()) { UI::TextWrapped("No Animator uses this graph. Set it in an Animator to see it run.", UI::TextVariant::Muted); return; }
 		const float width = ImGui::GetContentRegionAvail().x;
 		ImGui::SetNextItemWidth(width);
 		if (ImGui::BeginCombo("##debug", m_Debug ? m_Debug.GetName().c_str() : "None")) {
@@ -383,13 +394,13 @@ namespace Lunex {
 		if (!m_Debug) return;
 		const auto& animator = m_Debug.GetComponent<AnimatorComponent>();
 		const auto& run = animator.GraphRun;
-		if (!run.Instance) { ImGui::TextDisabled("Not running (Play, or enable Preview in the Animator)"); return; }
+		if (!run.Instance) { UI::TextWrapped("Not running (Play, or enable Preview in the Animator)", UI::TextVariant::Muted); return; }
 
 		for (const auto& m : run.Instance->Machines()) {
 			ImGui::TextColored(UI::Colors::Info().ToImVec4(), "%s", m.Name.c_str());
 			ImGui::SameLine();
 			ImGui::Text("%s  %.2f s", m.State.c_str(), m.StateTime);
-			if (m.InTransition) { ImGui::SameLine(); ImGui::TextColored(ImVec4(0.98f, 0.72f, 0.28f, 1.0f), "(blending)"); }
+			if (m.InTransition) { ImGui::SameLine(); ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "(blending)"); }
 			ImGui::ProgressBar(m.Normalized - std::floor(m.Normalized), ImVec2(width, 4.0f), "");
 		}
 		if (run.Instance->IsMontagePlaying())
@@ -405,13 +416,7 @@ namespace Lunex {
 		}
 		if (!run.Instance->Messages().empty()) {
 			ImGui::SeparatorText("Messages");
-			for (const auto& m : run.Instance->Messages()) {
-				ImGui::PushID(&m);
-				ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::Warning().ToImVec4());
-				ImGui::TextWrapped("! %s", m.Text.c_str());
-				ImGui::PopStyleColor();
-				ImGui::PopID();
-			}
+			for (const auto& m : run.Instance->Messages()) UI::Note(UI::Icon::Info, UI::Colors::Warning(), m.Text);
 		}
 	}
 
@@ -563,7 +568,7 @@ namespace Lunex {
 		ImGui::SetNextItemWidth(width);
 		if (ImGui::BeginCombo("##clip", ShortClip(clip).c_str())) {
 			const auto names = ClipNames();
-			if (names.empty()) ImGui::TextDisabled("Set the graph in an Animator to list its clips");
+			if (names.empty()) UI::TextWrapped("Set the graph in an Animator to list its clips", UI::TextVariant::Muted);
 			for (const auto& n : names)
 				if (ImGui::Selectable(n.c_str(), n == clip)) { clip = n; changed = true; }
 			ImGui::EndCombo();
@@ -590,7 +595,7 @@ namespace Lunex {
 			ImGui::InputTextWithHint("##filter", "Search...", m_BoneFilter, sizeof(m_BoneFilter));
 			const std::string filter = Lower(m_BoneFilter);
 			const auto names = BoneNames();
-			if (names.empty()) ImGui::TextDisabled("Set the graph in an Animator to list its bones");
+			if (names.empty()) UI::TextWrapped("Set the graph in an Animator to list its bones", UI::TextVariant::Muted);
 			for (const auto& n : names) {
 				if (!filter.empty() && Lower(n).find(filter) == std::string::npos) continue;
 				if (ImGui::Selectable(n.c_str(), n == bone)) { bone = n; changed = true; }
@@ -605,7 +610,7 @@ namespace Lunex {
 		auto notifies = Anim::ParseNotifies(Prop(node, "Notifies"));
 		bool changed = false;
 		int remove = -1;
-		ImGui::TextDisabled("Notifies (events at a time of the clip)");
+		UI::TextWrapped("Notifies (events at a time of the clip)", UI::TextVariant::Muted);
 		for (size_t i = 0; i < notifies.size(); i++) {
 			ImGui::PushID(static_cast<int>(i));
 			char buf[64];
@@ -616,7 +621,7 @@ namespace Lunex {
 			ImGui::SetNextItemWidth(width * 0.5f - 30.0f);
 			changed |= UI::SliderFloat("##t", &notifies[i].Time, 0.0f, 1.0f, "%.2f");
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+			if (UI::RemoveButton()) remove = static_cast<int>(i);
 			ImGui::PopID();
 		}
 		if (remove >= 0) { notifies.erase(notifies.begin() + remove); changed = true; }
@@ -637,7 +642,7 @@ namespace Lunex {
 			ImGui::PushID(static_cast<int>(i));
 			changed |= ClipField("clip", s.Clip, width - 30.0f);
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+			if (UI::RemoveButton()) remove = static_cast<int>(i);
 			const float w = (width - 8.0f) / (twoD ? 3.0f : 2.0f);
 			const std::string fx = std::string(xLabel) + " %.2f", fy = std::string(yLabel) + " %.2f";
 			ImGui::SetNextItemWidth(w);
@@ -667,13 +672,13 @@ namespace Lunex {
 		auto clips = Anim::ParseSamples(Prop(node, "Clips"));
 		bool changed = false;
 		int remove = -1;
-		ImGui::TextDisabled("Clips (weight: how often, play rate)");
+		UI::TextWrapped("Clips (weight: how often, play rate)", UI::TextVariant::Muted);
 		for (size_t i = 0; i < clips.size(); i++) {
 			auto& s = clips[i];
 			ImGui::PushID(static_cast<int>(i));
 			changed |= ClipField("clip", s.Clip, width - 30.0f);
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+			if (UI::RemoveButton()) remove = static_cast<int>(i);
 			const float w = (width - 8.0f) / 2.0f;
 			ImGui::SetNextItemWidth(w);
 			changed |= ImGui::DragFloat("##w", &s.Position.x, 0.01f, 0.0f, 100.0f, "Weight %.2f");
@@ -701,7 +706,7 @@ namespace Lunex {
 		ImGui::TextDisabled("Parameter");
 		ImGui::SetNextItemWidth(width);
 		if (ImGui::BeginCombo("##param", current.empty() ? "None" : current.c_str())) {
-			if (params.empty()) ImGui::TextDisabled("Add parameters below (Parameters)");
+			if (params.empty()) UI::TextWrapped("Add parameters below (Parameters)", UI::TextVariant::Muted);
 			for (const auto& p : params) {
 				const std::string label = p.Name + "  (" + Anim::ParamTypeName(p.Type) + ")";
 				if (ImGui::Selectable(label.c_str(), p.Name == current)) {
@@ -744,7 +749,7 @@ namespace Lunex {
 		}
 		else if (t == N::AimOffset) {
 			changed |= SamplesField(node, true, width, "Samples", "Yaw", "Pitch");
-			ImGui::TextDisabled("Reference (empty: the pose at 0, 0)");
+			UI::TextWrapped("Reference (empty: the pose at 0, 0)", UI::TextVariant::Muted);
 			std::string ref = Prop(node, "Reference");
 			if (ClipField("reference", ref, width)) { node.Properties["Reference"] = ref; changed = true; }
 		}

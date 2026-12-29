@@ -54,7 +54,7 @@ namespace Lunex::VulkanScene::Passes {
 	}
 
 	BloomResult Bloom(PassContext& pc) {
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		const VulkanRenderView& view = pc.View;
 		const uint32_t W = pc.Width(), H = pc.Height();
 		BloomResult result;

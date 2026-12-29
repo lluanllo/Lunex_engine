@@ -43,6 +43,9 @@ namespace Lunex {
 		bool GenerateNormals = true;
 		bool GenerateTangents = true;
 		bool OptimizeMesh = true;
+		// Joins vertices that are the same. Off in the assets made before it was there: what was painted on
+		// them (weights, shapes) goes by the number of the vertex
+		bool WeldVertices = true;
 
 		// Node materials (.lumat) made from the file's materials, in Materials/<model> next to it
 		bool ImportMaterials = true;

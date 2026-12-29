@@ -507,4 +507,8 @@ namespace Lunex::UI {
 		return clicked && props.Enabled;
 	}
 
+	bool RemoveButton(const char* tooltip) {
+		return IconButton("##remove", Icon::Close, { .Size = ImGui::GetFrameHeight(), .Tooltip = tooltip, .Color = ImGui::GetColorU32(ImGuiCol_TextDisabled), .Padding = 0.3f });
+	}
+
 }

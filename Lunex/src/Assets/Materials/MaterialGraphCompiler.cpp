@@ -5,6 +5,7 @@
 #include "Renderer/Style/StyleSource.h"
 #include "Renderer/Sky/DaySky.h"
 #include "Renderer/Shaders/ShaderSource.h"
+#include "Renderer/Textures/TextureDiskCache.h"
 #include "Renderer/Textures/TextureLibrary.h"
 
 #include "MaterialGraph.h"
@@ -15,6 +16,8 @@
 #include "Renderer/Texture.h"
 #include "Renderer/UniformBuffer.h"
 #include "Log/Log.h"
+#include "Nature/Scan.h"
+#include "Project/Project.h"
 
 #include <stb_image.h>
 
@@ -88,14 +91,15 @@ namespace Lunex::MaterialGraph {
 
 	glm::vec3 AverageImageColor(const std::string& path, bool sRGB) {
 		static std::unordered_map<std::string, glm::vec3> s_Cache;
-		const std::string key = path + (sRGB ? "|s" : "|l");
+		const std::string file = Project::ResolveAssetPath(path).string();
+		const std::string key = file + (sRGB ? "|s" : "|l");
 		auto it = s_Cache.find(key);
 		if (it != s_Cache.end()) return it->second;
 		glm::vec3 average(0.0f);
 		int w = 0, h = 0, c = 0;
-		if (stbi_is_hdr(path.c_str())) {
+		if (stbi_is_hdr(file.c_str())) {
 			// Linear light, above 1 too
-			if (float* data = stbi_loadf(path.c_str(), &w, &h, &c, 4)) {
+			if (float* data = stbi_loadf(file.c_str(), &w, &h, &c, 4)) {
 				const int sx = std::max(1, w / 64), sy = std::max(1, h / 64);
 				int count = 0;
 				for (int y = 0; y < h; y += sy)
@@ -109,21 +113,30 @@ namespace Lunex::MaterialGraph {
 			}
 			return s_Cache[key] = average;
 		}
-		if (stbi_uc* data = stbi_load(path.c_str(), &w, &h, &c, 4)) {
-			// Up to ~64x64 samples are enough for an average
+		// Up to ~64x64 samples are enough for an average
+		const auto sample = [&](const uint8_t* data, int channels) {
 			const int sx = std::max(1, w / 64), sy = std::max(1, h / 64);
 			int count = 0;
 			for (int y = 0; y < h; y += sy)
 				for (int x = 0; x < w; x += sx) {
-					const stbi_uc* p = data + (static_cast<size_t>(y) * w + x) * 4;
-					glm::vec3 v(p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f);
-					if (sRGB) v = glm::pow(v, glm::vec3(2.2f));
-					average += v;
+					const uint8_t* p = data + (static_cast<size_t>(y) * w + x) * channels;
+					const glm::vec3 v = (channels < 3 ? glm::vec3(p[0]) : glm::vec3(p[0], p[1], p[2])) / 255.0f;
+					average += sRGB ? glm::pow(v, glm::vec3(2.2f)) : v;
 					count++;
 				}
 			if (count > 0) average /= static_cast<float>(count);
+		};
+		if (TextureDiskCache::IsStandIn(file)) {   // an exported game: only the prepared texture is there
+			const Texture2D::DecodedImage image = Texture2D::DecodeFromFile(file);
+			w = static_cast<int>(image.Width);
+			h = static_cast<int>(image.Height);
+			if (image.IsValid() && !image.HighDynamicRange) sample(image.Pixels.data(), static_cast<int>(image.Channels));
+		}
+		else if (stbi_uc* data = stbi_load(file.c_str(), &w, &h, &c, 4)) {
+			sample(data, 4);
 			stbi_image_free(data);
 		}
+
 		return s_Cache[key] = average;
 	}
 
@@ -157,7 +170,7 @@ namespace Lunex::MaterialGraph {
 				t_Varies = true;
 				const Pin* tint = n->FindInput("Tint");
 				const glm::vec4 tintValue = tint ? ConstantOf(graph, *tint, overrides, glm::vec4(1.0f), depth + 1) : glm::vec4(1.0f);
-				return glm::vec4(AverageImageColor(path->second, !stbi_is_hdr(path->second.c_str())) * glm::vec3(tintValue), 1.0f);
+				return glm::vec4(AverageImageColor(path->second, !stbi_is_hdr(Project::ResolveAssetPath(path->second).string().c_str())) * glm::vec3(tintValue), 1.0f);
 			}
 			if (t == WorldNodes::DaySky) {
 				t_Varies = true;
@@ -175,6 +188,16 @@ namespace Lunex::MaterialGraph {
 				t_Varies = true;
 				auto space = n->Properties.find("Color Space");
 				return glm::vec4(AverageImageColor(path->second, space == n->Properties.end() || space->second != "Non-Color"), 1.0f);
+			}
+			if (t == NatureScanNode) {   // what it looks like on the whole
+				const auto folder = n->Properties.find("Scan");
+				const auto scan = folder == n->Properties.end() ? nullptr : Nature::OpenScan(folder->second, Project::ResolveAssetPath(folder->second));
+				if (!scan) return fallback;
+				t_Varies = true;
+				const Pin* color = n->FindInput("Color");
+				const Pin* tint = n->FindInput("Tint");
+				const float much = tint ? glm::clamp(ConstantOf(graph, *tint, overrides, glm::vec4(0.0f), depth + 1).x, 0.0f, 1.0f) : 0.0f;
+				return glm::vec4(glm::mix(scan->Mean, color ? glm::vec3(ConstantOf(graph, *color, overrides, glm::vec4(scan->Mean, 1.0f), depth + 1)) : scan->Mean, much), 1.0f);
 			}
 			if (t == BlackbodyNode) {
 				const Pin* k = n->FindInput("Temperature");
@@ -319,6 +342,11 @@ namespace Lunex::MaterialGraph {
 		return true;
 	}
 
+	// (apart from the library: the materials without these nodes keep their code, and what was compiled of it)
+	static std::string NatureLibrary(const std::string& body) {
+		return body.find("lnx_nature_") != std::string::npos ? ShaderSource::Load("material_graph/nature.glsl") : std::string();
+	}
+
 	CompiledGraph Compile(const NodeGraph& graph) {
 		CompiledGraph out;
 		GlslGenerator gen(graph, out);
@@ -361,6 +389,7 @@ namespace Lunex::MaterialGraph {
 		code.reserve(32 * 1024);
 		code += ShaderSource::Load("material_graph/library.glsl");
 		code += GetExpressionLibrary();
+		code += NatureLibrary(gen.Body());
 		code += out.Functions;
 		code += "\nLnxBSDF lnx_evaluate_graph() {\n";
 		code += gen.Body();
@@ -369,6 +398,10 @@ namespace Lunex::MaterialGraph {
 		out.CodeHash = HashString(out.Code);
 		out.UsesDerivatives = UsesDerivatives(out.Code);
 		return out;
+	}
+
+	std::string CompiledGraph::ScreenCode() const {
+		return UsesDerivatives ? ShaderSource::Load("material_graph/shift_begin.glsl") + Code + ShaderSource::Load("material_graph/shift_end.glsl") : Code;
 	}
 
 	CompiledGraph CompilePreviews(const NodeGraph& graph, std::vector<ID>& order) {
@@ -386,6 +419,7 @@ namespace Lunex::MaterialGraph {
 		code.reserve(32 * 1024);
 		code += ShaderSource::Load("material_graph/library.glsl");
 		code += GetExpressionLibrary();
+		code += NatureLibrary(gen.Body());
 		code += out.Functions;
 		code += "\nvec4 lnx_preview(int target) {\n";
 		code += gen.Body();
@@ -467,7 +501,7 @@ namespace Lunex::MaterialGraph {
 		const bool texturesChanged = compiled.TexturePaths != m_Compiled.TexturePaths || compiled.TextureColors != m_Compiled.TextureColors;
 		m_Compiled = std::move(compiled);
 		if (codeChanged) {
-			for (int i = 0; i < 3; i++) { m_Shaders[i].reset(); m_Tried[i] = false; }
+			for (int i = 0; i < kModes; i++) { m_Shaders[i].reset(); m_Tried[i] = false; }
 			m_ShaderFailed = false;
 		}
 		if (texturesChanged) m_Textures.clear();
@@ -488,10 +522,11 @@ namespace Lunex::MaterialGraph {
 		if (shader || m_Tried[m]) return shader;
 		m_Tried[m] = true;
 
-		const char* tmpl = mode == Mode::Deferred ? "assets/shaders/opengl/deferred/geometry.glsl" : "assets/shaders/opengl/forward/mesh.glsl";
-		const char* extra = mode == Mode::ForwardHDR ? "LNX_FORWARD_HDR" : nullptr;
-		const std::string vs = BuildShaderSource(tmpl, m_Compiled.Code, "VERTEX", extra);
-		std::string fs = BuildShaderSource(tmpl, m_Compiled.Code, "FRAGMENT", extra);
+		const bool shadow = mode == Mode::Shadow || mode == Mode::PointShadow;
+		const char* tmpl = shadow ? "assets/shaders/opengl/shadow/cutout.glsl" : mode == Mode::Deferred ? "assets/shaders/opengl/deferred/geometry.glsl" : "assets/shaders/opengl/forward/mesh.glsl";
+		const char* extra = mode == Mode::ForwardHDR ? "LNX_FORWARD_HDR" : mode == Mode::PointShadow ? "LNX_POINT" : nullptr;
+		const std::string vs = BuildShaderSource(tmpl, m_Compiled.ScreenCode(), "VERTEX", extra);
+		std::string fs = BuildShaderSource(tmpl, m_Compiled.ScreenCode(), "FRAGMENT", extra);
 		if (style && !fs.empty()) StyleSource::Insert(fs, *style, StyleSource::Api::OpenGL);
 		if (vs.empty() || fs.empty()) { m_ShaderFailed = true; return nullptr; }
 
@@ -501,7 +536,7 @@ namespace Lunex::MaterialGraph {
 		const std::string key = std::to_string(m) + vs + fs;
 		if (auto it = s_Programs.find(key); it != s_Programs.end() && (shader = it->second.lock())) return shader;
 
-		static const char* suffix[] = { "D", "F", "H" };
+		static const char* suffix[kModes] = { "D", "F", "H", "S", "P" };
 		char name[64];
 		snprintf(name, sizeof(name), "MaterialGraph_%016llx_%s", static_cast<unsigned long long>(m_Compiled.CodeHash), suffix[m]);
 		shader = Shader::Create(name, vs, fs);
@@ -547,6 +582,7 @@ namespace Lunex::MaterialGraph {
 		if (m_Prepared || !m_Compiled.IsValid()) return;
 		m_Prepared = true;
 		GetOrCreateShader(IsForward() ? Mode::ForwardHDR : Mode::Deferred);
+		if (HasHoles()) GetOrCreateShader(Mode::Shadow);
 		RefreshTextures();
 	}
 

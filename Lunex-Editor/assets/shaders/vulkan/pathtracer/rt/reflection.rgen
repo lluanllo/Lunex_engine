@@ -1,0 +1,84 @@
+// Ray generation:
+// Reflections of the raster engine (Renderer/Vulkan/SceneRenderer/Lighting/TracedReflections): follows the ray of each
+// of their pixels to the first surface that is not a mirror or clear glass, and lights it with the lights of the scene.
+// Its ambient light is added by the raster, from its light probes (raster/reflections/shade.comp)
+// Launch: pixels of the reflections
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+#include "../../shared/reflection_rays.glsl"
+
+layout(set = 0, binding = 32, scalar) readonly buffer ReflectRayB { ReflectRay RR[]; };
+layout(set = 0, binding = 33, scalar) writeonly buffer ReflectHitB { ReflectHit RH[]; };
+
+void main() {
+	uint at = gl_LaunchIDEXT.y * gl_LaunchSizeEXT.x + gl_LaunchIDEXT.x;
+	ReflectRay r = RR[at];
+	ReflectHit h = ReflectHit(uvec2(0u), vec3(0.0), REFLECT_NOTHING, 0u, 0u, 0u, 0u);
+	if (r.Rough < 0.0) { RH[at] = h; return; }
+	gPx = gl_LaunchIDEXT.xy;
+	gPixelSeed = hashU(gPx.x + gPx.y * 65537u + 0x2F6E2B1u);
+	gIndex = r.Seed;
+	gDim = 0u;
+	vec3 o = r.O, d = unpackDir(r.D), light = vec3(0.0), weight = vec3(1.0);
+	float cone = 0.0, spread = max(r.Rough * r.Rough * 0.5, 0.002), most = mix(32.0, 6.0, smoothstep(0.05, 0.3, r.Rough)) * F.Adapt2.y;   // (sparks of a blurred reflection)
+	const int kMost = 5;
+	for (int seg = 0; seg < kMost; seg++) {
+		trace(o, d, RAY_REFLECTION | RAY_GLOSSY | (uint(seg) << 8), cone, spread, false, false);
+		bool gas = false;
+		if (gasOn()) {
+			float thin;
+			vec3 k = gasSegment(o, d, payload.t < 0.0 ? 1e6 : payload.t, (1.0 - r.Rough) * (1.0 - r.Rough), r.Rough < 0.15 ? GAS_SHARP : GAS_BLURRED, thin);
+			light += clampLuma(safe(weight * k), most);
+			weight *= thin;
+			gas = thin < 0.999 || max3(k) > 1e-4;
+		}
+		if (payload.t < 0.0) {
+			if (seg == 0 && !gas) h.T = REFLECT_SKY;   // (the raster's sky, as blurred as its surface)
+			else { light += clampLuma(safe(weight * envSeen(d, 0.0) * F.EnvDist.w), most); h.T = max(h.T, 0.0) + 1000.0; }
+			break;
+		}
+		Surf s = unpackSurface(payload, o, d);
+		// A bumped surface can send its reflection under itself: nothing is known there
+		if (seg == 0 && !s.front && payload.t < 0.02) break;
+		h.T = max(h.T, 0.0) + payload.t;
+		cone += spread * payload.t;
+		if (max3(s.emission) > 0.0) {
+			// What the light of an emitter adds to a rough surface comes from its area light (Shade, raster/lib/shading.glsl)
+			bool isLight = I[s.inst].Light >= 0 && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0;
+			light += clampLuma(safe(weight * s.emission * (isLight ? F.Params.w * (1.0 - r.Rough) * (1.0 - r.Rough) : 1.0)), most);
+		}
+		vec3 mirror = envBRDF(s.F0, s.f90, s.rough, clamp(dot(s.N, s.V), 0.0, 1.0));
+		bool last = seg == kMost - 1;
+		if (!last && s.trans > 0.5) {
+			// Clear things: straight through (their own reflections are left out)
+			weight *= s.trans * (1.0 - mirror) * mix(vec3(1.0), s.base, 0.7);
+			o = offsetRay(s.P, -s.Ng);
+			continue;
+		}
+		lobeProbabilities(s);
+		Jobs J;
+		float category;
+		vec3 P = s.P, Ng = s.Ng, N = s.N, R = reflect(d, s.N), nD, nS, diffuse = s.diffuse;
+		float rough = s.rough;
+		gFocusing = false;
+		directLight(s, true, J, category);
+		if (r.Rough > 0.2) pickJob(J);   // (a sharp one shows the noise of the light)
+		if (J.n > 0) { traceJobs(J, P, Ng, nD, nS); light += clampLuma(safe(weight * (nD + nS)), most); }
+		if (!last && rough < 0.25 && max3(mirror) > 0.4 && max3(diffuse) < 0.1) {
+			weight *= mirror;
+			o = offsetRay(P, Ng);
+			d = dot(R, Ng) > 0.0 ? R : normalize(R - 2.0 * dot(R, Ng) * Ng);
+			spread = max(spread, rough * rough * 0.5);
+			continue;
+		}
+		h.P = P;
+		h.N = packDir(N);
+		h.R = packDir(R);
+		h.Diffuse = packUnorm4x8(vec4(clamp(diffuse * weight, 0.0, 1.0), 1.0));
+		h.Specular = packUnorm4x8(vec4(clamp(mirror * weight, 0.0, 1.0), rough));
+		break;
+	}
+	h.Light = uvec2(packHalf2x16(min(light.rg, vec2(6e4))), packHalf2x16(vec2(min(light.b, 6e4), 0.0)));
+	RH[at] = h;
+}

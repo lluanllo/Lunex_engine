@@ -6,9 +6,12 @@
 #define WATER_VERTEX
 #else
 #define WATER_FRAGMENT
+// (first: a shader of the user in it may say how water looks)
+#include "../lib/direct_lighting.glsl"
+#include "../lib/ibl.glsl"
 #endif
 #include "../../shared/water.glsl"
-layout(std430, binding = 7) readonly buffer Water { WaterLook Look; WaterVertex Vert[]; };
+layout(std430, binding = 7) readonly buffer WaterSheetData { WaterLook Look; WaterVertex Vert[]; };
 
 #ifdef VERTEX
 
@@ -46,12 +49,11 @@ void main() {
 
 #elif defined(FRAGMENT)
 
-#include "../lib/direct_lighting.glsl"
-#include "../lib/ibl.glsl"
 layout(std140, binding = 0) uniform Camera { mat4 u_ViewProjection; mat4 u_View; mat4 u_Projection; vec3 u_ViewPos; float _cameraPad; } lnx_cam;
 layout(binding = 16) uniform sampler2D u_SceneColor;
 layout(binding = 0) uniform sampler2D u_Depth;   // of what it is drawn over
 
+vec4 waterTraced(vec2 uv, float away) { return vec4(-1.0); }
 vec3 waterBehind(vec2 uv, float lod) { return textureLod(u_SceneColor, uv, lod).rgb; }
 mat4 gFromClip;
 vec4 waterGround(vec2 uv) {
@@ -61,6 +63,20 @@ vec4 waterGround(vec2 uv) {
 }
 vec2 waterProject(vec3 p) { vec4 c = lnx_cam.u_ViewProjection * vec4(p, 1.0); return c.xy / max(c.w, 1e-4) * 0.5 + 0.5; }
 float waterAway(vec3 p) { return -(lnx_cam.u_View * vec4(p, 1.0)).z; }
+vec3 waterNear(vec2 uv) { vec4 w = gFromClip * vec4(uv * 2.0 - 1.0, -1.0, 1.0); return w.xyz / w.w; }
+vec4 waterSun(vec3 p) {
+	uint first;
+	int count = ClusterLights(p, first);
+	for (int k = 0; k < count; k++) {
+		int i = ClusterLight(first, k);
+		LightData light = u_Lights[i];
+		if (int(light.Position.w) != 0) continue;
+		vec3 L = normalize(-light.Direction.xyz);
+		int shadow = light.Params.z > 0.5 ? FindShadowForLight(i) : -1;
+		return vec4(L, shadow >= 0 ? CalculateDirectionalShadowAtDepth(shadow, p, L, waterAway(p)) : 1.0);
+	}
+	return vec4(0.0);
+}
 vec3 waterLit(vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, out vec3 mirror, out vec3 weight) {
 	vec3 F0 = vec3(0.02);
 	roughness = max(roughness, 0.045);
@@ -68,9 +84,16 @@ vec3 waterLit(vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, out vec3 mir
 	// (what it adds for the reflection is what it adds to black)
 	bool sky = u_UseIBL != 0;
 	mirror = sky ? CalculateIBLAmbient(N, V, F0, vec3(0.0), 0.0, roughness, 1.0) : CalculateFallbackAmbient(N, V, F0, vec3(0.0), 0.0, roughness, 1.0);
-	lit += sky ? CalculateIBLAmbient(N, V, F0, albedo, 0.0, roughness, 1.0) : CalculateFallbackAmbient(N, V, F0, albedo, 0.0, roughness, 1.0);
+#ifdef LNX_STYLE_AMBIENT
+	lit += StyledAmbient(N, V, F0, albedo, 0.0, roughness, 1.0, P);
+#else
+	lit += (sky ? CalculateIBLAmbient(N, V, F0, albedo, 0.0, roughness, 1.0) : CalculateFallbackAmbient(N, V, F0, albedo, 0.0, roughness, 1.0)) - mirror;
+#endif
+#ifdef LNX_STYLE_FINISH
+	lit = LNX_STYLE_FINISH(StyledSurface(P, N, V, albedo, F0, 0.0, roughness, 1.0), lit);
+#endif
 	weight = F_SchlickRoughness(max(dot(N, V), 0.0), F0, roughness);
-	return lit;
+	return lit + mirror;
 }
 
 layout(location = 0) in vec3 vPos;
@@ -86,11 +109,7 @@ void main() {
 	vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_SceneColor, 0));
 	o_EntityID = Look.Grid.w;
 	if (Look.Grid.z == 2) {
-		vec4 ground = waterGround(uv);
-		vec3 way = ground.xyz - lnx_cam.u_ViewPos;
-		float away = length(way);
-		vec4 inside = WaterInside(Look, lnx_cam.u_ViewPos, way / max(away, 1e-4), ground.w > 0.5 ? away : 1e4);
-		FragColor = vec4(inside.rgb * inside.a, inside.a);
+		FragColor = WaterInside(Look, lnx_cam.u_ViewPos, waterGround(uv), uv);
 		return;
 	}
 	WaterPoint w;

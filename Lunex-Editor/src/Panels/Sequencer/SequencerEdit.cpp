@@ -199,7 +199,7 @@ namespace Lunex {
 		float seconds = 0.0f;
 		std::filesystem::path file = AudioAsset::Resolve(sound);
 		if (AssetFileTypes::Extension(file) == ".luaudio")
-			if (const auto asset = AudioAsset::GetOrLoad(file); asset && !asset->Clips.empty()) file = AudioAsset::Resolve(asset->Clips.front().Path);
+			if (const auto asset = AudioAsset::GetOrLoad(file); asset && !asset->FirstFile().empty()) file = AudioAsset::Resolve(asset->FirstFile());
 		std::error_code ec;
 		if (std::filesystem::is_regular_file(file, ec)) seconds = AudioDecoder::Duration(file);
 		Section& s = NewSection(track, std::round((seconds > 0.0f ? seconds : 2.0f) * m_Sequence->FrameRate));

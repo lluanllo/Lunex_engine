@@ -15,6 +15,9 @@
 
 #include "stpch.h"
 #include "MenuBarPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
+
+#include "Editor/Code/VisualStudio.h"
 #include "Plugins/PluginManager.h"
 #include "RHI/RHI.h"
 
@@ -135,10 +138,11 @@ namespace Lunex {
 			{ "Scene", "Open Scene...", Icon::AssetScene, m_OnOpenScene, "Choose a scene of the project", KeysOf("Editor.OpenScene") },
 			{ "Scene", "Save Scene", Icon::Save, m_OnSaveScene, "Write the scene to its file", KeysOf("Editor.SaveScene") },
 			{ "Scene", "Save Scene As...", Icon::Duplicate, m_OnSaveSceneAs, "Write the scene to another file", KeysOf("Editor.SaveSceneAs") },
+			{ "Scene", "Save All", Icon::Save, OnSaveAll, "The scene, everything open in an asset editor and the settings of the project", KeysOf("Editor.SaveAll") },
 			{ "Project", "New Project...", Icon::Plus, m_OnNewProject, "Create a game or a plugin", KeysOf("Editor.NewProject") },
 			{ "Project", "Open Project...", Icon::FolderOpen, m_OnOpenProject, "Open the project of another folder", KeysOf("Editor.OpenProject") },
 			{ "Project", "Save Project", Icon::Save, m_OnSaveProject, "Write the settings of the project", KeysOf("Editor.SaveProject") },
-			{ "Project", "Save Project As...", Icon::Duplicate, m_OnSaveProjectAs, "Write the project to another file" },
+			{ "Project", "Save Project As...", Icon::Duplicate, m_OnSaveProjectAs, "Copy the project, with its assets, to another folder and go on in the copy" },
 			{ "Project", "Version Control...", Icon::Branch, OnOpenVersionControl, "Commits, branches and what has changed, with git" },
 			{ "", "Exit", Icon::Exit, m_OnExit, "Close the editor" },
 		};
@@ -163,14 +167,18 @@ namespace Lunex {
 				{ "Tools", "Stats", Icon::Chart, OnToggleStats, "Time of each frame, CPU and GPU", KeysOf("Debug.ToggleStats"), true, is(IsStatsOpen) },
 				{ "Tools", "Scene Cost", Icon::Search, OnToggleSceneCost, "What weighs the most in the scene", "", true, is(IsSceneCostOpen) },
 				{ "Tools", "Timeline", Icon::Timeline, OnToggleTimeline, "Play and go along the animation of the selection", "", true, is(IsTimelineOpen) },
+				{ "Tools", "Take a Picture...", Icon::EntityCamera, OnTakePicture, "The scene as the view shows it, in a PNG of the size you want" },
 				{ "Editors", "UI Editor", Icon::Interface, OnOpenUIEditor, "Menus and the interface of the game" },
 				{ "Editors", "Sequencer", Icon::AssetScene, OnOpenSequencer, "Cinematics: cameras, animations and events along time" },
 				{ "Editors", "Animation Editor", Icon::AssetAnimation, m_OnOpenAnimationEditor, "Keys and curves of the actions" },
 				{ "Editors", "Audio", Icon::AssetAudio, OnOpenAudio, "Mixer, events and Wwise" },
+				{ "Editors", "Multiplayer", Icon::Link, OnOpenMultiplayer, "Players, traffic, what costs most, and a worse network to try the game with" },
 			};
 		}
 		if (menu == "Build") return {
-			{ "", "Build Profiles...", Icon::Package, OnCompileProject, "Compile the project into a game", KeysOf("Editor.CompileProject") },
+			{ "Code", "Open in Visual Studio", Icon::AssetScript, [] { if (!VisualStudio::Open()) LNX_LOG_WARN("There is no Visual Studio on this computer"); }, "The scripts, plugins and shaders of the project in one solution" },
+			{ "Code", "Debug This Editor", Icon::Search, [] { if (!VisualStudio::Debug()) LNX_LOG_WARN("There is no Visual Studio on this computer"); }, "Visual Studio stops at the breakpoints of scripts and plugins while playing here" },
+			{ "Game", "Build Profiles...", Icon::Package, OnCompileProject, "Compile the project into a game", KeysOf("Editor.CompileProject") },
 		};
 		if (menu == "Preferences") return {
 			{ "", "Input Settings...", Icon::Keyboard, m_OnOpenInputSettings, "The keys of every action", KeysOf("Preferences.InputSettings") },
@@ -214,18 +222,64 @@ namespace Lunex {
 			}
 		}
 		if (kind == "Preferences") {
+			if (Menu::BeginSubmenu("Code Editor", UI::Icon::AssetScript)) {
+				const VisualStudio::Install* used = VisualStudio::Current();
+				if (!used) ImGui::TextDisabled("No Visual Studio: files open with their program");
+				for (const VisualStudio::Install& i : VisualStudio::Installed())
+					if (ImGui::MenuItem(i.Name.c_str(), nullptr, &i == used)) VisualStudio::Choose(i.Major);
+				Menu::EndSubmenu();
+			}
 			if (Menu::BeginSubmenu("Theme", UI::Icon::Palette)) {
 				for (const auto& theme : UI::Theme::GetPresets())
 					if (ImGui::MenuItem(theme.Name.c_str(), nullptr, theme.Name == UI::Theme::GetCurrent().Name)) UI::Theme::SetCurrent(theme.Name);
 				Menu::EndSubmenu();
 			}
 		}
+		else if (kind == "View") RenderLayouts();
 		else if (kind == "Help") {
 			ImGui::TextDisabled("Lunex Editor, built %s", __DATE__);
 			ImGui::TextDisabled("%s", GraphicsText().c_str());
 		}
 		Menu::EndInBar();
 		if (run) run();   // (after the menu: it may open a window or change what the menu shows)
+	}
+
+	void MenuBarPanel::RenderLayouts() {
+		namespace Menu = UI::ContextMenu;
+		ImGui::Separator();
+		if (!Menu::BeginSubmenu("Layout", UI::Icon::Interface)) return;
+		Menu::Section("Made for You");
+		for (const EditorLayouts::Builtin& b : EditorLayouts::GetBuiltins()) {
+			if (Menu::Item(b.Name, UI::Icon::Grid)) EditorLayouts::Use(b.Name);
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", b.About);
+		}
+		const std::vector<std::string> saved = EditorLayouts::GetSaved();
+		if (!saved.empty()) {
+			ImGui::Separator();
+			Menu::Section("Yours");
+			for (const std::string& name : saved) {
+				ImGui::PushID(name.c_str());
+				if (Menu::BeginSubmenu(name.c_str(), UI::Icon::Interface)) {
+					if (Menu::Item("Use It", UI::Icon::Grid)) EditorLayouts::Use(name);
+					if (Menu::DangerItem("Delete", UI::Icon::Trash)) EditorLayouts::Remove(name);
+					Menu::EndSubmenu();
+				}
+				ImGui::PopID();
+			}
+		}
+		ImGui::Separator();
+		Menu::Section("Now");
+		if (Menu::Item("Dock the Loose Windows", UI::Icon::BoxSelect)) EditorLayouts::DockLoose();
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every window that floats goes to its place, the rest stays as it is");
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
+		const bool enter = ImGui::InputTextWithHint("##LayoutName", "Keep this one as...", m_LayoutName, sizeof(m_LayoutName), ImGuiInputTextFlags_EnterReturnsTrue);
+		ImGui::SameLine();
+		if ((ImGui::Button("Save##Layout") || enter) && EditorLayouts::Save(m_LayoutName, m_LayoutError)) {
+			m_LayoutName[0] = '\0';
+			m_LayoutError.clear();
+		}
+		if (!m_LayoutError.empty()) UI::TextColored(UI::Colors::Danger(), "%s", m_LayoutError.c_str());
+		Menu::EndSubmenu();
 	}
 
 	void MenuBarPanel::RenderPluginsMenu() {

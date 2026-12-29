@@ -64,6 +64,8 @@ namespace Lunex {
 		out << YAML::Key << "Height" << YAML::Value << Height;
 		out << YAML::Key << "VSync" << YAML::Value << VSync;
 		out << YAML::Key << "FrameRateLimit" << YAML::Value << FrameRateLimit;
+		out << YAML::Key << "IncludeCache" << YAML::Value << IncludeCache;
+		out << YAML::Key << "KeepImages" << YAML::Value << KeepImages;
 		out << YAML::Key << "Overrides" << YAML::Value << YAML::BeginSeq;
 		for (const BuildSettingOverride& o : Overrides)
 			out << YAML::BeginMap << YAML::Key << "Path" << YAML::Value << o.Path << YAML::Key << "Value" << YAML::Value << o.Value << YAML::EndMap;
@@ -91,6 +93,8 @@ namespace Lunex {
 		Read(node, "Height", Height);
 		Read(node, "VSync", VSync);
 		Read(node, "FrameRateLimit", FrameRateLimit);
+		Read(node, "IncludeCache", IncludeCache);
+		Read(node, "KeepImages", KeepImages);
 		if (const YAML::Node overrides = node["Overrides"]; overrides && overrides.IsSequence()) {
 			Overrides.clear();
 			for (const YAML::Node& o : overrides) {

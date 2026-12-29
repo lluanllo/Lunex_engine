@@ -78,6 +78,19 @@ operator bool() const;                         // only "not null": see traps
 
 `Lunex/src/Scene/SceneLoader.h` (`SceneLoader`) gives the next scene to whoever changes it (`GameSession::ChangeScene`, `SceneSession::SwapRuntimeScene`): ready, half ready, or read at once when nobody asked for it before. `PreloadScene(path)` in a script asks for it.
 
+### Loading screen
+
+`Lunex/src/Scene/SceneChange.h` (`SceneChange`) carries a running game to its first scene and to any other: `GameSession` and `SceneSession` own one each, so the editor's Play shows what the game will. A change asked for with `LoadScene`, a button of the interface or a saved game goes through it unless the scene is ready (`PreloadScene`) or `Enabled` is off.
+
+1. The scene that plays is paused (`Scene::SetPaused`) and the screen comes in. A scene that is ready within 0.12 s is changed without one.
+2. `SceneLoader` works 14 ms a frame. In the exported game the old scene is not drawn once nothing of it is seen.
+3. The scene is changed. The new one is drawn, paused, until its shaders are compiled (Vulkan: materials, and the path tracer's), 120 s at most.
+4. The screen goes away, at once or after a key (`WaitForKey`), and the game goes on. `--host`, `--join`, `--exec` and `--frames` of the exported game count from here.
+
+In a multiplayer game nothing is paused, and no key is waited for: the connection has to be attended.
+
+How it looks: `LoadingScreenConfig` (`Lunex/src/Interface/LoadingView.h`), section `LoadingScreen` of the project file, edited in Settings > Project > Loading Screen. `Interface` is a scene whose canvases replace the built-in look; these variables of the interface are for it: `loading.progress` (0 to 1), `loading.percent`, `loading.stage`, `loading.detail`, `loading.scene`, `loading.tip`. The stages are translated with keys such as `loading.loading_models` and `loading.compiling_shaders`.
+
 | Stage | Where | What |
 |---|---|---|
 | Reading | IO worker | The file into YAML (`SceneReader::Parse`, `Lunex/src/Scene/Serialization/SceneReader.h`) |
@@ -105,6 +118,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 |---|---|---|---|
 | 45 | `TerrainSystem` | all | Terrain heights into meshes |
 | 50 | `GeometryNodesSystem` | all | Geometry node graphs |
+| 50 | `NatureSystem` | all | Builds the `.lunature` of each `NatureComponent` on a worker and shows it through the entity's mesh. Sets `MeshComponent::Wind` |
 | 90 | `NetworkReceiveSystem` | Play, Paused | Applies received multiplayer state |
 | 95 | `GameplaySystem` | Play | Contacts, interaction |
 | 96 | `PerceptionSystem` | Play | AI sight and hearing |
@@ -113,7 +127,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 100 | `ScriptSystem` | Play | C++ scripts, `NativeScriptComponent` |
 | 100 | `BlueprintSystem` | Play | Blueprints |
 | 150 | `SequenceSystem` | Play | Cinematics |
-| 160 | `RouteSystem` | Play | Walks the entities with a Route along their curve |
+| 160 | `RouteSystem` | all | Walks the entities with a Route along their curve (Play); keeps those in the mode Held in their place on it (always) |
 | 170 | `NavigationSystem` | Play | Navmesh agents. An obstacle that appears, goes or stops elsewhere remakes on workers only the tiles it touches (`NavMesh::RebuildTiles`) |
 | 190 | `CharacterSystem3D` | Physics modes | Character controllers |
 | 200 | `PhysicsSystem2D` | Physics modes | Box2D |
@@ -121,18 +135,20 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 199 | `ForceFieldSystem` | all | Winds, pushes, magnets, whirlwinds. Pushes the rigid bodies in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`; cloth, soft bodies, water, particles and gas ask it (`Gather`, `For`, `At`) |
 | 210 | `DestructionSystem` | all (editing: the pieces it will have) | Objects that break. Also works inside every physics substep, as a `PhysicsTick` of `PhysicsSystem3D` |
 | 212 | `SoftBodySystem` | all (editing: its cells, when selected) | Meshes that give way. Solved in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`: it pushes rigid bodies and is pushed by them |
-| 213 | `WaterSystem` | all (editing: level water, without waves) | Lakes, rivers and jets. Solved in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`: it holds up and carries rigid bodies, soft bodies and characters, and they move it |
-| 214 | `LooseGroundSystem` | all (editing: it lies on the ground, still) | Snow, sand, ash and mud. Finds the ground on a worker (`Navigation::GroundLater`; again every 0.4 s), solves in every physics step as a `PhysicsTick` of `PhysicsSystem3D`: bodies sink in it and are held by a constraint of its own (`Holding`), feet of humanoid skeletons and capsules leave prints. `Find`, `Dig`, `Pour`, `Blast`. Stopping puts it back |
+| 213 | `WaterSystem` | all (editing: level water, without waves) | Lakes, rivers, jets and spills. Solved in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`: it holds up and carries rigid bodies, soft bodies and characters, and they move it |
+| 214 | `LooseGroundSystem` | all (editing: it lies on the ground, still) | Snow, sand, ash and mud. Finds the ground on a worker (`Navigation::GroundLater`; again every 0.4 s), solves in every physics step as a `PhysicsTick` of `PhysicsSystem3D`: bodies sink in it and are held by a constraint of its own (`Holding`), feet of humanoid skeletons and capsules leave prints, force fields that act on the ground carry it (`LooseField::Blow`). `Find`, `Dig`, `Pour`, `Blast`. Stopping puts it back |
 | 300 | `AnimationSystem` | all | Animators, skinning |
 | 300 | `VolumeSystem` | Play, Simulate | Volume noise drift |
 | 300 | `ParticleSystem` | all but Paused | Particles |
 | 300 | `GasSystem` | all but Paused | Time of gas domains and sources |
-| 300 | `ClothSystem` | Edit, Play, Simulate | Cloth |
+| 300 | `ClothSystem` | Edit, Play, Simulate | Cloth. In Play, cloth that looks small or is behind the camera takes a step every 2 to 4 frames |
+| 300 | `CableSystem` | Edit, Play, Simulate | Ropes and wires between two entities (`CableComponent`). Editing, they hang as they rest (a catenary, `Physics/Cable/CableRope`); running, they swing, lie on things and feel the fields of the cloth. One that Holds limits how far its two bodies get, in every physics step (`PhysicsTick`, `HoldWithRope`, the same as a Rope joint). `Ends`, `LineOf`, `LengthOf`, `SetLength`, `Push`, `Blast` |
 | 350 | `RagdollSystem` | Physics modes | Ragdolls |
 | 360 | `BoneAttachmentSystem` | all | Puts what has a `BoneAttachmentComponent` on its bone, after the clip and the ragdoll |
 | 450 | `SequenceCameraSystem` | Play | Cinematic camera, after everything moved |
+| 470 | `DecalSystem` | all | Materials of the decals, and the marks that the game leaves (`Spawn`: they follow what they are on, grow old and go) |
 | 480 | `NetworkSendSystem` | Play, Paused | Sends changed multiplayer state |
-| 500 | `AudioSystem` | Play, Simulate, Paused | Sources, listener, reverb, music |
+| 500 | `AudioSystem` | Play, Simulate, Paused | Sources, listener, reverb, music, and what is heard of fire, blasts and water without any source (`NatureSounds`) |
 | 1000 | `SceneRenderSystem` | all | Rendering, see [Rendering guide](RENDERING_GUIDE.md) |
 
 `Lunex/src/Scene/Systems/UISystem.h` (`UISystem`) is **not** a scene system. It is a static helper that lays out and draws the game interface, called by `Lunex-Runtime/src/RuntimeLayer.cpp`, `Lunex-Editor/src/Viewport/GameUIOverlay.cpp` and `Lunex-Editor/src/Panels/UIEditorPanel.cpp`.
@@ -147,17 +163,21 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `RenderComponents.h` | `CameraComponent`, `LightComponent`, `EnvironmentComponent` (image lighting), `SpriteRendererComponent` (quad), `CircleRendererComponent`, `TextComponent` (world text) |
 | `MeshComponents.h` | `MeshComponent` (model), `MaterialComponent`, `TextureComponent` (**deprecated**, kept for old scenes) |
 | `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
+| `NatureComponents.h` | `NatureComponent` (`Recipe`, `Variation`, `Wind`: times what the air moves it, 0 still): owns the model of the entity's `MeshComponent`. A `MeshCollider3DComponent` of that entity uses its trunks and rocks, never its leaves |
+| `CableComponent.h` | `CableComponent` |
 | `PhysicsComponents.h` | `Rigidbody2DComponent`, `BoxCollider2DComponent`, `CircleCollider2DComponent`, `Rigidbody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, `CylinderCollider3DComponent`, `ConeCollider3DComponent`, `MeshCollider3DComponent`, `CharacterController3DComponent`, `JointComponent`, `ClothComponent`, `RagdollComponent` |
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |
 | `AnimationComponents.h` | `AnimatorComponent`, `RigComponent`, `ArmatureComponent` (engine-made skeleton), `BoneAttachmentComponent` (goes with a bone of its target, or of the nearest parent with a skeleton; `Offset` and `Rotation` are the data, the transform is worked out from them each frame and the undo history does not count it), `SkinWeightsComponent`, `ShapeKeysComponent` |
 | `ParticleComponents.h`, `InterfaceComponents.h` | `ParticleSystemComponent`, `UICanvasComponent`, `UIElementComponent` |
 | `DestructionComponents.h` | `DestructibleComponent` (breaks where it is hit). A copy starts whole |
 | `SoftBodyComponents.h` | `SoftBodyComponent` (material, air, what holds it, detail). Not together with a `Rigidbody3DComponent`. A copy starts at rest |
-| `WaterComponents.h` | `WaterComponent` (Lake: a rectangle, with `OnlyBasins` only where the ground closes round it, as in a fountain; River: along a `CurveComponent`; Jet). A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
+| `WaterComponents.h` | `WaterComponent` (Lake: a rectangle, with `OnlyBasins` only where the ground closes round it, as in a fountain; River: along a `CurveComponent`; Jet; Spill: a thread along a curve, `Width` and `Radius` (its thickness)). `Flowing` and `StartsEmpty`: the tap of a jet or a spill. A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
+| `DecalComponent.h` | `DecalComponent`: a material painted over what is in its box (the scale of the entity is its size, Y its depth); on what is still, on everything, or only on its parent |
+| `PostProcessZoneComponent.h` | `PostProcessZoneComponent`: image settings of a place (everywhere, box or sphere: the scale of the entity is its size), with a fade distance, a weight and a priority |
 | `ForceFieldComponent.h` | `ForceFieldComponent` (wind, push, attract, vortex, turbulence, thick air; everywhere, box, sphere or cone: the scale of the entity is its size). The math is `Physics/Fields/ForceField.h` and, the same, `assets/shaders/vulkan/shared/force_field.glsl` |
 | `LooseGroundComponent.h` | `LooseGroundComponent` (Layer or Heap; seven presets with `ApplyLooseGroundPreset`). Its mesh and its material are made by the system: they are not saved. The simulation is `Physics/Loose/LooseField.h` (heights, no engine in it), its mesh `Physics/Loose/LooseMesh.h` |
 | `StyleComponents.h` | `RenderStyleComponent` (a lighting shader and effects over the image, with their values). The first one that is on and not hidden counts for the scene |
-| `GasComponents.h` | `GasDomainComponent` (box where fire and smoke are simulated: the transform is its size), `GasSourceComponent` (what feeds it). A copy starts empty; a move keeps its fire |
+| `GasComponents.h` | `GasDomainComponent` (box where fire and smoke are simulated: the transform is its size), `GasSourceComponent` (what feeds it; `Sound`: how loud its fire or its bang is). A copy starts empty; a move keeps its fire |
 | `GameplayComponents.h` | `GameplayTagsComponent`, `InteractableComponent`, `InteractorComponent` |
 | `AIComponents.h`, `CinematicComponents.h`, `NetworkComponents.h` | `BehaviorTreeComponent`, `SequenceComponent`, `NetworkObjectComponent` |
 | `NavigationComponents.h` | `NavMeshVolumeComponent`, `NavModifierComponent`, `NavLinkComponent`, `NavObstacleComponent`, `NavAgentComponent`, `PerceptionComponent` |
@@ -212,8 +232,8 @@ While a `RagdollComponent` with `HitBoxes` is at rest, its limbs are bodies that
 - Maths: `Lunex/src/Math/Spline.h` (`Math::Spline`): Catmull-Rom (centripetal), Bezier or linear, open or closed, measured by distance. Logic without the scene: `Lunex/src/Gameplay/RouteFollower.h` (both tested by `Route` in `Lunex-Tests`). Scene side: `RouteSystem`.
 - A Route moves a wanted point along the curve and the entity goes after it: through its Nav Agent when it has one (and there is a navigation mesh), else by its Character Controller or dynamic body, else by its transform. The point waits while the entity is further than a lead distance behind, so a blocked one is not left behind.
 - Interaction: `Interaction::Use` (the one path of the player key, `interaction.Use` and the blueprint node) calls `RouteSystem::OnInteract` on the used entity or its closest parent with a Route. It attends for `InteractTime` and goes back to the closest point of the curve, in the same direction.
-- A behavior tree of the same entity wins while a `Move To` of it is running (`AI::BehaviorShared::Moving`). Only that: a tree that turns or animates, a script that calls `nav.MoveTo` or `transform`, or a cinematic do not hold the route; call `route.Pause` for them.
-- The place on the route (`RouteComponent::Run`) is runtime state: a copy starts again, and saved games do not keep it.
+- A behavior tree of the same entity wins while a `Move To` of it is running (`AI::BehaviorShared::Moving`). A tree with a `Follow Route` node also says when the route walks (`Route::Release`, `Route::Hold`): who is being attended is not left halfway. Only that: a tree that turns or animates, a script that calls `nav.MoveTo` or `transform`, or a cinematic do not hold the route; call `route.Pause` for them.
+- The place on the route (`RouteComponent::Run`) is runtime state: a copy starts again. A saved game writes it apart (`RouteComponent::Saved`) and `RouteSystem::OnRuntimePrepare` takes it.
 
 ## Scene files
 

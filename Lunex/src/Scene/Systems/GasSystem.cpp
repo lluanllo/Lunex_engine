@@ -14,17 +14,6 @@
 namespace Lunex {
 
 	namespace {
-		// It began to feed between `before` and its age now
-		bool Starts(const GasSourceComponent& source, double before) {
-			const double first = source.Delay;
-			if (source.Age < first) return false;
-			if (before < first || before == 0.0) return true;
-			const double every = source.Duration > 0.0f ? source.Repeat : 0.0f;
-			return every > 0.0 && std::floor((source.Age - first) / every) > std::floor((before - first) / every);
-		}
-	}
-
-	namespace {
 		void ForEachBelow(Scene& scene, Entity entity, const std::function<void(Entity)>& fn) {
 			fn(entity);
 			for (Entity child : scene.GetChildren(entity)) ForEachBelow(scene, child, fn);
@@ -104,7 +93,7 @@ namespace Lunex {
 			const float pace = parent && parent.HasComponent<GasDomainComponent>() ? std::clamp(parent.GetComponent<GasDomainComponent>().TimeScale, 0.0f, 4.0f) : 1.0f;
 			const double before = source.Age;
 			source.Age += static_cast<double>(dt * pace);
-			if (runtime && source.Force > 0.0f && Starts(source, before)) blasts.push_back(e);
+			if (runtime && source.Force > 0.0f && source.StartedSince(before)) blasts.push_back(e);
 		}
 		for (entt::entity e : blasts) {
 			const auto& source = m_Context->Registry->get<GasSourceComponent>(e);

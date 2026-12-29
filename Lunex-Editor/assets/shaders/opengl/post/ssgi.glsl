@@ -46,6 +46,13 @@ layout(std140, binding = 0) uniform SSGIParams {
 };
 
 float LinearDepth(vec4 clip) { return u_Projection[3][3] > 0.5 ? clip.z * 100.0 : clip.w; }
+// Depth along the view of a depth buffer value (perspective and orthographic). The rays read it at every step
+// instead of the position, which takes four times the memory
+float ViewZ(float depth) {
+	float ndc = depth * 2.0 - 1.0;
+	return (ndc * u_Projection[3][3] - u_Projection[3][2]) / (u_Projection[2][2] - ndc * u_Projection[2][3]);
+}
+
 uint gSeed;
 float Rand() { gSeed = gSeed * 747796405u + 2891336453u; uint w = ((gSeed >> ((gSeed >> 28u) + 4u)) ^ gSeed) * 277803737u; return float((w >> 22u) ^ w) / 4294967295.0; }
 
@@ -82,8 +89,9 @@ void main() {
 				vec4 c = u_Projection * vec4(q, 1.0);
 				vec2 quv = c.xy / c.w * 0.5 + 0.5;
 				if (any(lessThan(quv, vec2(0.0))) || any(greaterThan(quv, vec2(1.0)))) break;
-				if (textureLod(gDepth, quv, 0.0).r < 1.0) {
-					float delta = (u_View * vec4(textureLod(gPositionSpecular, quv, 0.0).xyz, 1.0)).z - q.z;
+				float sceneDepth = textureLod(gDepth, quv, 0.0).r;
+				if (sceneDepth < 1.0) {
+					float delta = ViewZ(sceneDepth) - q.z;
 					if (delta > 0.0 && delta < max(0.12, (t - prevT) * 1.5)) {
 						vec3 hitN = textureLod(gNormalRoughness, quv, 0.0).xyz * 2.0 - 1.0;
 						if (dot(mat3(u_View) * hitN, dir) < 0.0) {

@@ -53,6 +53,8 @@ vec3 punctualLight(Light l, vec3 P, out vec3 d, out float dist) {
 	}
 	return l.Color.rgb * (l.Color.w * att);
 }
+// The same of light i of the scene: clouds and smoke dim the sun
+vec3 lightAt(int i, vec3 P, out vec3 d, out float dist) { vec3 Li = punctualLight(L[i], P, d, dist); return Li * cloudShadow(i, P) * SmokeShadow(i, P); }
 // Soft shadows: the light is a small sphere, the sun a disk
 void softenLight(Light l, vec3 P, vec2 u, inout vec3 d, inout float dist) {
 	vec3 t, b;
@@ -251,7 +253,7 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 			vec3 d;
 			float dist, share;
 			int i = nearLight(near, k, share);
-			vec3 Li = punctualLight(L[i], s.P, d, dist) * share;
+			vec3 Li = lightAt(i, s.P, d, dist) * share;
 			if (max3(Li) <= 0.0) continue;
 			if (gApart) gUnshadowed += evalDiffuse(s, d) * Li;
 			float w = roughWeight(rough_, s, d, !gApart) * luma(Li);
@@ -266,7 +268,7 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 			Light l = L[chosen];
 			vec3 d, ds;
 			float dist, distS;
-			vec3 Li = punctualLight(l, s.P, d, dist);
+			vec3 Li = lightAt(chosen, s.P, d, dist);
 			ds = d; distS = dist;
 			softenLight(l, s.P, u.yz, ds, distS);
 			Eval e = evalBsdf(s, d, true);
@@ -305,7 +307,7 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 		Eval e = evalBsdf(s, d, false);
 		if (gReuse) e.diff = vec3(0.0);
 		if (pdf > 0.0 && max3(e.diff + e.spec) > 0.0) {
-			vec3 c = envSky(d, 0.0);
+			vec3 c = envSeen(d, 0.0);
 			if (gFocusing) c *= causticLimit(c);
 			vec3 k = c * (powerHeuristic(pdf * categoryProb, e.pdf) / pdf * scale);
 			addJob(J, d, 1e7, e.diff * k, e.spec * k, -1, 0, vec2(0.0));

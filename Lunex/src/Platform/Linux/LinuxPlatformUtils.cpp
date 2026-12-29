@@ -121,6 +121,8 @@ namespace Lunex {
 		glfwSetWindowSize(window, p.Width, p.Height);
 	}
 
+	void KeepFullSpeedInBackground() {}   // (nothing slows it down)
+
 	bool RestartApplication(const std::vector<std::string>& args) {
 		const std::string exe = Platform::ExecutablePath().string();
 		if (exe.empty()) return false;

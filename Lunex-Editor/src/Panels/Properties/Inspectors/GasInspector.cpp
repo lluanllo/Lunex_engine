@@ -165,6 +165,11 @@ namespace Lunex::Inspectors {
 			PropertyFloat("Duration", s.Duration, 0.01f, 0.0f, 600.0f, "Seconds it feeds (0: always)");
 			if (s.Duration > 0.0f) PropertyFloat("Repeat Every", s.Repeat, 0.05f, 0.0f, 600.0f, "Seconds from one start to the next (0: once)");
 			ComponentDrawer::EndIndent();
+
+			ComponentDrawer::DrawSectionHeader("", "Sound");
+			ComponentDrawer::BeginIndent();
+			PropertySlider("Volume##GasSource", s.Sound, 0.0f, 2.0f, "%.2f", s.IsBlast() ? "The bang of the blast, made by the engine: larger, lower and from further away. 0: silent" : "Its fire crackles and breathes, made by the engine: larger, louder and lower. 0: silent. What gives no fuel makes no noise");
+			ComponentDrawer::EndIndent();
 		});
 	}
 

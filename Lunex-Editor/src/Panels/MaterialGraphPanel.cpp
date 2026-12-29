@@ -1,6 +1,9 @@
 #include "stpch.h"
 #include "UI/UICore.h"
+#include "UI/Components/Readouts.h"
 #include "MaterialGraphPanel.h"
+
+#include "Assets/Materials/MaterialRegistry.h"
 #include "UI/UILayout.h"
 #include "UI/Controls/ValueSlider.h"
 
@@ -94,6 +97,16 @@ namespace Lunex {
 	// WINDOW
 	// ============================================================================
 
+	void MaterialGraphPanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Material) return;
+		out.push_back({ m_Material->GetPath(), m_Dirty, [this] { Save(); return !m_Dirty; }, [this] { return m_Material->FileText(); }, [this] {
+			const std::filesystem::path file = m_Dirty ? m_Material->GetPath() : std::filesystem::path();
+			m_Dirty = false;
+			Close();
+			if (!file.empty()) MaterialRegistry::Get().ReloadMaterialByPath(file);
+		} });
+	}
+
 	void MaterialGraphPanel::OnImGuiRender() {
 		if (!IsOpen()) return;
 		UndoDocuments::TrackGraph(m_Material->GetName(), m_Material->GetNodeGraph(), [this, weak = std::weak_ptr<MaterialAsset>(m_Material)] {
@@ -169,7 +182,7 @@ namespace Lunex {
 		if (m_Messages.empty()) return;
 		ImGui::Spacing();
 		ImGui::SeparatorText("Messages");
-		for (const auto& m : m_Messages) ImGui::TextWrapped("! %s", m.c_str());
+		for (const auto& m : m_Messages) UI::Note(UI::Icon::Info, UI::Colors::Warning(), m);
 	}
 
 } // namespace Lunex

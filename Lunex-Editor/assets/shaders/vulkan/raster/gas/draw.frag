@@ -46,6 +46,10 @@ void main() {
 	}
 	vec3 ambient = AirAmbient(eye + rd * 0.5 * (t + end));
 	vec3 light = vec3(0.0);
+#ifdef LNX_STYLE_SMOKE
+	vec3 burnt = vec3(0.0);   // its own part of it
+	float first = -1.0;
+#endif
 	float T = 1.0;
 	t += jitter * dt;
 	const float side = float(kBrick) * 0.5;   // of a brick, in cells
@@ -67,12 +71,25 @@ void main() {
 			vec4 l = texture(tB, g * n);
 			vec3 S = D.Smoke.rgb * stops.x * (sunLight * l.w + ambient * texture(tC, g * n).r + l.rgb) + fire;
 			float through = exp(-sigma * dt);
-			light += T * S * (sigma > 1e-3 ? (1.0 - through) / sigma : dt);
+			float seen = T * (sigma > 1e-3 ? (1.0 - through) / sigma : dt);
+			light += S * seen;
+#ifdef LNX_STYLE_SMOKE
+			burnt += fire * seen;
+			if (first < 0.0) first = t;
+#endif
 			T *= through;
 			if (T < 0.004) { T = 0.0; break; }
 		}
 		t += dt;
 	}
 	if (T > 0.9995 && max(light.r, max(light.g, light.b)) < 1e-4) discard;
+#ifdef LNX_STYLE_SMOKE
+	// (a flame hides little of what is behind: here it counts as solid as it is bright)
+	float own = dot(burnt, vec3(0.2126, 0.7152, 0.0722)), all = max(dot(light, vec3(0.2126, 0.7152, 0.0722)), 1e-5);
+	float solid = max(1.0 - T, 1.0 - exp(-own));
+	vec4 mine = LNX_STYLE_SMOKE(Smoke(eye + rd * max(first, 0.0), -rd, light / max(solid, 1e-4), solid, clamp(own / all, 0.0, 1.0), gl_FragCoord.xy * LnxValues[0].w));
+	light = max(mine.rgb, vec3(0.0)) * clamp(mine.a, 0.0, 1.0);
+	T = 1.0 - clamp(mine.a, 0.0, 1.0);
+#endif
 	oColor = vec4(min(light, vec3(6e4)), 1.0 - T);
 }

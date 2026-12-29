@@ -22,6 +22,28 @@ layout(set = 1, binding = 4) uniform isampler2D gLobes;
 layout(set = 1, binding = 5) uniform sampler2D gDepth;
 layout(set = 1, binding = 6) uniform sampler2D gOcclusion;   // screen-space ambient occlusion (scene/ambient_occlusion.frag)
 
+vec3 WorldAt(ivec2 px, float depth) {
+	vec4 w = F.InvViewProj * vec4((vec2(px) + 0.5) * F.Viewport.zw * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+	return w.xyz / w.w;
+}
+
+// Normal of the face at P, from the depth around it: on each axis, the neighbour that is in the same surface
+vec3 FaceNormalAt(ivec2 px, float depth, vec3 P, vec3 N) {
+	vec3 side[2];
+	for (int axis = 0; axis < 2; axis++) {
+		ivec2 o = axis == 0 ? ivec2(1, 0) : ivec2(0, 1);
+		ivec2 a = min(px + o, ivec2(F.Viewport.xy) - 1), b = max(px - o, ivec2(0));
+		float da = texelFetch(gDepth, a, 0).r, db = texelFetch(gDepth, b, 0).r;
+		bool ahead = b == px || (a != px && abs(da - depth) < abs(db - depth));
+		side[axis] = ahead ? WorldAt(a, da) - P : P - WorldAt(b, db);
+	}
+	vec3 n = cross(side[0], side[1]);
+	float l = length(n);
+	if (l < 1e-20) return N;
+	n *= (dot(n, N) < 0.0 ? -1.0 : 1.0) / l;
+	return dot(n, N) > 0.25 ? n : N;   // something thinner than a pixel: both neighbours are other surfaces
+}
+
 void main() {
 	ivec2 px = ivec2(gl_FragCoord.xy);
 	float depth = texelFetch(gDepth, px, 0).r;
@@ -45,10 +67,11 @@ void main() {
 	gSheen = s.Sheen; gSheenRough = s.SheenRough; gSheenTint = s.SheenTint;
 	gAniso = s.Aniso; gTangent = s.Tangent;
 	gAreaOcclusion = texelFetch(gOcclusion, px, 0).r;
+	gFaceN = FaceNormalAt(px, depth, P, s.N);
 	gSunContact = 1.0;
 	if (F.Counts.z >= 0 && F.ShadowParams.x > 0.5) {
 		vec3 sun = normalize(-L[F.Counts.z].DirType.xyz);
-		if (dot(s.N, sun) > 0.0) gSunContact = ContactShadow(gDepth, P + s.N * 0.01, s.N, sun);
+		if (dot(s.N, sun) > 0.0) gSunContact = ContactShadow(gDepth, P + gFaceN * 0.01, gFaceN, sun);
 	}
 	s.AO *= gAreaOcclusion;
 	vec3 color = Shade(P, s.N, V, s.Albedo, s.F0, s.Metallic, max(s.Roughness, 0.045), s.AO) + s.Emission;

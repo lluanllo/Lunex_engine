@@ -99,7 +99,7 @@ namespace Lunex {
 		dl->AddRectFilled(min, ImVec2(filled, max.y), Fade(UI::Colors::Primary(), alpha), height * 0.5f);
 		// A light that runs along it: it is alive even while one step takes long
 		const float at = min.x + (filled - min.x + 160.0f) * std::fmod(m_Time * 0.6f, 1.0f) - 80.0f;
-		const ImU32 glow = IM_COL32(255, 235, 200, static_cast<int>(170 * alpha)), none = IM_COL32(255, 235, 200, 0);
+		const ImU32 glow = Fade(UI::Colors::Primary().Lighter(0.4f), alpha * 170.0f / 255.0f), none = Fade(UI::Colors::Primary().Lighter(0.4f), 0.0f);
 		dl->PushClipRect(min, ImVec2(filled, max.y), true);
 		dl->AddRectFilledMultiColor(ImVec2(at - 60.0f, min.y), ImVec2(at, max.y), none, glow, glow, none);
 		dl->AddRectFilledMultiColor(ImVec2(at, min.y), ImVec2(at + 60.0f, max.y), glow, none, none, glow);
@@ -109,7 +109,7 @@ namespace Lunex {
 	void LoadingScreen::DrawCover(ImDrawList* dl, const ImVec2& origin, const ImVec2& size, float alpha) {
 		const auto& fonts = ImGuiLayer::Fonts();
 		const ImVec2 end(origin.x + size.x, origin.y + size.y);
-		const auto shade = [&](int a) { return IM_COL32(12, 12, 14, static_cast<int>(static_cast<float>(a) * alpha)); };
+		const auto shade = [&](int a) { return Fade(UI::Colors::BgDark().Darker(0.035f), static_cast<float>(a) / 255.0f * alpha); };
 		dl->AddRectFilled(origin, end, shade(255));
 		if (m_Picture && m_Picture->IsLoaded()) {
 			// Covers the window, coming slowly closer
@@ -148,7 +148,7 @@ namespace Lunex {
 		const ImVec2 min(origin.x + (size.x - card.x) * 0.5f, origin.y + (size.y - card.y) * 0.45f), max(min.x + card.x, min.y + card.y);
 		dl->AddRectFilled(ImVec2(min.x - 1.0f, min.y + 6.0f * u), ImVec2(max.x + 1.0f, max.y + 10.0f * u), IM_COL32(0, 0, 0, static_cast<int>(90 * alpha)), 10.0f * u);
 		dl->AddRectFilled(min, max, Fade(UI::Colors::BgMedium(), alpha), 8.0f);
-		dl->AddRect(min, max, IM_COL32(255, 255, 255, static_cast<int>(26 * alpha)), 8.0f);
+		dl->AddRect(min, max, Fade(UI::Colors::BorderLight(), alpha), 8.0f);
 		dl->PushClipRect(min, max, true);
 		const float x = min.x + 24.0f * u, right = max.x - 24.0f * u;
 		Text(dl, fonts.SemiBold, 21.0f * u, ImVec2(x, min.y + 20.0f * u), Fade(UI::Colors::TextPrimary(), alpha), m_Title);

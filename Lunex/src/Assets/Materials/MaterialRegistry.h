@@ -61,8 +61,6 @@ namespace Lunex {
 
 		void ReloadMaterial(UUID id);
 		void ReloadMaterialByPath(const std::filesystem::path& path);
-		void ReloadModifiedMaterials();
-		void Update();
 
 		// ========== SEARCH AND LISTING ==========
 
@@ -74,6 +72,8 @@ namespace Lunex {
 
 		void ClearUnusedMaterials();
 		void ClearAll();
+		// Another project opens: a copy of this one has materials with the same IDs, in other files
+		void ForgetProject();
 
 	private:
 		MaterialRegistry();
@@ -93,7 +93,6 @@ namespace Lunex {
 
 		void AddFileWatcher(const std::filesystem::path& path, UUID materialID);
 		void RemoveFileWatcher(const std::filesystem::path& path);
-		void UpdateFileTimestamps();
 		Ref<MaterialAsset> CreateDefaultMaterial();
 		std::string NormalizePath(const std::filesystem::path& path) const;
 	};

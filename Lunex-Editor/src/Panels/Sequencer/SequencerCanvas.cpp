@@ -40,8 +40,8 @@ namespace Lunex {
 		}
 
 		void Diamond(ImDrawList* dl, const ImVec2& p, float size, bool selected) {
-			dl->AddQuadFilled(ImVec2(p.x, p.y - size), ImVec2(p.x + size, p.y), ImVec2(p.x, p.y + size), ImVec2(p.x - size, p.y), selected ? IM_COL32(255, 190, 60, 255) : IM_COL32(215, 215, 215, 255));
-			dl->AddQuad(ImVec2(p.x, p.y - size), ImVec2(p.x + size, p.y), ImVec2(p.x, p.y + size), ImVec2(p.x - size, p.y), IM_COL32(20, 20, 20, 255));
+			dl->AddQuadFilled(ImVec2(p.x, p.y - size), ImVec2(p.x + size, p.y), ImVec2(p.x, p.y + size), ImVec2(p.x - size, p.y), selected ? UI::Colors::PrimaryHover().ToImU32() : UI::Colors::TextPrimary().ToImU32());
+			dl->AddQuad(ImVec2(p.x, p.y - size), ImVec2(p.x + size, p.y), ImVec2(p.x, p.y + size), ImVec2(p.x - size, p.y), UI::Colors::Border().ToImU32());
 		}
 
 		// The frames with a key, of a channel or of all of them
@@ -94,7 +94,7 @@ namespace Lunex {
 		if (it == m_Waveforms.end()) {
 			std::filesystem::path file = AudioAsset::Resolve(s.Asset);
 			if (AssetFileTypes::Extension(file) == ".luaudio")
-				if (const auto asset = AudioAsset::GetOrLoad(file); asset && !asset->Clips.empty()) file = AudioAsset::Resolve(asset->Clips.front().Path);
+				if (const auto asset = AudioAsset::GetOrLoad(file); asset && !asset->FirstFile().empty()) file = AudioAsset::Resolve(asset->FirstFile());
 			std::vector<glm::vec2> columns;
 			std::error_code ec;
 			if (std::filesystem::is_regular_file(file, ec))
@@ -118,9 +118,9 @@ namespace Lunex {
 		const bool selected = m_Sections.count(s.ID) > 0;
 		const float middle = (r.Y0 + r.Y1) * 0.5f;
 		if (track.Type == TrackType::Event) {
-			const ImU32 color = selected ? IM_COL32(255, 190, 60, 255) : s.Always ? IM_COL32(120, 200, 235, 255) : ColorOf(track.Type);
+			const ImU32 color = selected ? UI::Colors::PrimaryHover().ToImU32() : s.Always ? IM_COL32(120, 200, 235, 255) : ColorOf(track.Type);
 			dl->AddTriangleFilled(ImVec2(r.X0 - 6, middle - 7), ImVec2(r.X0 + 6, middle - 7), ImVec2(r.X0, middle + 6), color);
-			dl->AddText(ImVec2(r.X0 + 9.0f, middle - ImGui::GetFontSize() * 0.5f), IM_COL32(205, 205, 205, 255), s.Asset.c_str());
+			dl->AddText(ImVec2(r.X0 + 9.0f, middle - ImGui::GetFontSize() * 0.5f), UI::Colors::TextPrimary().ToImU32(), s.Asset.c_str());
 			return;
 		}
 		ImU32 color = ColorOf(track.Type);
@@ -151,9 +151,9 @@ namespace Lunex {
 			}
 		}
 		// (seen too when its start is out of the view)
-		dl->AddText(ImVec2(std::max(r.X0, m_Canvas.X0) + 7.0f, middle - ImGui::GetFontSize() * 0.5f), missing ? IM_COL32(255, 150, 80, 255) : IM_COL32(240, 240, 240, track.Muted ? 120 : 255), label.c_str());
+		dl->AddText(ImVec2(std::max(r.X0, m_Canvas.X0) + 7.0f, middle - ImGui::GetFontSize() * 0.5f), missing ? UI::Colors::Warning().ToImU32() : IM_COL32(240, 240, 240, track.Muted ? 120 : 255), label.c_str());
 		dl->PopClipRect();
-		dl->AddRect(ImVec2(r.X0, r.Y0), ImVec2(r.X1, r.Y1), selected ? IM_COL32(255, 190, 60, 255) : IM_COL32(0, 0, 0, 160), 3.0f, 0, selected ? 1.6f : 1.0f);
+		dl->AddRect(ImVec2(r.X0, r.Y0), ImVec2(r.X1, r.Y1), selected ? UI::Colors::PrimaryHover().ToImU32() : IM_COL32(0, 0, 0, 160), 3.0f, 0, selected ? 1.6f : 1.0f);
 		if (selected) {
 			dl->AddCircleFilled(ImVec2(in, r.Y0 + 2.0f), 3.5f, IM_COL32(255, 255, 255, 255));
 			dl->AddCircleFilled(ImVec2(out, r.Y0 + 2.0f), 3.5f, IM_COL32(255, 255, 255, 255));
@@ -172,7 +172,7 @@ namespace Lunex {
 		const bool hovered = ImGui::IsItemHovered();
 		const ImVec2 mouse = ImGui::GetMousePos();
 
-		dl->AddRectFilled(ImVec2(area.X0, area.Y0), ImVec2(area.X1, area.Y1), IM_COL32(32, 32, 35, 255));
+		dl->AddRectFilled(ImVec2(area.X0, area.Y0), ImVec2(area.X1, area.Y1), UI::Colors::BgCard().ToImU32());
 		dl->PushClipRect(ImVec2(area.X0, area.Y0), ImVec2(area.X1, area.Y1), true);
 		const float end = ToX(m_Sequence->Length);
 
@@ -183,10 +183,10 @@ namespace Lunex {
 			const Rect r{ area.X0, area.Y0 + row.Y - m_ScrollY, area.X1, area.Y0 + row.Y - m_ScrollY + row.Height };
 			if (r.Y1 < area.Y0 || r.Y0 > area.Y1) continue;
 			if (hovered && r.Has(mouse)) over = &row;
-			dl->AddRectFilled(ImVec2(r.X0, r.Y0), ImVec2(r.X1, r.Y1 - 1.0f), row.What == Row::Kind::Binding ? IM_COL32(48, 48, 52, 255) : row.Track == m_Active ? IM_COL32(58, 50, 42, 255) : IM_COL32(38, 38, 42, 255));
+			dl->AddRectFilled(ImVec2(r.X0, r.Y0), ImVec2(r.X1, r.Y1 - 1.0f), row.What == Row::Kind::Binding ? UI::Colors::BgHover().ToImU32() : row.Track == m_Active ? UI::Colors::Selected().ToImU32() : UI::Colors::BgLight().ToImU32());
 		}
 		for (float f = 0.0f, step = m_Sequence->FrameRate; m_Zoom * step >= 14.0f && ToX(f) < area.X1; f += step)
-			if (ToX(f) >= area.X0) dl->AddLine(ImVec2(ToX(f), area.Y0), ImVec2(ToX(f), area.Y1), IM_COL32(255, 255, 255, 13));
+			if (ToX(f) >= area.X0) dl->AddLine(ImVec2(ToX(f), area.Y0), ImVec2(ToX(f), area.Y1), UI::Colors::TextPrimary().WithAlpha(13.0f / 255.0f).ToImU32());
 		if (end < area.X1) dl->AddRectFilled(ImVec2(std::max(end, area.X0), area.Y0), ImVec2(area.X1, area.Y1), IM_COL32(0, 0, 0, 90));
 		if (ToX(0.0f) > area.X0) dl->AddRectFilled(ImVec2(area.X0, area.Y0), ImVec2(ToX(0.0f), area.Y1), IM_COL32(0, 0, 0, 90));
 
@@ -276,8 +276,8 @@ namespace Lunex {
 		}
 		DragItems(area);
 		if (m_Drag == Drag::Box && m_DragMoved) {
-			dl->AddRectFilled(m_DragStart, mouse, IM_COL32(255, 190, 60, 25));
-			dl->AddRect(m_DragStart, mouse, IM_COL32(255, 190, 60, 150));
+			dl->AddRectFilled(m_DragStart, mouse, UI::Colors::PrimaryHover().WithAlpha(25.0f / 255.0f).ToImU32());
+			dl->AddRect(m_DragStart, mouse, UI::Colors::PrimaryHover().WithAlpha(150.0f / 255.0f).ToImU32());
 		}
 		dl->PopClipRect();
 

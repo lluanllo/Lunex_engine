@@ -223,6 +223,7 @@ namespace Lunex::Net {
 			TransportEvent e;
 			switch (event.type) {
 				case ENET_EVENT_TYPE_CONNECT: {
+					enet_peer_ping_interval(event.peer, 100);   // (it starts from a guess of half a second: soon the real one)
 					if (m_Server) {
 						const uint32_t number = m_NextPeer++;
 						event.peer->data = reinterpret_cast<void*>(static_cast<uintptr_t>(number));

@@ -31,6 +31,7 @@ namespace Lunex::Graph {
 			case PinType::Pose:    return "Pose";
 			case PinType::Transition: return "Transition";
 			case PinType::Behavior: return "Behavior";
+			case PinType::Sound: return "Sound";
 			default:               return "Any";
 		}
 	}
@@ -52,11 +53,13 @@ namespace Lunex::Graph {
 		if (s == "Pose") return PinType::Pose;
 		if (s == "Transition") return PinType::Transition;
 		if (s == "Behavior") return PinType::Behavior;
+		if (s == "Sound") return PinType::Sound;
 		return PinType::Any;
 	}
 
 	bool ArePinTypesCompatible(PinType from, PinType to) {
 		if (from == PinType::Flow || to == PinType::Flow || from == PinType::Behavior || to == PinType::Behavior) return from == to;
+		if (from == PinType::Sound || to == PinType::Sound) return from == to || from == PinType::Any || to == PinType::Any;
 		if (from == PinType::Pose || to == PinType::Pose || from == PinType::Transition || to == PinType::Transition)
 			return from == to || ((from == PinType::Any || to == PinType::Any) && from != PinType::Transition && to != PinType::Transition);
 		if (from == PinType::Any || to == PinType::Any) return true;
@@ -224,6 +227,7 @@ namespace Lunex::Graph {
 		node.Title = info->Title;
 		node.Position = position;
 		if (info->Build) info->Build(node);
+		if (info->Sockets) info->Sockets(node);
 		BuildBuiltinPins(node);
 		if (typeName == GroupType) {
 			node.Subgraph = CreateSubgraph();
@@ -645,6 +649,7 @@ namespace Lunex::Graph {
 				if (const Pin* before = FindPinByName(*old, p.Name); before && before->Type == p.Type) {
 					p.PinID = before->PinID;
 					p.DefaultValue = before->DefaultValue;
+					p.StringValue = before->StringValue;
 				}
 		node.Inputs = std::move(fresh.Inputs);
 		node.Outputs = std::move(fresh.Outputs);
@@ -847,7 +852,7 @@ namespace Lunex::Graph {
 		return { n[0].as<float>(), n[1].as<float>(), n[2].as<float>(), n[3].as<float>() };
 	}
 
-	void NodeGraph::Serialize(YAML::Emitter& out) const {
+	void NodeGraph::Serialize(YAML::Emitter& out, PropertyText property) const {
 		out << YAML::BeginMap;
 		out << YAML::Key << "NextID" << YAML::Value << (m_Counter ? *m_Counter : 1);
 
@@ -884,7 +889,7 @@ namespace Lunex::Graph {
 			out << YAML::Key << "Value" << YAML::Value; EmitVec4(out, n.Value);
 			if (!n.Properties.empty()) {
 				out << YAML::Key << "Properties" << YAML::Value << YAML::BeginMap;
-				for (const auto& [k, v] : n.Properties) out << YAML::Key << k << YAML::Value << v;
+				for (const auto& [k, v] : n.Properties) out << YAML::Key << k << YAML::Value << (property ? property(k, v) : v);
 				out << YAML::EndMap;
 			}
 			out << YAML::Key << "Pins" << YAML::Value << YAML::BeginSeq;
@@ -905,7 +910,7 @@ namespace Lunex::Graph {
 			out << YAML::EndSeq;
 			if (n.Subgraph) {
 				out << YAML::Key << "Subgraph" << YAML::Value;
-				n.Subgraph->Serialize(out);
+				n.Subgraph->Serialize(out, property);
 			}
 			out << YAML::EndMap;
 		}

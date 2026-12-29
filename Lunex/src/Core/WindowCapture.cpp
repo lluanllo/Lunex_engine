@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "Core/WindowCapture.h"
 
+#include "RHI/Vulkan/VulkanContext.h"
+
 #include <GLFW/glfw3.h>
 
 #ifdef _WIN32
@@ -21,6 +23,14 @@
 // Its own file: windows.h and the X11 headers bring macros (None, Status, Bool...) that clash elsewhere
 
 namespace Lunex {
+
+	void CaptureFrame(GLFWwindow* window, std::function<void(int width, int height, std::vector<uint8_t>&& rgba)> done) {
+		if (RHI::Vk::VulkanContext::IsActive() && RHI::Vk::VulkanContext::Get().IsFrameActive() && RHI::Vk::VulkanContext::Get().CaptureNextFrame(done)) return;
+		int width = 0, height = 0;
+		std::vector<uint8_t> rgba;
+		if (!CaptureWindow(window, width, height, rgba)) { width = height = 0; rgba.clear(); }
+		done(width, height, std::move(rgba));
+	}
 
 #ifdef _WIN32
 	bool CaptureWindow(GLFWwindow* glfwWindow, int& width, int& height, std::vector<uint8_t>& rgba) {

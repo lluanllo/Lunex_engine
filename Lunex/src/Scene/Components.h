@@ -14,13 +14,16 @@
 #include "Scene/Components/VolumeComponents.h"
 #include "Scene/Components/GasComponents.h"
 #include "Scene/Components/PhysicsComponents.h"
+#include "Scene/Components/CableComponent.h"
 #include "Scene/Components/ScriptComponents.h"
 #include "Scene/Components/AnimationComponents.h"
 #include "Scene/Components/ParticleComponents.h"
 #include "Scene/Components/DestructionComponents.h"
 #include "Scene/Components/SoftBodyComponents.h"
 #include "Scene/Components/WaterComponents.h"
+#include "Scene/Components/DecalComponent.h"
 #include "Scene/Components/ForceFieldComponent.h"
+#include "Scene/Components/PostProcessZoneComponent.h"
 #include "Scene/Components/LooseGroundComponent.h"
 #include "Scene/Components/StyleComponents.h"
 #include "Scene/Components/InterfaceComponents.h"
@@ -32,6 +35,7 @@
 #include "Scene/Components/CinematicComponents.h"
 #include "Scene/Components/AudioComponents.h"
 #include "Scene/Components/NetworkComponents.h"
+#include "Scene/Components/NatureComponents.h"
 
 namespace Lunex {
 
@@ -49,8 +53,8 @@ namespace Lunex {
 		MeshCollider3DComponent, CharacterController3DComponent,
 		MeshComponent, MaterialComponent, LightComponent, TextureComponent, ScriptComponent,
 		RelationshipComponent, EnvironmentComponent, AnimatorComponent, BoneAttachmentComponent, RigComponent, SkinWeightsComponent, ShapeKeysComponent, ArmatureComponent, GroupComponent,
-		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, RagdollComponent, DestructibleComponent, SoftBodyComponent, WaterComponent, ForceFieldComponent, LooseGroundComponent, RenderStyleComponent, UIElementComponent, UICanvasComponent,
+		ParticleSystemComponent, BlueprintComponent, ClothComponent, CableComponent, JointComponent, RagdollComponent, DestructibleComponent, SoftBodyComponent, WaterComponent, ForceFieldComponent, LooseGroundComponent, DecalComponent, RenderStyleComponent, PostProcessZoneComponent, UIElementComponent, UICanvasComponent,
 		GameplayTagsComponent, InteractableComponent, InteractorComponent, BehaviorTreeComponent, SequenceComponent, HiddenComponent, PrefabLinkComponent,
 		NavMeshVolumeComponent, NavModifierComponent, NavLinkComponent, NavObstacleComponent, NavAgentComponent, PerceptionComponent,
-		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, AudioParameterComponent, MusicComponent, NetworkObjectComponent, TextComponent, GeometryNodesComponent, TerrainComponent, VolumeComponent, GasDomainComponent, GasSourceComponent, CurveComponent, RouteComponent, FootstepsComponent>;
+		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, AudioParameterComponent, MusicComponent, NetworkObjectComponent, TextComponent, GeometryNodesComponent, NatureComponent, TerrainComponent, VolumeComponent, GasDomainComponent, GasSourceComponent, CurveComponent, RouteComponent, FootstepsComponent>;
 }

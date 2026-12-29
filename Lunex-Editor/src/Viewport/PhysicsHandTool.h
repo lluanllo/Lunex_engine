@@ -18,7 +18,7 @@ namespace Lunex {
 
 	class PhysicsHandTool {
 	public:
-		enum class Tool { Select, Grab, Push, Blast };
+		enum class Tool { Select, Grab, Push, Blast, Cut };
 
 		// Every frame inside the viewport window. `simulating`: the scene runs, seen from the editor's camera; `input`: the
 		// mouse is free and over the image
@@ -33,7 +33,7 @@ namespace Lunex {
 		// The mouse is over its bar
 		bool IsOver() const { return m_Over; }
 		// A click on the image is a blow, not a choice
-		bool TakesClicks() const { return m_Running && (m_Tool == Tool::Push || m_Tool == Tool::Blast); }
+		bool TakesClicks() const { return m_Running && (m_Tool == Tool::Push || m_Tool == Tool::Blast || m_Tool == Tool::Cut); }
 		// The transform gizmo is out of the way of the hand
 		bool HidesGizmo() const { return m_Running && m_Tool != Tool::Select; }
 

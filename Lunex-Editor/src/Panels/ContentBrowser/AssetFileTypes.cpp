@@ -35,6 +35,7 @@ namespace Lunex::AssetFileTypes {
 			{ { "SEQUENCE",  Icon::AssetAnimation,    Color(0.95f, 0.62f, 0.26f) }, { ".lusequence" } },
 			{ { "NAV MESH",  Icon::EntityMesh,        Color(0.20f, 0.80f, 0.45f) }, { ".lunav" } },
 			{ { "GEOMETRY",  Icon::EntityMesh,        Color(0.00f, 0.62f, 0.50f) }, { ".lugeo" } },
+			{ { "NATURE",    Icon::Child,             Color(0.36f, 0.72f, 0.28f) }, { ".lunature" } },
 			{ { "PARTICLES", Icon::EntityParticles,   Color(0.76f, 0.34f, 0.80f) }, { ".luparticle" } },
 			{ { "HDRI",      Icon::EntityEnvironment, Color(0.30f, 0.36f, 0.80f) }, { ".hdr", ".hdri", ".exr" } },
 			{ { "TEXTURE",   Icon::AssetImage,        Color(0.92f, 0.42f, 0.36f) }, { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".ktx", ".ktx2" } },
@@ -68,6 +69,7 @@ namespace Lunex::AssetFileTypes {
 			{ { "cinematic", "sequence", "cutscene" }, ".lusequence" },
 			{ { "data", "table" }, ".ludata" },
 			{ { "geometrynodes", "procedural" }, ".lugeo" },
+			{ { "nature", "plant", "tree", "rock", "vegetation", "foliage" }, ".lunature" },
 			{ { "particle", "vfx", "effect" }, ".luparticle" },
 			{ { "hdri", "skybox", "environment", "sky" }, ".hdr" },
 		};

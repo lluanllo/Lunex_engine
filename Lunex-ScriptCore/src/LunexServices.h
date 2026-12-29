@@ -170,6 +170,10 @@ namespace Lunex {
 		float (*GetDistance)(void* entity);                     // meters along the curve
 		float (*GetProgress)(void* entity);                     // 0..1
 		bool  (*PositionAt)(void* entity, float at, float* out);   // of its curve, or of the one of its route; at 0..1
+		bool  (*DirectionAt)(void* entity, float at, float* out);
+		bool  (*Closest)(void* entity, const float* to, float* at, float* point);
+		float (*Length)(void* entity);
+		void  (*SetPlace)(void* entity, float at);              // of a route in the mode Held
 	};
 
 	// "Lunex.Perception": what the Perception components see and hear
@@ -285,7 +289,7 @@ namespace Lunex {
 
 	// "Lunex.Water": WaterComponent, and the water of the scene at a point
 	struct WaterService {
-		enum Value { Speed = 0, Waves, WaveLength, Wind, Depth, Clarity, Turbulence, Radius, Density, Drag };
+		enum Value { Speed = 0, Waves, WaveLength, Wind, Depth, Clarity, Turbulence, Radius, Density, Drag, Sound, Flowing };   // Flowing: 0 or 1
 		struct Place { void* Entity; float Surface[3], Normal[3], Velocity[3]; float Under, Depth; };
 		uint32_t Size;
 		bool  (*Find)(const float* point, Place* place);
@@ -324,9 +328,23 @@ namespace Lunex {
 		void  (*Attach)(void* entity, int where, void* to, const char* bone);                  // where: 0 nothing, 1 bottom, 2 top, 3 around its point
 	};
 
+	// "Lunex.Cables": CableComponent
+	struct CableService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*Tie)(void* entity, bool end, void* to, const float* point);   // to: null, its own entity; point: in the space of `to`, null: the one it had
+		void  (*SetLoose)(void* entity, bool loose);
+		void  (*Cut)(void* entity, float at);                                 // 0..1 of its length
+		bool  (*IsCut)(void* entity);
+		bool  (*Point)(void* entity, float at, float* point);
+		void  (*SetLength)(void* entity, float metres);
+		float (*GetLength)(void* entity);
+		void  (*Push)(void* entity, const float* point, const float* speed, float radius);
+	};
+
 	// "Lunex.Fire": GasDomainComponent, GasSourceComponent and the particles that go with them
 	struct FireService {
-		enum Value { Brightness = 0, Light, SmokeDensity, Speed, Fuel, Smoke, Flow, Force };   // up to Speed, of the domain; the others, of the source of the entity
+		enum Value { Brightness = 0, Light, SmokeDensity, Speed, Fuel, Smoke, Flow, Force, Sound };   // up to Speed, of the domain; the others, of the source of the entity
 		enum Vector { Wind = 0, Tint, SmokeColor, Velocity };                                  // the same: Velocity is the source's
 		uint32_t Size;
 		bool  (*Has)(void* entity);
@@ -352,6 +370,39 @@ namespace Lunex {
 		bool  (*At)(const float* point, float* air, float* push);   // false: nothing blows nor pushes there
 	};
 
+	// "Lunex.PostZones": Post Process Zone components, the image settings of a place
+	struct PostZoneService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*SetEnabled)(void* entity, bool enabled);
+		bool  (*IsEnabled)(void* entity);
+		void  (*SetWeight)(void* entity, float weight);
+		float (*GetWeight)(void* entity);
+		bool  (*SetValue)(void* entity, const char* setting, const float* value);   // three numbers; false: no such setting
+		bool  (*Clear)(void* entity, const char* setting);                          // back to that of the project
+	};
+
+	// "Lunex.Decals": marks left on what is hit (bullet holes, blood, scorches), and Decal components
+	struct DecalService {
+		struct Mark {
+			const char* Material;                       // .lumat
+			float Point[3], Normal[3], Size[3];         // metres: width, depth, length
+			float Tint[4];                              // a: opacity
+			float Turn, Life, FadeOut;                  // radians; seconds (life 0: until there are too many)
+			int Order;
+			void* On;                                   // it goes with it; null: on what is still
+		};
+		uint32_t Size;
+		uint32_t (*Spawn)(const Mark* mark);           // a number for Remove; 0: no such material
+		void  (*Remove)(uint32_t id);
+		void  (*Clear)();
+		bool  (*Prepare)(const char* material);
+		bool  (*Has)(void* entity);
+		void  (*SetMaterial)(void* entity, const char* material);
+		void  (*SetTint)(void* entity, const float* rgba);
+		void  (*GetTint)(void* entity, float* rgba);
+	};
+
 	// "Lunex.LooseGround": snow, sand, ash and mud on the ground
 	struct LooseGroundService {
 		uint32_t Size;
@@ -359,6 +410,15 @@ namespace Lunex {
 		float (*Dig)(const float* point, float radius, float depth);                  // cubic metres that came out
 		bool  (*Pour)(const float* point, float radius, float volume);
 		void  (*SetFalls)(void* entity, float centimetres);                           // each minute
+	};
+
+	// "Lunex.Terrain": the sculpted ground
+	struct TerrainService {
+		uint32_t Size;
+		bool (*At)(const float* point, float* surface, float* normal, void** entity);   // false: no terrain under or over it
+		bool (*Dig)(const float* point, float radius, float depth);                     // these three: false, nothing changed
+		bool (*Smooth)(const float* point, float radius, float strength);
+		bool (*Level)(const float* point, float radius);
 	};
 
 	// "Lunex.Animators": the Animator and its animation graph
@@ -392,6 +452,8 @@ namespace Lunex {
 		// An entity that goes with a bone of another. offset and rotation null: it stays as it is now from the bone
 		bool  (*Attach)(void* what, void* entity, const char* bone, const float* offset, const float* rotation);   // false: no such bone
 		void  (*Release)(void* what);
+		void  (*SetSpeed)(void* entity, float speed);                          // 1: as it was made
+		float (*GetSpeed)(void* entity);
 	};
 
 	// "Lunex.Rigs": the Rig component (custom properties drive its drivers and constraints)
@@ -472,6 +534,19 @@ namespace Lunex {
 		float Wind[2] = { 12.0f, 4.0f };                                        // X and Z
 		float Shadow = 0.8f;
 	};
+	// Their color, and the light that is lost inside them
+	struct CloudLook {
+		float Color[3] = { 1.0f, 1.0f, 1.0f };
+		float Absorption = 0.35f;                                               // 0 snow white, 1 dark hearts and bases
+		float AbsorptionColor[3] = { 0.62f, 0.7f, 0.82f };                      // of the light that is left
+		float Variation = 0.4f;                                                 // from one cloud to another
+	};
+
+	// The lightning of the clouds
+	struct StormValues {
+		float Lightning = 0.0f;                                                 // strikes per minute, 0 to 40
+		float Power = 1.0f, Thunder = 1.0f;                                     // how bright, how loud
+	};
 
 	// "Lunex.World": the sky and the fog while the game runs (the scene's World is back when it stops)
 	struct WorldService {
@@ -491,6 +566,11 @@ namespace Lunex {
 		void  (*GetSunDirection)(float* xyz);                                   // toward the sun
 		void  (*GetClouds)(CloudValues* out);
 		void  (*SetClouds)(const CloudValues* clouds);
+		void  (*GetCloudLook)(CloudLook* out);
+		void  (*SetCloudLook)(const CloudLook* look);
+		void  (*GetStorm)(StormValues* out);
+		void  (*SetStorm)(const StormValues* storm);
+		void  (*StrikeLightning)(const float* xyz, float power);                // ends there; seen on this machine
 	};
 
 	// "Lunex.Settings": any option of the project settings by its path ("Section.Field",
@@ -873,6 +953,24 @@ namespace Lunex {
 			out = Vec3(o[0], o[1], o[2]);
 			return true;
 		}
+		// Which way it goes there (length 1)
+		bool DirectionAt(float at, Vec3& out, void* entity = nullptr) const {
+			float o[3] = {};
+			if (!m_T || !m_T->DirectionAt(Who(entity), at, o)) return false;
+			out = Vec3(o[0], o[1], o[2]);
+			return true;
+		}
+		// The point of the curve closest to `to`, and where it is (0..1)
+		bool Closest(const Vec3& to, float& at, Vec3& point, void* entity = nullptr) const {
+			const float i[3] = { to.x, to.y, to.z };
+			float o[3] = {};
+			if (!m_T || !m_T->Closest(Who(entity), i, &at, o)) return false;
+			point = Vec3(o[0], o[1], o[2]);
+			return true;
+		}
+		float GetLength(void* entity = nullptr) const               { return m_T ? m_T->Length(Who(entity)) : 0.0f; }   // meters
+		// Where a route in the mode Held keeps it: a lift, a train, a camera on a rail
+		void SetPlace(float at, void* entity = nullptr)             { if (m_T) m_T->SetPlace(Who(entity), at); }
 
 	private:
 		void* Who(void* entity) const { return entity ? entity : m_Self; }
@@ -1158,7 +1256,11 @@ namespace Lunex {
 		void SetWind(float degrees)      { Set(WaterService::Wind, degrees); }
 		void SetClarity(float metres)    { Set(WaterService::Clarity, metres); }
 		void SetTurbulence(float amount) { Set(WaterService::Turbulence, amount); }
-		void SetRadius(float metres)     { Set(WaterService::Radius, metres); }      // of a jet
+		void SetRadius(float metres)     { Set(WaterService::Radius, metres); }      // of a jet; how thick a spill is
+		// The tap of a jet or of a spill. What already came out goes on
+		void SetFlowing(bool open)       { Set(WaterService::Flowing, open ? 1.0f : 0.0f); }
+		bool IsFlowing() const           { return Get(WaterService::Flowing) > 0.5f; }
+		void SetSound(float volume)      { Set(WaterService::Sound, volume); }      // 0 silent, 1 as it is
 		void SetDensity(float density)   { Set(WaterService::Density, density); }
 		void SetColor(const Vec3& color) { const float c[3] = { color.x, color.y, color.z }; if (m_T) m_T->SetColor(m_E, c); }
 
@@ -1233,6 +1335,36 @@ namespace Lunex {
 		void* m_E;
 	};
 
+	// cable.Cut(0.5f), cable.TieEnd(crate), cable.SetLength(cable.GetLength() - 0.5f * dt)...
+	class CableAPI {
+	public:
+		CableAPI(const CableService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		// Its beginning and its end to an entity, at a point in the space of that one; null: to its own entity
+		void TieStart(void* to, const Vec3& point = {}) { const float p[3] = { point.x, point.y, point.z }; if (m_T) m_T->Tie(m_E, false, to, p); }
+		void TieEnd(void* to, const Vec3& point = {})   { const float p[3] = { point.x, point.y, point.z }; if (m_T) m_T->Tie(m_E, true, to, p); }
+		// Nothing holds its end any more
+		void LetGo()                        { if (m_T) m_T->SetLoose(m_E, true); }
+		// In two, at a part of its length (0 to 1): each hangs from its end, and what it held falls
+		void Cut(float at = 0.5f)           { if (m_T) m_T->Cut(m_E, at); }
+		bool IsCut() const                  { return m_T && m_T->IsCut(m_E); }
+		// Where it is, at a part of its length
+		Vec3 PointAt(float at) const        { float p[3] = { 0.0f, 0.0f, 0.0f }; if (m_T) m_T->Point(m_E, at, p); return { p[0], p[1], p[2] }; }
+		// Winds it in or lets it out: a crane, a grappling hook
+		void SetLength(float metres)        { if (m_T) m_T->SetLength(m_E, metres); }
+		float GetLength() const             { return m_T ? m_T->GetLength(m_E) : 0.0f; }
+		// Speed (m/s) for the rope near a point of the world
+		void Push(const Vec3& point, const Vec3& speed, float radius = 0.3f) {
+			const float p[3] = { point.x, point.y, point.z }, v[3] = { speed.x, speed.y, speed.z };
+			if (m_T) m_T->Push(m_E, p, v, radius);
+		}
+
+	private:
+		const CableService* m_T;
+		void* m_E;
+	};
+
 	// fire.Start() lights the fire (or sets off the explosion) of this entity and of what hangs from it, fire.Stop()...
 	class FireAPI {
 	public:
@@ -1264,6 +1396,8 @@ namespace Lunex {
 		void SetFlow(float value)           { Set(FireService::Flow, value); }
 		// N s that it pushes bodies with each time it starts
 		void SetForce(float value)          { Set(FireService::Force, value); }
+		// How loud its fire, or its bang, is: 0 silent, 1 as it is
+		void SetSound(float volume)         { Set(FireService::Sound, volume); }
 		void SetVelocity(const Vec3& speed) { Put(FireService::Velocity, speed); }
 
 	private:
@@ -1272,6 +1406,33 @@ namespace Lunex {
 		void Put(int which, const Vec3& v)  { const float a[3] = { v.x, v.y, v.z }; if (m_T) m_T->SetVector(m_E, which, a); }
 		const FireService* m_T;
 		void* m_E;
+	};
+
+	class TerrainAPI {
+	public:
+		TerrainAPI(const TerrainService* table = nullptr) : m_T(table) {}
+
+		// The height of the ground at a point (its Y in the world); `none` where there is no terrain
+		float HeightAt(const Vec3& point, float none = 0.0f) const { Vec3 surface, normal; return At(point, surface, normal) ? surface.y : none; }
+		// Its surface under or over a point, where it faces, and which terrain it is
+		bool At(const Vec3& point, Vec3& surface, Vec3& normal, void** entity = nullptr) const {
+			const float p[3] = { point.x, point.y, point.z };
+			float s[3] = {}, n[3] = { 0.0f, 1.0f, 0.0f };
+			const bool any = m_T && m_T->At(p, s, n, entity);
+			surface = Vec3(s[0], s[1], s[2]);
+			normal = Vec3(n[0], n[1], n[2]);
+			return any;
+		}
+		// While the game runs. In a multiplayer game the server does it, on a terrain with a Network Object, and everybody
+		// sees it. False: there is no terrain there, or another machine decides
+		// A hole with its rim; a negative depth, a mound
+		bool Dig(const Vec3& point, float radius, float depth) { const float p[3] = { point.x, point.y, point.z }; return m_T && m_T->Dig(p, radius, depth); }
+		bool Smooth(const Vec3& point, float radius, float strength = 0.5f) { const float p[3] = { point.x, point.y, point.z }; return m_T && m_T->Smooth(p, radius, strength); }
+		// Flat, at the height of the point
+		bool Level(const Vec3& point, float radius) { const float p[3] = { point.x, point.y, point.z }; return m_T && m_T->Level(p, radius); }
+
+	private:
+		const TerrainService* m_T;
 	};
 
 	class LooseGroundAPI {
@@ -1298,6 +1459,71 @@ namespace Lunex {
 
 	private:
 		const LooseGroundService* m_T;
+		void* m_E;
+	};
+
+	// How a mark is left. What is not said: turned at random, forever, on whatever is still
+	struct DecalMark {
+		void* On = nullptr;            // what was hit, if it moves: the mark goes with it, and nothing else gets it
+		float Length = 0.0f, Depth = 0.0f;   // metres; 0: as long as wide, and as deep as half of that
+		float Turn = -1000.0f;         // degrees around the normal; not said: any
+		float Life = 0.0f;             // seconds; 0: until there are more than 1024 marks
+		float FadeOut = 1.0f;          // the last of those seconds
+		Vec3 Color{ 1.0f, 1.0f, 1.0f };
+		float Opacity = 1.0f;
+		int Order = 0;                 // the higher ones over the others
+	};
+
+	class DecalsAPI {
+	public:
+		DecalsAPI(const DecalService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		// decals.Spawn("Materials/Decals/BulletHole.lumat", hit.Point, hit.Normal, 0.14f). Returns a number for Remove (0: no such material)
+		uint32_t Spawn(const std::string& material, const Vec3& point, const Vec3& normal, float width, const DecalMark& how = {}) {
+			if (!m_T) return 0;
+			static uint32_t s_Seed = 1;
+			s_Seed = s_Seed * 1664525u + 1013904223u;
+			DecalService::Mark m{ material.c_str(), { point.x, point.y, point.z }, { normal.x, normal.y, normal.z },
+				{ width, how.Depth > 0.0f ? how.Depth : width * 0.5f, how.Length > 0.0f ? how.Length : width }, { how.Color.x, how.Color.y, how.Color.z, how.Opacity },
+				how.Turn > -999.0f ? how.Turn * 0.01745329f : static_cast<float>(s_Seed >> 8) * 3.745e-7f, how.Life, how.FadeOut, how.Order, how.On };
+			return m_T->Spawn(&m);
+		}
+		void Remove(uint32_t mark)                       { if (m_T) m_T->Remove(mark); }
+		void Clear()                                     { if (m_T) m_T->Clear(); }
+		// Loads a material before the first mark that needs it (in Start)
+		bool Prepare(const std::string& material)        { return m_T && m_T->Prepare(material.c_str()); }
+
+		// The Decal component of this entity
+		bool Exists() const                              { return m_T && m_T->Has(m_E); }
+		void SetMaterial(const std::string& path)        { if (m_T) m_T->SetMaterial(m_E, path.c_str()); }
+		void SetColor(const Vec3& color)                 { float c[4]; if (Tint(c)) { c[0] = color.x; c[1] = color.y; c[2] = color.z; m_T->SetTint(m_E, c); } }
+		void SetOpacity(float opacity)                   { float c[4]; if (Tint(c)) { c[3] = opacity; m_T->SetTint(m_E, c); } }
+		float GetOpacity() const                         { float c[4]; return Tint(c) ? c[3] : 0.0f; }
+
+	private:
+		bool Tint(float* c) const { if (!Exists()) return false; m_T->GetTint(m_E, c); return true; }
+		const DecalService* m_T;
+		void* m_E;
+	};
+
+	// postZone.SetWeight(hurt), postZone.Set("Saturation", 0.2f)
+	class PostZoneAPI {
+	public:
+		PostZoneAPI(const PostZoneService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const             { return m_T && m_T->Has(m_E); }
+		void SetEnabled(bool enabled)   { if (m_T) m_T->SetEnabled(m_E, enabled); }
+		bool IsEnabled() const          { return m_T && m_T->IsEnabled(m_E); }
+		void SetWeight(float weight)    { if (m_T) m_T->SetWeight(m_E, weight); }   // how much of it the image takes, 0 to 1
+		float GetWeight() const         { return m_T ? m_T->GetWeight(m_E) : 0.0f; }
+		// By the name in the project settings: Exposure, Saturation, BloomIntensity, EnableVignette (0 or 1)...
+		bool Set(const char* setting, float value)       { return Put(setting, value, value, value); }
+		bool Set(const char* setting, const Vec3& color) { return Put(setting, color.x, color.y, color.z); }
+		bool Clear(const char* setting)                  { return m_T && m_T->Clear(m_E, setting); }
+
+	private:
+		bool Put(const char* setting, float x, float y, float z) { const float v[3] = { x, y, z }; return m_T && m_T->SetValue(m_E, setting, v); }
+		const PostZoneService* m_T;
 		void* m_E;
 	};
 
@@ -1437,6 +1663,9 @@ namespace Lunex {
 		}
 		bool Attach(void* what, const char* bone) { return Has(&AnimatorService::Attach) && m_T->Attach(what, m_E, bone, nullptr, nullptr); }
 		void Release(void* what) { if (Has(&AnimatorService::Release)) m_T->Release(what); }
+		// Of all it plays. 1: as it was made
+		void SetSpeed(float speed) { if (Has(&AnimatorService::SetSpeed)) m_T->SetSpeed(m_E, speed); }
+		float GetSpeed() const { return Has(&AnimatorService::GetSpeed) ? m_T->GetSpeed(m_E) : 1.0f; }
 
 	private:
 		// Fields added after the first version: older engines have a smaller table
@@ -1568,6 +1797,13 @@ namespace Lunex {
 		bool IsNight() const                { return GetSunDirection().y < 0.0f; }
 		CloudValues GetClouds() const       { CloudValues c; if (m_T) m_T->GetClouds(&c); return c; }
 		void SetClouds(const CloudValues& c) { if (m_T) m_T->SetClouds(&c); }
+		CloudLook GetCloudLook() const      { CloudLook c; if (m_T) m_T->GetCloudLook(&c); return c; }
+		void SetCloudLook(const CloudLook& c) { if (m_T) m_T->SetCloudLook(&c); }
+		// The storm of the clouds, and one lightning that ends at a point, whatever the storm does. The thunder comes by itself,
+		// as late as it is far. They need the Volumetric Clouds of the World (Vulkan)
+		StormValues GetStorm() const        { StormValues s; if (m_T) m_T->GetStorm(&s); return s; }
+		void SetStorm(const StormValues& s) { if (m_T) m_T->SetStorm(&s); }
+		void StrikeLightning(const Vec3& at, float power = 1.0f) { const float p[3] = { at.x, at.y, at.z }; if (m_T) m_T->StrikeLightning(p, power); }
 
 	private:
 		const WorldService* m_T;
@@ -1787,6 +2023,10 @@ namespace Lunex {
 		int   (*GetFoundGames)(NetworkGameDesc* out, int max);  // how many there are
 		bool  (*JoinFoundGame)(int index);
 		uint32_t (*GetCorrections)();
+		// An explosion on every machine; the past of a player for the queries of the server
+		void  (*Explode)(const float* center, float radius, float force, float upwards);
+		float (*BeginRewind)(uint32_t player);
+		void  (*EndRewind)();
 	};
 
 	// net.Host(7777), net.Join("192.168.1.20"), net.Spawn("Prefabs/Player.luprefab", where, player)...
@@ -1898,6 +2138,26 @@ namespace Lunex {
 		// Moves of this machine's objects the server refused (Max Speed) and put back
 		uint32_t GetCorrections() const       { return m_T ? m_T->GetCorrections() : 0; }
 
+		// With authority: bodies, destructibles, soft bodies, water and snow, on every machine
+		void Explode(const Vec3& center, float radius, float force, float upwards = 0.0f) {
+			const float c[3] = { center.x, center.y, center.z };
+			if (Has(&NetworkService::Explode)) m_T->Explode(c, radius, force, upwards);
+		}
+		// Server: the shared objects back to where that player saw them when it shot (its ping and the
+		// interpolation), while this lives. auto past = net.Rewind(shooter); if (Raycast(...)) ...
+		class Past {
+		public:
+			Past(const NetworkService* table, uint32_t player) : m_T(table), Seconds(table ? table->BeginRewind(player) : 0.0f) {}
+			~Past() { if (m_T) m_T->EndRewind(); }
+			Past(const Past&) = delete;
+			Past& operator=(const Past&) = delete;
+		private:
+			const NetworkService* m_T;
+		public:
+			const float Seconds;
+		};
+		Past Rewind(uint32_t player) const { return Past(Has(&NetworkService::BeginRewind) ? m_T : nullptr, player); }
+
 		struct Stats { float SentKBs = 0, ReceivedKBs = 0, PingMs = 0; int Objects = 0, Dropped = 0, Players = 0; };
 		Stats GetStats() const {
 			Stats s;
@@ -1910,6 +2170,10 @@ namespace Lunex {
 		}
 
 	private:
+		// Fields added after the first version: older engines have a smaller table
+		template<typename F> bool Has(F NetworkService::* field) const {
+			return m_T && reinterpret_cast<const char*>(&(m_T->*field)) + sizeof(F) <= reinterpret_cast<const char*>(m_T) + m_T->Size && m_T->*field;
+		}
 		const NetworkService* m_T;
 		void* m_Self;
 	};

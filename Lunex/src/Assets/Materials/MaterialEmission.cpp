@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialEmission.h"
+#include "Project/Project.h"
 
 #include "MaterialAsset.h"
 #include "MaterialGraphCompiler.h"
@@ -147,7 +148,8 @@ namespace Lunex {
 		}
 	}
 
-	Ref<const EmissionMap> MaterialEmission::ImageMap(const std::string& path, const glm::vec3& scale, const glm::vec4& uvTilingOffset) {
+	Ref<const EmissionMap> MaterialEmission::ImageMap(const std::string& stored, const glm::vec3& scale, const glm::vec4& uvTilingOffset) {
+		const std::string path = Project::ResolveAssetPath(stored).string();
 		struct Key {
 			std::string Path; glm::vec3 Scale; glm::vec4 UV;
 			bool operator==(const Key&) const = default;

@@ -109,6 +109,8 @@ namespace Lunex::Cinematics {
 		static Ref<Sequence> Load(const std::filesystem::path& path);
 		// Cached by path, read again when the file changes
 		static Ref<Sequence> GetOrLoad(const std::filesystem::path& path);
+		// The changes made here are thrown away: the next GetOrLoad reads the file
+		void Forget() { m_LoadedTime = {}; }
 		static Ref<Sequence> CreateNew(const std::filesystem::path& path);
 
 	private:

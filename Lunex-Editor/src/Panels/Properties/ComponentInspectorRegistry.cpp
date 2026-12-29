@@ -30,8 +30,9 @@ namespace Lunex {
 				// (what makes its own mesh goes over it)
 				Entry<TerrainComponent>("Terrain", DrawTerrain, "Ground to sculpt and paint"),
 				Entry<LooseGroundComponent>("Loose Ground", DrawLooseGround, "Snow, sand, ash or mud that keeps the prints of what touches it"),
-				Entry<WaterComponent>("Water", DrawWater, "A lake, a river along a curve or a jet"),
+				Entry<WaterComponent>("Water", DrawWater, "A lake, a river, a jet, or a spill along a curve"),
 				Entry<ClothComponent>("Cloth", DrawCloth, "A flag or a curtain"),
+				Entry<CableComponent>("Cable", DrawCable, "A rope or a wire that hangs between two things and can hold them"),
 				Entry<MeshComponent>("Mesh Renderer", DrawMesh, "A 3D model and its material"),
 				Entry<MaterialComponent>("Material", DrawMaterial, nullptr),   // comes with the mesh
 				Entry<LightComponent>("Light", DrawLight, "Sun, bulb or torch"),
@@ -39,6 +40,7 @@ namespace Lunex {
 				Entry<SpriteRendererComponent>("Sprite Renderer", DrawSpriteRenderer, "A picture in the world"),
 				Entry<CircleRendererComponent>("Circle Renderer", DrawCircleRenderer, "A disc or a ring"),
 				Entry<TextComponent>("Text", DrawTextRenderer, "Letters in the world"),
+				Entry<NatureComponent>("Nature", DrawNature, "A plant, a rock or a crystal made in the Nature panel"),
 				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes, "Makes or changes the mesh with nodes"),
 				Entry<VolumeComponent>("Volume", DrawVolume, "Fog or smoke inside a box"),
 				Entry<GasDomainComponent>("Gas Domain", DrawGasDomain, "The box where fire and smoke are simulated"),
@@ -77,6 +79,7 @@ namespace Lunex {
 				// Network
 				Entry<NetworkObjectComponent>("Network Object", DrawNetworkObject, "The same for every player of the match"),
 				// Interface
+				Entry<DecalComponent>("Decal", DrawDecal, "A material painted over what is there: stains, cracks, signs"),
 				Entry<UIElementComponent>("UI Element", DrawUIElement, "A button, a text, a picture on the screen"),
 				Entry<UICanvasComponent>("UI Canvas", DrawUICanvas, "How a group of elements fits the screen"),
 				// Physics
@@ -91,6 +94,7 @@ namespace Lunex {
 				Entry<JointComponent>("Joint", DrawJoint, "Ties it to another body: hinge, spring, rope"),
 				Entry<ForceFieldComponent>("Force Field", DrawForceField, "Wind, magnets, whirlwinds and pushes on all that moves"),
 				Entry<DestructibleComponent>("Destructible", DrawDestructible, "Breaks into pieces where it is hit"),
+				Entry<PostProcessZoneComponent>("Post Process Zone", DrawPostProcessZone, "Exposure, colour and effects of the image in a place"),
 				Entry<RenderStyleComponent>("Render Style", DrawRenderStyle, "The look of the scene: your own light and effects over the image"),
 				Entry<SoftBodyComponent>("Soft Body", DrawSoftBody, "Gives way and comes back: jelly, a cushion, a tyre"),
 				Entry<RagdollComponent>("Ragdoll", DrawRagdoll, "The skeleton falls as a body"),

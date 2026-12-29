@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ShaderBindingTable.h"
+#include "MaterialPipelineCompiler.h"
 
 #include "Renderer/Vulkan/PathTracer/Core/RayTracingFunctions.h"
 #include "Renderer/Vulkan/PathTracer/TraceGpuTypes.h"
@@ -12,7 +13,8 @@
 
 namespace Lunex::PathTrace {
 
-	bool PipelineVariant::MakeTable(VkPipeline pipeline, uint32_t materials) {
+	bool PipelineVariant::MakeTable(VkPipeline pipeline, const std::vector<uint64_t>& keys) {
+		const uint32_t materials = static_cast<uint32_t>(keys.size());
 		auto& ctx = VulkanContext::Get();
 		const VkDevice dev = ctx.GetDevice();
 		const auto& props = ctx.GetRayTracingProperties();
@@ -41,7 +43,7 @@ namespace Lunex::PathTrace {
 		SBT = Upload(table.data(), table.size(), VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR);
 		const VkDeviceAddress start = SBT.Address;   // buffers are aligned to 256
 		VkStridedDeviceAddressRegionKHR* raygens[] = { &Raygen, &RaygenCache, &RaygenCaustics, &RaygenDirect, &RaygenReuse, &RaygenFirst, &RaygenNext, &RaygenOpacity,
-			&RaygenVisible, &RaygenRest, &RaygenChain, &RaygenJobs, &RaygenOne, &RaygenHit, &RaygenWaveJobs, &RaygenProbe, &RaygenAir };
+			&RaygenVisible, &RaygenRest, &RaygenChain, &RaygenJobs, &RaygenOne, &RaygenHit, &RaygenWaveJobs, &RaygenProbe, &RaygenAir, &RaygenReflection };
 		static_assert(sizeof(raygens) / sizeof(raygens[0]) == kBaseGroups - 2);
 		for (uint32_t i = 0; i < kBaseGroups - 2; i++) *raygens[i] = { start + i * oneRaygen, oneRaygen, oneRaygen };
 		Miss = { start + raygenSize, stride, missSize };
@@ -51,7 +53,7 @@ namespace Lunex::PathTrace {
 			// State saved around every trace call: what really costs (see PHOTON notes)
 			VkDeviceSize chit = 0, call = 0;
 			for (uint32_t i = 0; i < materials; i++) {
-				chit = std::max(chit, Ext.StackSize(dev, pipeline, kBaseGroups + 3 * i, VK_SHADER_GROUP_SHADER_CLOSEST_HIT_KHR));
+				if (!MaterialPipelineCompiler::IsDecal(keys[i])) chit = std::max(chit, Ext.StackSize(dev, pipeline, kBaseGroups + 3 * i, VK_SHADER_GROUP_SHADER_CLOSEST_HIT_KHR));
 				call = std::max(call, Ext.StackSize(dev, pipeline, kBaseGroups + 3 * i + 2, VK_SHADER_GROUP_SHADER_GENERAL_KHR));
 			}
 			LNX_LOG_INFO("Path tracer stack: ray generation {0}, cache {1}, closest hit {2}, callable {3} bytes ({4} materials)", Ext.StackSize(dev, pipeline, 0, VK_SHADER_GROUP_SHADER_GENERAL_KHR),

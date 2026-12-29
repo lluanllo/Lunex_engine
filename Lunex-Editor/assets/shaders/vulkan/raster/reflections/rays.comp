@@ -1,0 +1,53 @@
+// Compute:
+// The ray each texel of the reflections sends: a direction of the lobe of its surface (GGX, only the normals that are seen:
+// Heitz 2018), another one every frame. None where the screen-space reflections found it already.
+// MIRROR: a surface of its own images (water), whose rays go straight
+#include "../lib/frame.glsl"
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+vec3 SampleLobe(vec3 N, vec3 V, float rough, vec2 u) {
+#ifdef MIRROR
+	return reflect(-V, N);
+#endif
+	if (rough < 0.05) return reflect(-V, N);
+	vec3 T = normalize(cross(abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), N)), B = cross(N, T);
+	float a = rough * rough;
+	vec3 v = normalize(vec3(a * dot(V, T), a * dot(V, B), max(dot(V, N), 1e-3)));
+	vec3 t1 = v.z < 0.9999 ? normalize(cross(vec3(0.0, 0.0, 1.0), v)) : vec3(1.0, 0.0, 0.0), t2 = cross(v, t1);
+	// (the tails of the lobe are left out: they bring most of the noise)
+	float r = sqrt(u.x * 0.92), phi = 6.2831853 * u.y, p1 = r * cos(phi), p2 = r * sin(phi), s = 0.5 * (1.0 + v.z);
+	p2 = mix(sqrt(max(1.0 - p1 * p1, 0.0)), p2, s);
+	vec3 h = p1 * t1 + p2 * t2 + sqrt(max(1.0 - p1 * p1 - p2 * p2, 0.0)) * v;
+	h = normalize(vec3(a * h.x, a * h.y, max(h.z, 1e-4)));
+	return reflect(-V, T * h.x + B * h.y + N * h.z);
+}
+
+void main() {
+	ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(at, C.Size.xy))) return;
+	int i = at.y * C.Size.x + at.x;
+	ivec2 px = FullPixel(at);
+	float depth = texelFetch(tDepth, px, 0).r;
+	vec4 nr = texelFetch(tNormalRough, px, 0);
+#ifdef MIRROR
+	vec3 weight = vec3(1.0);
+#else
+	vec3 weight = texelFetch(tSpecular, px, 0).rgb;
+#endif
+	float found = C.Look.w > 0.5 ? textureLod(tScreen, (vec2(px) + 0.5) / vec2(textureSize(tDepth, 0)), 0.0).a : 0.0;
+	RR[i].Rough = -1.0;
+	if (depth >= 1.0 || dot(nr.xyz, nr.xyz) < 0.01 || TracedShare(nr.a) <= 0.0 || max(weight.r, max(weight.g, weight.b)) < 0.002 || found > 0.97) return;
+	vec3 P = WorldOf(px, depth), V = ViewDir(P), N = normalize(nr.xyz);
+	// Interleaved gradient noise, moved along two irrational steps
+	vec2 q = vec2(at) + 5.588238 * float(C.Size.w & 63);
+	vec2 u = vec2(fract(52.9829189 * fract(dot(q, vec2(0.06711056, 0.00583715)))), fract(52.9829189 * fract(dot(q.yx + 17.3, vec2(0.06711056, 0.00583715)))));
+	vec3 d = SampleLobe(N, V, nr.a, u);
+	float below = dot(d, N);
+	if (below < 0.01) d = normalize(d + N * (0.01 - below));
+	float away = distance(P, F.CamPos.xyz);
+	RR[i].O = P + N * (0.002 + away * 5e-4);   // (what the depth can tell far away)
+	RR[i].D = Oct(d);
+	RR[i].Rough = nr.a;
+	RR[i].Seed = uint(C.Size.w);
+}

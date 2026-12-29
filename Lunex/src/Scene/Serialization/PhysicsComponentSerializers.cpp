@@ -274,6 +274,16 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Cable() {
+		return ComponentSerializer::For<CableComponent>("CableComponent",
+			[](YAML::Emitter& out, const CableComponent& c) { LNX_CABLE_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "CableComponent";
+				auto& c = entity.AddOrReplaceComponent<CableComponent>();
+				LNX_CABLE_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
 	ComponentSerializer Destructible() {
 		return ComponentSerializer::For<DestructibleComponent>("DestructibleComponent",
 			[](YAML::Emitter& out, const DestructibleComponent& c) {
@@ -299,6 +309,7 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "WaterComponent";
 				auto& c = entity.AddOrReplaceComponent<WaterComponent>();
+				c.Sound = 0.0f;   // (scenes from before it had one sound as they did)
 				YamlFields::ReadEnum(node, "Kind", c.Kind);
 				LNX_WATER_FIELDS(LNX_YAML_READ_FIELD)
 			});
@@ -331,6 +342,19 @@ namespace Lunex::ComponentSerializers::Entries {
 				auto& c = entity.AddOrReplaceComponent<LooseGroundComponent>();
 				YamlFields::ReadEnum(node, "Kind", c.Kind);
 				LNX_LOOSE_GROUND_FIELDS(LNX_YAML_READ_FIELD)
+				if (!node["Lumps"]) {   // (saved before it had them)
+					LooseGroundComponent like;
+					ApplyLooseGroundPreset(like, LooseGroundPresetLike(c));
+					c.Lumps = like.Lumps;
+					c.LumpSize = like.LumpSize;
+					c.LumpsStay = like.LumpsStay;
+				}
+				if (!node["Drifts"]) {
+					LooseGroundComponent like;
+					ApplyLooseGroundPreset(like, LooseGroundPresetLike(c));
+					c.WindFrom = like.WindFrom;
+					c.Drifts = like.Drifts;
+				}
 			});
 	}
 

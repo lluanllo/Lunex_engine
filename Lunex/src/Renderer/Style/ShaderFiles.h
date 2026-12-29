@@ -26,7 +26,7 @@ namespace Lunex {
 		const std::filesystem::path& Path() const { return m_Path; }
 		// The last version that compiles; null when there has been none
 		std::shared_ptr<const ShaderCode> Good() const { std::scoped_lock lock(m_Mutex); return m_Good; }
-		// As it is on disk, with its errors: for the inspector and the code editor
+		// As it is on disk, with its errors: for the inspector
 		std::shared_ptr<const ShaderCode> Last() const { std::scoped_lock lock(m_Mutex); return m_Last; }
 		const std::vector<ShaderMessage>& Errors() const { return m_Errors; }
 		bool Checking() const { return m_Pending != nullptr; }
@@ -35,7 +35,7 @@ namespace Lunex {
 	private:
 		friend class ShaderFiles;
 		void Look();                      // has the file changed? has its check ended?
-		void Take(Checked&& result, bool tell = true);
+		void Take(Checked&& result);
 
 		struct Pending;
 		std::filesystem::path m_Path;
@@ -57,9 +57,6 @@ namespace Lunex {
 		static void Update();
 		// Now, for one that has just been written
 		static void Update(const std::string& path);
-		// A text that is not saved yet, checked: it is drawn with until the file changes or is read again
-		static void Show(const std::string& path, ShaderFile::Checked&& unsaved);
-		static void Reload(const std::string& path);
 		static void Clear();              // another project
 
 		// Reads and compiles a text, as the renderers will. From any thread

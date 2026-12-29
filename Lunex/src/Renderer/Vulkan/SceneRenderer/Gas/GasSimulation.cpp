@@ -3,6 +3,7 @@
 
 #include "Core/JobSystem/JobSystem.h"
 #include "Log/Log.h"
+#include "Renderer/Style/StyleSource.h"
 #include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/SmokeShadowMap.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
@@ -25,6 +26,9 @@ namespace Lunex::VulkanScene {
 		constexpr uint64_t kForgetAfter = 300;   // frames without being gathered
 		constexpr float kShortest = 1.0f / 90.0f, kLongest = 1.0f / 40.0f;   // seconds of a step
 		constexpr float kUnseen = 1.0f / 33.0f;  // of one that is out of the view: about half as many
+		// What looks small burns as well with half the steps. They take turns, so that they do not all fall in the same frame
+		constexpr float kSmall = 0.3f, kSmallPace = 1.0f / 50.0f;
+		constexpr uint64_t kRelight = 8;         // frames without a step until its light is worked out again
 		constexpr float kJump = 60.0f;           // m/s: what goes faster was put somewhere else
 		constexpr int kSmooth = 2, kSmoothCoarsest = 10;
 
@@ -35,8 +39,13 @@ namespace Lunex::VulkanScene {
 
 		struct GasPush { glm::ivec4 P, Q; };
 
+		float NoiseSeed(const GasDomain& domain) { return static_cast<float>(domain.Id % 64) * 7.31f; }
+
 		// Work groups of `side` over `size`
 		glm::ivec3 Groups(const glm::ivec3& size, int side = 4) { return (size + side - 1) / side; }
+
+		// The path tracer reads the gas of the last frame
+		VkPipelineStageFlags2 Tracing() { return VulkanContext::Get().HasRayTracing() ? VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR : 0; }
 
 		void Between(VkCommandBuffer cmd) { GpuBarrier(cmd, kCompute, kShader, kCompute | kIndirect, kShader | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT); }
 	}
@@ -113,7 +122,8 @@ namespace Lunex::VulkanScene {
 		for (int i = 0; i < 3; i++) ok = ok && image(v.Glow[i], grid.Level(i + 1));
 		if (!ok) { LNX_LOG_ERROR("Gas: no memory for a domain of {0} x {1} x {2} voxels", grid.Voxels().x, grid.Voxels().y, grid.Voxels().z); return false; }
 		v.Bricks = CreateBuffer(kBrickHeader + 3 * sizeof(uint32_t) * grid.BrickCount(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-			VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | (VulkanContext::Get().HasRayTracing() ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0),
+			VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 		if (!v.Bricks.Memory.IsValid()) return false;
 		for (Buffer& b : v.Readback) b = CreateHostBuffer(kBrickHeader, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 		return true;
@@ -407,12 +417,14 @@ namespace Lunex::VulkanScene {
 		const VkCommandBuffer cmd = pc.Cmd;
 		pc.Frame.Gas.Ensure(static_cast<VkDeviceSize>(kGasDomainStride) * domains.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		// (the last view, or frame, may still be reading)
-		GpuBarrier(cmd, kFragment | kCompute | kTransfer, kShader | VK_ACCESS_2_TRANSFER_WRITE_BIT, kCompute | kTransfer, kShader | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		GpuBarrier(cmd, kFragment | kCompute | kTransfer | Tracing(), kShader | VK_ACCESS_2_TRANSFER_WRITE_BIT, kCompute | kTransfer, kShader | VK_ACCESS_2_TRANSFER_WRITE_BIT);
 		bool draws = false;
 		for (size_t i = 0; i < domains.size(); i++) {
 			GasDomain& domain = domains[i];
 			Volume& v = m_Volumes[domain.Id];
 			const bool moves = v.LastFrame != frame;   // (the other views show what the first one did)
+			const bool small = domain.Size < kSmall;
+			const double first = 1.01 * (small ? kUnseen : kShortest);   // a new one steps at once: what lights it now can be over in a few frames
 			v.LastSeen = frame;
 			if (!v.Medium[0] || !(v.Grid == domain.Grid)) {
 				if (v.NoMemory && v.Grid == domain.Grid) continue;
@@ -421,10 +433,10 @@ namespace Lunex::VulkanScene {
 				v.LastSeen = frame;
 				if (!made) continue;
 				v.Epoch = domain.Epoch;
-				v.Time = domain.Time - 1.01 * kShortest;   // (what lights it now can be over in a few frames)
+				v.Time = domain.Time - first;
 			}
 			v.Grid.CellSize = domain.Grid.CellSize;
-			if (v.Fresh || v.Epoch != domain.Epoch) { v.Epoch = domain.Epoch; v.Time = domain.Time - 1.01 * kShortest; Clear(cmd, v); }
+			if (v.Fresh || v.Epoch != domain.Epoch) { v.Epoch = domain.Epoch; v.Time = domain.Time - first; Clear(cmd, v); }
 			if (moves) {
 				// (where things were a while ago says nothing of how fast they go now)
 				if (frame - v.LastFrame > 1 || v.Asleep) v.Placed.clear();
@@ -436,9 +448,10 @@ namespace Lunex::VulkanScene {
 			const double pending = domain.Time - v.Time;
 			int steps = 0;
 			float seconds = 0.0f;
-			if (moves && pending >= (domain.Visible ? kShortest : kUnseen)) {
-				steps = domain.Visible && pending > kLongest ? 2 : 1;
-				seconds = std::min(static_cast<float>(pending) / static_cast<float>(steps), domain.Visible ? kLongest : 1.3f * kUnseen);
+			const bool turn = !small || pending > 1.3 * kUnseen || ((frame + domain.Id) & 1) == 0;
+			if (moves && turn && pending >= (!domain.Visible ? kUnseen : small ? kSmallPace : kShortest)) {
+				steps = domain.Visible && pending > (small ? 1.3f * kUnseen : kLongest) ? 2 : 1;
+				seconds = std::min(static_cast<float>(pending) / static_cast<float>(steps), domain.Visible && !small ? kLongest : 1.3f * kUnseen);
 				v.Time = domain.Time;
 			}
 			else if (pending < 0.0) v.Time = domain.Time;
@@ -450,7 +463,7 @@ namespace Lunex::VulkanScene {
 
 			if (steps > 0) { UpdateSolidVoxels(v, domain); Moves(v, domain, seconds * static_cast<float>(steps)); }
 			else domain.Data.Counts.w = v.SolidKey != 0 && v.SolidBits.Handle ? 1 : 0;
-			domain.Data.Step = glm::vec4(seconds, domain.Grid.CellSize, static_cast<float>(std::fmod(domain.Time, 1000.0)), static_cast<float>(domain.Id % 64) * 7.31f);
+			domain.Data.Step = glm::vec4(seconds, domain.Grid.CellSize, static_cast<float>(std::fmod(domain.Time, 1000.0)), NoiseSeed(domain));
 			const Active active{ &domain, &v, static_cast<uint32_t>(i) * kGasDomainStride };
 			std::memcpy(static_cast<uint8_t*>(pc.Frame.Gas.Buf.Memory.Mapped) + active.Offset, &domain.Data, sizeof(GPUGasDomain));
 			for (int s = 0; s < steps; s++) {
@@ -458,12 +471,12 @@ namespace Lunex::VulkanScene {
 				if (fed) v.LastFed = v.Steps;
 				Step(pc, active, s == 0);
 			}
-			if (moves) LightUp(pc, active, slot);
+			if (moves && (steps > 0 || frame - v.Lit >= kRelight)) { v.Lit = frame; LightUp(pc, active, slot); }
 			m_Active.push_back(active);
 			draws = draws || domain.Visible;
 		}
 		GpuBarrier(cmd, kCompute | kTransfer, VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
-			kFragment | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_HOST_READ_BIT);
+			kFragment | kCompute | Tracing() | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_HOST_READ_BIT);
 		return draws;
 	}
 
@@ -473,7 +486,21 @@ namespace Lunex::VulkanScene {
 
 	void GasSimulation::Draw(PassContext& pc) {
 		const VkCommandBuffer cmd = pc.Cmd;
-		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Draw);
+		const ShaderCode* const style = pc.Style();
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().GetStyled(ScenePipelines::kGas, style && style->Has("smoke") ? style : nullptr, m_Draw, [&](const ShaderCode& code) {
+			std::string source = RasterShaderSource("gas/draw.frag");
+			StyleSource::Insert(source, code, StyleSource::Api::Vulkan);
+			PipelineDesc d;
+			d.VS = CompileModule(RasterShaderSource("gas/draw.vert"), ShaderStage::Vertex, "gas/draw.vert");
+			d.FS = CompileModule(source, ShaderStage::Fragment, "gas/draw.frag", {}, true);
+			d.Colors = { kHDRFormat };
+			d.BlendMode = Blend::Premultiplied;
+			d.Layout = m_Layout;
+			const VkPipeline pipeline = d.VS && d.FS ? CreatePipeline(d) : VK_NULL_HANDLE;
+			if (d.VS) DestroyModule(d.VS);
+			if (d.FS) DestroyModule(d.FS);
+			return pipeline;
+		}));
 		for (const Active& a : m_Active) {
 			if (!a.Source->Visible) continue;
 			const Volume& v = *a.State;
@@ -497,21 +524,45 @@ namespace Lunex::VulkanScene {
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Shadow);
 		for (size_t i = 0; i < domains.size(); i++) {
 			const GasDomain& domain = domains[i];
-			const auto it = m_Volumes.find(domain.Id);
-			if (!domain.CastsShadow || domain.Data.Sun.w < 0.0f || it == m_Volumes.end()) continue;
-			Volume& v = it->second;
-			if (!v.Medium[0] || v.Fresh || v.Asleep || !(v.Grid == domain.Grid)) continue;
-			const Active active{ &domain, &v, static_cast<uint32_t>(i) * kGasDomainStride };
+			Volume* const v = domain.CastsShadow && domain.Data.Sun.w >= 0.0f ? Settled(domain) : nullptr;
+			if (!v) continue;
+			const Active active{ &domain, v, static_cast<uint32_t>(i) * kGasDomainStride };
 			GPUGasDomain data = domain.Data;
-			data.Step = glm::vec4(0.0f, domain.Grid.CellSize, 0.0f, static_cast<float>(domain.Id % 64) * 7.31f);
+			data.Step = glm::vec4(0.0f, domain.Grid.CellSize, 0.0f, NoiseSeed(domain));
 			std::memcpy(static_cast<uint8_t*>(pc.Frame.Gas.Buf.Memory.Mapped) + active.Offset, &data, sizeof(data));
-			const VkDescriptorSet set = MakeSet(pc, active, { { v.Medium[0].get() } });
+			const VkDescriptorSet set = MakeSet(pc, active, { { v->Medium[0].get() } });
 			if (!set) continue;
 			const VkDescriptorSet sets[2] = { pc.Frame.Set0, set };
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Layout, 0, 2, sets, 0, nullptr);
 			vkCmdDraw(cmd, 36, 1, 0, 0);
 			pc.Stats.DrawCalls++;
 		}
+	}
+
+	GasSimulation::Volume* GasSimulation::Settled(const GasDomain& domain) {
+		const auto it = m_Volumes.find(domain.Id);
+		if (it == m_Volumes.end()) return nullptr;
+		Volume& v = it->second;
+		return v.Medium[0] && !v.Fresh && !v.Asleep && v.Grid == domain.Grid ? &v : nullptr;
+	}
+
+	TracedGas GasSimulation::GetTraced(const std::vector<GasDomain>& domains) {
+		TracedGas traced;
+		auto& ctx = VulkanContext::Get();
+		if (!ctx.HasRayTracing()) return traced;
+		for (const GasDomain& domain : domains) {
+			const Volume* const v = Settled(domain);
+			if (!v || traced.Domains.size() >= kMaxGasDomains) continue;
+			const GPUGasDomain& d = domain.Data;
+			GPUTracedGas g{ d.ToGrid, d.Size, glm::vec4(0.0f, domain.Grid.CellSize, 0.0f, NoiseSeed(domain)), d.Counts, d.Smoke, d.Fire, d.Look, d.Sun, d.Own };
+			VkBufferDeviceAddressInfo info{ VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO };
+			info.buffer = v->Bricks.Handle;
+			g.Bricks = vkGetBufferDeviceAddress(ctx.GetDevice(), &info);
+			traced.Domains.push_back(g);
+			for (const auto* image : { &v->Medium[0], &v->Light, &v->Sky }) traced.Images.push_back((*image)->GetView());
+			traced.State = traced.State * 1099511628211ull + domain.Id * 31ull + v->Steps + 1ull;
+		}
+		return traced;
 	}
 
 	const GasGlow* GasSimulation::GetGlow(uint64_t id) const {

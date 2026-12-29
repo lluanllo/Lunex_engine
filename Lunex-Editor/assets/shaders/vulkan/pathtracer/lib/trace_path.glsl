@@ -150,6 +150,15 @@ void body() {
 			// ---- Medium between surfaces: inside a volumetric object, else the local volumes and the air of the world ----
 			bool counted = primary && (flags & EXTRA) != 0u;   // already in the other path
 			bool inObject = (flags & IN_VOLUME) != 0u;
+			// (what the camera sees straight of the gas is drawn over the image. Its fire lights rough surfaces as a light of the scene)
+			if (gasOn() && media && !inObject && !(primary && throughDist <= 0.0)) {
+				float thin;
+				vec3 k = safe(T * gasSegment(o, d, tHit, gasFire(lastPdf), lastPdf <= 0.0 ? GAS_SHARP : GAS_BLURRED, thin));
+				T *= thin;
+				if (!counted && max3(k) > 0.0) {
+					if (primary) addImage(IMG_EMIT, px, vec4(k, max3(k))); else Lo += depth > 0u ? clampLuma(k, F.Params.x) : k;
+				}
+			}
 			bool local = volumesOn() && media && !inObject;
 			if (inObject || air || local) {
 				float dist = 1e30;       // where the path scatters (>= tHit: it goes on to the surface or the sky)
@@ -253,7 +262,7 @@ void body() {
 			if (payload.t < 0.0) {
 				if (counted) break;
 				if (primary) {
-					vec3 c = F.Background.a > 0.5 ? envSky(d, 0.0) : F.Background.rgb;
+					vec3 c = F.Background.a > 0.5 ? (throughDist > 0.0 ? envSeen(d, 0.0) : envSky(d, 0.0)) : F.Background.rgb;
 					addImage(IMG_EMIT, px, vec4(T * c, F.Background.a > 0.5 ? max3(T * c) * smoothstep(6.0, 16.0, max3(c)) : 0.0));
 					if (smp == 0 && depth == 0u && throughDist <= 0.0) {
 						vec4 pc = F.PrevViewProj * vec4(d, 0.0), cc = F.ViewProj * vec4(d, 0.0);
@@ -261,7 +270,7 @@ void body() {
 					}
 				}
 				else if ((flags & SUPPRESS) == 0u) {
-					vec3 c = envSky(d, 0.0) * F.EnvDist.w;
+					vec3 c = envSeen(d, 0.0) * F.EnvDist.w;
 					float w = 1.0;
 					if ((flags & FOCUSED) != 0u && F.EnvDist.z > 0.0) w = causticLimit(c);
 					if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * categoryOf(depth));
@@ -451,7 +460,7 @@ void body() {
 					uvec3 idx = I[s.inst].Indices.i[s.prim];
 					Vertex a = I[s.inst].Vertices.v[idx.x], b = I[s.inst].Vertices.v[idx.y];
 					vec3 edge = (I[s.inst].Model * vec4(a.P - b.P, 0.0)).xyz;
-					throughBend = length(normalize(a.N) - normalize(b.N)) / max(length(edge), 1e-5);
+					throughBend = length(normalize(NormalOf(a)) - normalize(NormalOf(b))) / max(length(edge), 1e-5);
 				}
 				throughId = mod(throughId * 31.0 + I[s.inst].Identity, 1000000.0);
 			}

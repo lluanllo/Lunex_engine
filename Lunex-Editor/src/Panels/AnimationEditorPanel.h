@@ -156,7 +156,6 @@ namespace Lunex {
 
 	private:
 		bool m_IsOpen = false;
-		bool m_DockChecked = false;
 		bool m_Focus = false;   // bring the tab to the front when opened
 		Ref<Scene> m_Scene;
 		Entity m_Entity;

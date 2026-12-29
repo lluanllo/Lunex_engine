@@ -12,7 +12,7 @@
 
 namespace Lunex::Route {
 
-	enum class Mode { Loop = 0, PingPong, Once };
+	enum class Mode { Loop = 0, PingPong, Once, Held };   // Held: it does not walk, it stays where Start says
 	enum class Status { Walking = 0, Waiting, Attending, Returning, Paused, Finished };
 
 	struct Stop {
@@ -35,6 +35,8 @@ namespace Lunex::Route {
 		float SpeedOverride = 0.0f;    // of a script; 0: none
 		bool Rejoin = false;           // go back to the closest point of the curve (the system finds it)
 		uint64_t Interactor = 0;       // entity UUID of who it attends
+		bool Held = false;             // it was paused when somebody used it: it is again, after attending
+		uint32_t Reached = 0;          // stops it got to
 	};
 
 	struct Input {
@@ -56,6 +58,10 @@ namespace Lunex::Route {
 	void Attend(State& s, float seconds, uint64_t who);   // seconds 0: until Resume
 	void Pause(State& s);
 	void Resume(State& s);                                // ends Pause and Attending
+	// From whoever decides when it walks (a behavior tree): who is being attended is not left halfway.
+	// One that ended starts again
+	void Release(State& s);
+	void Hold(State& s);
 	// After Rejoin: the closest point of the curve to the entity
 	void Return(State& s, float distance);
 	bool IsWalking(const State& s);                       // on its way: walking or going back

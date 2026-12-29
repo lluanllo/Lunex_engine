@@ -16,6 +16,7 @@
 #include "Audio/AudioEngine.h"
 
 #include "Input.h"
+#include "Utils/PlatformUtils.h"
 
 #include <GLFW/glfw3.h>
 #include <chrono>
@@ -33,6 +34,7 @@ namespace Lunex{
 		
 		LNX_CORE_ASSERT(s_Instance == nullptr, "Application already exists!");
 		s_Instance = this;
+		KeepFullSpeedInBackground();
 		
 		// ========================================
 		// CREATE WINDOW FIRST (will create OpenGL context via GLFW)
@@ -87,6 +89,11 @@ namespace Lunex{
 	
 	Application::~Application() {
 		LNX_PROFILE_FUNCTION();
+
+		// The layers save what they keep and stop their scenes while the whole engine is still there. (Not the one of
+		// ImGui: the panels, that go later with their layer, still hold textures of its)
+		for (auto it = m_LayerStack.end(); it != m_LayerStack.begin();)
+			if (Layer* layer = *--it; layer != m_ImGuiLayer) layer->OnDetach();
 
 		// A multiplayer session says goodbye: the other players learn it now, not after a timeout
 		NetSession::Shutdown();

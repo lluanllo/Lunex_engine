@@ -8,7 +8,10 @@
  * World sets both from its graph (the renderers never include Scene), as it does with WorldSky and WorldVolume.
  */
 
+#include "Renderer/Sky/CloudWeather.h"
 #include "Renderer/Sky/DaySky.h"
+
+#include <memory>
 
 namespace Lunex {
 
@@ -60,11 +63,18 @@ namespace Lunex {
 		float Detail = 0.35f;
 		float Cirrus = 0.3f;
 		glm::vec3 Color{ 1.0f };
+		float Absorption = 0.35f;     // light lost inside: 0 none (snow white), 1 dark hearts and bases
+		glm::vec3 AbsorptionColor{ 0.62f, 0.7f, 0.82f };   // of the light that is left
+		float Variation = 0.4f;       // how much tone and thickness change from one cloud to another
 		glm::vec2 Wind{ 12.0f, 4.0f };   // meters per second on X and Z
 		float Shadow = 0.8f;
 		float Haze = 60.0f;              // where most of a cloud has faded into the sky
 		float Ground = 0.0f;
+		float Lightning = 0.0f;          // strikes per minute (Sky/Lightning)
+		float LightningPower = 1.0f, Thunder = 1.0f;
 		int Seed = 0;
+		float MapSize = 20.0f;           // side of the painted map (WorldClouds::State::Map), kilometers
+		glm::vec2 MapCenter{ 0.0f };     // meters, X and Z
 	};
 
 	class WorldClouds {
@@ -73,6 +83,7 @@ namespace Lunex {
 			bool Enabled = false;
 			CloudParams Params;
 			glm::vec2 Drift{ 0.0f };     // how far the wind took them
+			std::shared_ptr<const CloudMap> Map;   // painted by hand; null: none
 		};
 		static State& Get() { static State state; return state; }
 	};

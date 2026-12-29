@@ -13,7 +13,7 @@ namespace Lunex {
 		if (!material.GetNodeGraph()) return;
 		const std::pair<const char*, glm::vec4> values[] = {
 			{ "Color", glm::vec4(look.Color, 1.0f) }, { "Packed Color", glm::vec4(look.PackedColor, 1.0f) }, { "Glow", glm::vec4(look.Glow) }, { "Grain Scale", glm::vec4(0.5f / std::max(look.Grain, 1e-3f)) },
-			{ "Grain Height", glm::vec4(look.Grain * 0.6f) }, { "Sparkle", glm::vec4(look.Sparkle * 0.6f) }, { "Roughness", glm::vec4(look.Roughness) },
+			{ "Grain Height", glm::vec4(look.Grain * 0.6f) }, { "Lump Scale", glm::vec4(0.8f / std::max(look.Lumps, 2e-3f)) }, { "Lump Height", glm::vec4(look.Lumps * 0.8f) }, { "Sparkle", glm::vec4(look.Sparkle * 0.6f) }, { "Roughness", glm::vec4(look.Roughness) },
 		};
 		for (auto& node : material.GetNodeGraph()->GetNodes()) {
 			if (node.TypeName != RGBNode && node.TypeName != ValueNode) continue;
@@ -56,6 +56,9 @@ namespace Lunex {
 		link(mix, "Result", bsdf, "Base Color");
 		link(mix, "Result", bsdf, "Subsurface Color");
 		link(value("Glow", -200.0f, 200.0f), "Value", bsdf, "Subsurface Weight");
+		// (ice takes red light first, so blue goes further into it)
+		get(bsdf).FindInput("Subsurface Radius")->DefaultValue = glm::vec4(0.6f, 0.8f, 1.0f, 0.0f);
+		set(bsdf, "Subsurface Scale", 0.02f);
 
 		// Small bumps, fewer where it is packed
 		const ID scale = value("Grain Scale", -1100.0f, 520.0f);
@@ -71,7 +74,20 @@ namespace Lunex {
 		link(strength, "Value", bump, "Strength");
 		link(value("Grain Height", -200.0f, 560.0f), "Value", bump, "Distance");
 		link(bumps, "Fac", bump, "Height");
-		link(bump, "Normal", bsdf, "Normal");
+
+		// Where it is stirred up, it is all lumps: round ones with dark between them
+		const ID lumps = add(VoronoiTexture, -900.0f, 1000.0f), dome = math("Subtract", -660.0f, 1000.0f), lumpy = add(BumpNode, 220.0f, 560.0f), much = math("Multiply", -200.0f, 1000.0f);
+		link(coords, "UV", lumps, "Vector");
+		link(value("Lump Scale", -1100.0f, 1040.0f), "Value", lumps, "Scale");
+		set(dome, "A", 1.0f);
+		link(lumps, "Distance", dome, "B");
+		link(attribute, "Alpha", much, "A");
+		set(much, "B", 0.55f);
+		link(much, "Value", lumpy, "Strength");
+		link(value("Lump Height", -200.0f, 1120.0f), "Value", lumpy, "Distance");
+		link(dome, "Value", lumpy, "Height");
+		link(bump, "Normal", lumpy, "Normal");
+		link(lumpy, "Normal", bsdf, "Normal");
 
 		// Some of its grains shine
 		const ID grains = add(VoronoiTexture, -900.0f, 760.0f), pick = add(SeparateColor, -660.0f, 760.0f), shines = math("Greater Than", -460.0f, 760.0f);

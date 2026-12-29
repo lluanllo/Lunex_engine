@@ -62,6 +62,9 @@ namespace Lunex {
 		bool Moves = false;                // it was a dynamic body
 		bool Weigh = false;                // links were cut: the weight goes another way now
 		bool Changed = true;
+		bool Damaged = false;              // some link was cut
+		glm::vec3 LastPoint{ 0.0f }, LastImpulse{ 0.0f };
+		float LastRadius = 0.0f;
 		float Density = 0.0f;
 		float Bears = 0.0f;                // Pa each link carries; 0: anything
 		int Layer = 0;
@@ -449,7 +452,7 @@ namespace Lunex {
 		for (auto e : registry.view<DestructibleComponent>()) {
 			auto& component = registry.get<DestructibleComponent>(e);
 			DestructionRuntime* rt = component.Runtime.get();
-			if (!rt || !rt->Open || !rt->Weigh) continue;
+			if (!rt || !rt->Open || !rt->Weigh || component.Follows) continue;
 			const float gravity = world.getGravity().length();
 			rt->Weigh = rt->Graph.CutOverloaded(rt->Anchored, rt->Density * gravity, rt->Bears) > 0;
 			if (rt->Weigh) Separate(e, component, nullptr, 0.0f);
@@ -498,6 +501,7 @@ namespace Lunex {
 	// True: it cut or wore out something
 	bool DestructionSystem::Strike(entt::entity e, const Contact& contact) {
 		auto& component = m_Context->Registry->get<DestructibleComponent>(e);
+		if (component.Follows) return false;
 		DestructionRuntime* rt = Prepare(e, component);
 		if (!rt) return false;
 		if (rt->Open && contact.GroupIndex >= 0 && (contact.GroupIndex >= static_cast<int>(rt->Groups.size()) || !rt->Groups[contact.GroupIndex]
@@ -535,7 +539,13 @@ namespace Lunex {
 			}
 			outcome = rt->Graph.Hit(start, point, impulse, strength, component.WearsOut);
 		}
-		if (outcome.Cut > 0) { rt->Weigh = true; Separate(e, component, &contact, outcome.Used); }
+		if (outcome.Cut > 0) {
+			rt->Weigh = rt->Damaged = true;
+			rt->LastPoint = contact.Point;
+			rt->LastImpulse = contact.Impulse;
+			rt->LastRadius = contact.Everything ? 0.0f : contact.Radius;
+			Separate(e, component, &contact, outcome.Used);
+		}
 		return outcome.Cut > 0 || component.WearsOut;
 	}
 
@@ -612,6 +622,35 @@ namespace Lunex {
 		}
 		Strike(static_cast<entt::entity>(entity), contact);
 		return true;
+	}
+
+	bool DestructionSystem::GetDamage(Entity entity, Damage& out) const {
+		if (!entity || !entity.HasComponent<DestructibleComponent>()) return false;
+		const DestructionRuntime* rt = entity.GetComponent<DestructibleComponent>().Runtime.get();
+		if (!rt || !rt->Damaged || !rt->HasGraph) return false;
+		const auto& links = rt->Graph.Links();
+		out.Cut.assign((links.size() + 7) / 8, 0);
+		for (size_t i = 0; i < links.size(); i++) if (links[i].Health <= 0.0f) out.Cut[i / 8] |= static_cast<uint8_t>(1u << (i % 8));
+		out.Point = rt->LastPoint;
+		out.Impulse = rt->LastImpulse;
+		out.Radius = rt->LastRadius;
+		return true;
+	}
+
+	void DestructionSystem::SetDamage(Entity entity, const Damage& damage) {
+		if (!World() || !entity || !entity.HasComponent<DestructibleComponent>()) return;
+		const auto e = static_cast<entt::entity>(entity);
+		auto& component = entity.GetComponent<DestructibleComponent>();
+		DestructionRuntime* rt = Prepare(e, component);
+		if (!rt) return;
+		rt->NeedGraph();
+		if (rt->Graph.Cut(damage.Cut) == 0) return;
+		rt->Damaged = true;
+		Contact contact;
+		contact.Point = damage.Point;
+		contact.Impulse = damage.Impulse;
+		contact.Radius = damage.Radius;
+		Separate(e, component, &contact, 0.0f);
 	}
 
 	bool DestructionSystem::Shatter(Entity entity) {

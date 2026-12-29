@@ -28,6 +28,34 @@ namespace Lunex {
 			return static_cast<size_t>(std::find(ids.begin(), ids.end(), e.GetUUID()) - ids.begin());
 		}
 
+		// What each element looks like, in a few strokes. `a` to `b`: the picture; `line` and `fill`: its colours
+		void DrawPicture(ImDrawList* dl, const std::string& kind, ImVec2 a, ImVec2 b, ImU32 line, ImU32 fill) {
+			const float w = b.x - a.x, h = b.y - a.y;
+			const auto at = [&](float x, float y) { return ImVec2(a.x + w * x, a.y + h * y); };
+			const auto box = [&](float x0, float y0, float x1, float y1, bool filled, float round = 2.0f) {
+				if (filled) dl->AddRectFilled(at(x0, y0), at(x1, y1), fill, round); else dl->AddRect(at(x0, y0), at(x1, y1), line, round, 0, 1.4f);
+			};
+			const auto text = [&](float x0, float x1, float y) { dl->AddLine(at(x0, y), at(x1, y), line, 1.8f); };
+			if (kind == "Canvas") { box(0, 0, 1, 1, false); for (float x : { 0.0f, 1.0f }) for (float y : { 0.0f, 1.0f }) dl->AddCircleFilled(at(x, y), 2.2f, line); }
+			else if (kind == "Panel") { box(0, 0, 1, 1, true); box(0, 0, 1, 1, false); }
+			else if (kind == "Text") { text(0.0f, 1.0f, 0.2f); text(0.0f, 0.8f, 0.5f); text(0.0f, 0.55f, 0.8f); }
+			else if (kind == "Image") { box(0, 0, 1, 1, false); dl->AddTriangleFilled(at(0.1f, 0.88f), at(0.42f, 0.35f), at(0.75f, 0.88f), fill); dl->AddCircleFilled(at(0.76f, 0.3f), h * 0.11f, line); }
+			else if (kind == "Button") { box(0, 0.22f, 1, 0.78f, true, 4.0f); box(0, 0.22f, 1, 0.78f, false, 4.0f); text(0.3f, 0.7f, 0.5f); }
+			else if (kind == "Toggle") { box(0, 0.25f, 0.34f, 0.75f, false); dl->AddLine(at(0.07f, 0.5f), at(0.15f, 0.64f), line, 1.8f); dl->AddLine(at(0.15f, 0.64f), at(0.28f, 0.36f), line, 1.8f); text(0.5f, 1.0f, 0.5f); }
+			else if (kind == "Slider") { dl->AddLine(at(0, 0.5f), at(1, 0.5f), fill, 3.0f); dl->AddLine(at(0, 0.5f), at(0.6f, 0.5f), line, 3.0f); dl->AddCircleFilled(at(0.6f, 0.5f), h * 0.17f, line); }
+			else if (kind == "Progress Bar") { box(0, 0.32f, 1, 0.68f, false, 3.0f); dl->AddRectFilled(at(0.04f, 0.42f), at(0.6f, 0.58f), line, 1.0f); }
+			else if (kind == "Input Field") { box(0, 0.22f, 1, 0.78f, false); dl->AddLine(at(0.14f, 0.36f), at(0.14f, 0.64f), line, 1.6f); dl->AddLine(at(0.24f, 0.5f), at(0.6f, 0.5f), fill, 2.0f); }
+			else if (kind == "Dropdown") { box(0, 0.22f, 1, 0.78f, false); text(0.12f, 0.55f, 0.5f); dl->AddTriangleFilled(at(0.72f, 0.42f), at(0.9f, 0.42f), at(0.81f, 0.62f), line); }
+			else if (kind == "Scroll View") { box(0, 0, 1, 1, false); for (float y : { 0.24f, 0.5f, 0.76f }) dl->AddLine(at(0.12f, y), at(0.68f, y), fill, 2.4f); dl->AddLine(at(0.87f, 0.14f), at(0.87f, 0.5f), line, 2.4f); }
+			else if (kind == "Main Menu") { text(0.0f, 0.7f, 0.1f); for (float y : { 0.3f, 0.56f, 0.82f }) box(0, y, 0.55f, y + 0.18f, true, 1.0f); }
+			else if (kind == "Options Menu") { box(0, 0, 1, 1, false); for (float y : { 0.26f, 0.5f, 0.74f }) { dl->AddLine(at(0.1f, y), at(0.4f, y), fill, 2.0f); text(0.55f, 0.9f, y); } }
+			else if (kind == "Dialog") { box(0, 0.1f, 1, 0.9f, false); dl->AddLine(at(0.14f, 0.36f), at(0.86f, 0.36f), fill, 2.0f); box(0.5f, 0.6f, 0.88f, 0.76f, true, 1.0f); }
+			else if (kind == "HUD") { box(0, 0, 1, 1, false); dl->AddLine(at(0.08f, 0.86f), at(0.44f, 0.86f), line, 2.6f); dl->AddCircle(at(0.84f, 0.24f), h * 0.12f, line, 0, 1.4f); dl->AddLine(at(0.76f, 0.86f), at(0.92f, 0.86f), fill, 2.6f); }
+			else if (kind == "Inventory") { for (int x = 0; x < 3; x++) for (int y = 0; y < 2; y++) box(x * 0.35f, 0.08f + y * 0.46f, x * 0.35f + 0.29f, 0.46f + y * 0.46f, x == 0 && y == 0, 1.0f), box(x * 0.35f, 0.08f + y * 0.46f, x * 0.35f + 0.29f, 0.46f + y * 0.46f, false, 1.0f); }
+			else if (kind == "Name Tag") { box(0.05f, 0.05f, 0.95f, 0.42f, true, 3.0f); text(0.2f, 0.8f, 0.235f); dl->AddCircle(at(0.5f, 0.78f), h * 0.17f, line, 0, 1.4f); }
+			else box(0, 0, 1, 1, false);
+		}
+
 		// In the order they are drawn
 		void Sort(Scene& scene, std::vector<Entity>& list) {
 			std::sort(list.begin(), list.end(), [&](Entity a, Entity b) {
@@ -39,7 +67,11 @@ namespace Lunex {
 
 	void UIEditorPanel::DrawPalette() {
 		ImGui::BeginDisabled(!m_Editing || m_Preview);
-		const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+		constexpr int kColumns = 3;
+		constexpr float kGap = 4.0f;
+		const float width = (ImGui::GetContentRegionAvail().x - kGap * (kColumns - 1)) / kColumns, line = ImGui::GetTextLineHeight(), height = line * 2.2f + 14.0f;
+		const ImU32 ink = ImGui::GetColorU32(UI::Colors::Primary().ToImVec4()), faint = ImGui::GetColorU32(UI::Colors::Primary().WithAlpha(0.35f).ToImVec4());
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(kGap, kGap));
 		bool templates = false;
 		int column = 0;
 		for (size_t i = 0; i < InterfaceElements::Kinds().size(); i++) {
@@ -47,11 +79,17 @@ namespace Lunex {
 			if (kind.Template && !templates) {
 				templates = true;
 				column = 0;
-				ImGui::TextDisabled("Ready made");
+				ImGui::TextDisabled("Ready Made");
 			}
-			if (column++ % 2) ImGui::SameLine();
+			if (column++ % kColumns) ImGui::SameLine();
 			ImGui::PushID(static_cast<int>(i));
-			if (ImGui::Button(kind.Name, ImVec2(width, 0.0f))) CreateAt(i, nullptr);
+			const ImVec2 at = ImGui::GetCursorScreenPos();
+			ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 1.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 4.0f));
+			if (ImGui::Button(kind.Name, ImVec2(width, height))) CreateAt(i, nullptr);
+			ImGui::PopStyleVar(2);
+			const float pictured = line * 1.8f;
+			DrawPicture(ImGui::GetWindowDrawList(), kind.Name, ImVec2(at.x + (width - pictured) * 0.5f, at.y + 7.0f), ImVec2(at.x + (width + pictured) * 0.5f, at.y + 6.0f + line * 1.1f), ink, faint);
 			if (ImGui::IsItemHovered() && !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) ImGui::SetTooltip("%s\nClick, or drag it to the canvas", kind.Description);
 			if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers)) {
 				ImGui::SetDragDropPayload("UI_ELEMENT_KIND", &i, sizeof(i));
@@ -60,6 +98,7 @@ namespace Lunex {
 			}
 			ImGui::PopID();
 		}
+		ImGui::PopStyleVar();
 		ImGui::EndDisabled();
 	}
 
@@ -143,7 +182,7 @@ namespace Lunex {
 		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_FramePadding;
 		if (children.empty()) flags |= ImGuiTreeNodeFlags_Leaf;
 		if (m_Selection.Contains(entity)) flags |= ImGuiTreeNodeFlags_Selected;
-		const bool dim = !visible || (m_Only != 0xFFFFFFFFu && m_Only != static_cast<uint32_t>(entity));
+		const bool dim = !visible || m_Scene->IsHidden(entity) || (m_Only != 0xFFFFFFFFu && m_Only != static_cast<uint32_t>(entity));
 		if (dim) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 		const bool open = ImGui::TreeNodeEx("##node", flags, "%s", entity.GetComponent<TagComponent>().Tag.c_str());
 		if (dim) ImGui::PopStyleColor();

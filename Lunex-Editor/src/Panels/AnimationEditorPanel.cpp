@@ -3,6 +3,7 @@
 #include "UI/Controls/EmptyState.h"
 #include "UI/Controls/ValueSlider.h"
 #include "AnimationEditorPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 
 #include "Panels/Animation/AnimEditorCommon.h"
 #include "Editor/Pose/PoseSession.h"
@@ -249,14 +250,7 @@ namespace Lunex {
 	void AnimationEditorPanel::OnImGuiRender() {
 		if (!m_IsOpen) return;
 		ImGui::SetNextWindowSize(ImVec2(1100, 420), ImGuiCond_FirstUseEver);
-		// The first time it ever opens: a tab of the bottom area, as Blender's Dope Sheet
-		// (afterwards imgui.ini keeps wherever it was put)
-		if (!m_DockChecked) {
-			m_DockChecked = true;
-			if (!ImGui::FindWindowSettingsByID(ImHashStr("Animation Editor")))
-				if (ImGuiWindow* browser = ImGui::FindWindowByName("Content Browser"); browser && browser->DockId != 0)
-					ImGui::SetNextWindowDockID(browser->DockId, ImGuiCond_Always);
-		}
+		EditorLayouts::Place("Animation Editor");
 		if (m_Focus) { ImGui::SetNextWindowFocus(); m_Focus = false; }
 		if (!ImGui::Begin("Animation Editor", &m_IsOpen)) { ImGui::End(); return; }
 
@@ -482,7 +476,7 @@ namespace Lunex {
 	void AnimationEditorPanel::DrawChannelList(Target& t, const ImVec2& origin, const ImVec2& size) {
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImVec2 end(origin.x + kChannelWidth, origin.y + size.y);
-		dl->AddRectFilled(origin, end, IM_COL32(32, 32, 34, 255));
+		dl->AddRectFilled(origin, end, UI::Colors::BgCard().ToImU32());
 		dl->PushClipRect(ImVec2(origin.x, origin.y + kRulerHeight), end, true);
 		const std::set<std::string> selectedBones = PoseSelectedBones(t);
 		const ImVec2 mouse = ImGui::GetIO().MousePos;
@@ -497,15 +491,15 @@ namespace Lunex {
 			if (y + kRowHeight < origin.y + kRulerHeight || y > end.y) continue;
 			const ImVec2 a(origin.x, y), b(end.x, y + kRowHeight);
 			const bool rowHovered = hovered && mouse.y >= a.y && mouse.y < b.y;
-			ImU32 bg = IM_COL32(40, 40, 43, 255);
+			ImU32 bg = UI::Colors::BgLight().Lighter(0.015f).ToImU32();
 			std::string text;
 			float indent = 6.0f;
-			ImU32 color = IM_COL32(220, 220, 220, 255);
-			if (row.Type == Row::Summary) { bg = IM_COL32(52, 58, 72, 255); text = t.Action ? ("Summary  (" + t.Action->Data.Name + ")") : "Summary"; }
+			ImU32 color = UI::Colors::TextPrimary().ToImU32();
+			if (row.Type == Row::Summary) { bg = UI::Colors::BgHover().Lighter(0.03f).ToImU32(); text = t.Action ? ("Summary  (" + t.Action->Data.Name + ")") : "Summary"; }
 			else if (row.Type == Row::GroupRow) {
 				const Group& g = m_Groups[row.GroupIndex];
 				const bool sel = selectedBones.count(g.Name) || row.GroupIndex == m_ActiveGroup;
-				bg = sel ? IM_COL32(70, 64, 44, 255) : IM_COL32(46, 50, 58, 255);
+				bg = sel ? UI::Colors::Selected().ToImU32() : UI::Colors::BgHover().ToImU32();
 				text = PrettyGroupName(g.Name);
 				indent = 18.0f;
 			}
@@ -516,8 +510,8 @@ namespace Lunex {
 				for (const Channel& x : g.Channels) if (x.Curve == row.Curve) ch = &x;
 				indent = 22.0f;
 				text = ch ? ch->Label : c.DataPath;
-				if (row.Curve == m_ActiveCurve) bg = IM_COL32(64, 70, 90, 255);
-				if (c.Muted) color = IM_COL32(130, 130, 130, 255);
+				if (row.Curve == m_ActiveCurve) bg = UI::Colors::Selected().ToImU32();
+				if (c.Muted) color = UI::Colors::TextMuted().ToImU32();
 				// Eye (Graph Editor visibility) and mute toggles on the right (drawn below)
 				const std::string key = g.Name + "|" + (ch ? ch->Label : c.DataPath);
 				const ImVec2 eye(b.x - 38, a.y + 3), mute(b.x - 18, a.y + 3);
@@ -528,7 +522,7 @@ namespace Lunex {
 				}
 			}
 			dl->AddRectFilled(a, b, bg);
-			dl->AddLine(ImVec2(a.x, b.y - 1), ImVec2(b.x, b.y - 1), IM_COL32(28, 28, 30, 255));
+			dl->AddLine(ImVec2(a.x, b.y - 1), ImVec2(b.x, b.y - 1), UI::Colors::BgMedium().ToImU32());
 			if (row.Type == Row::ChannelRow) {
 				const Group& g = m_Groups[row.GroupIndex];
 				for (const Channel& x : g.Channels) if (x.Curve == row.Curve) dl->AddRectFilled(ImVec2(a.x + 10, a.y + 6), ImVec2(a.x + 16, a.y + 14), x.Color);
@@ -539,7 +533,7 @@ namespace Lunex {
 				DrawMuteBox(dl, ImVec2(b.x - 11, a.y + kRowHeight * 0.5f), !c.Muted);
 			}
 			else if (row.Type == Row::GroupRow)
-				DrawDisclosure(dl, ImVec2(a.x + 9, a.y + kRowHeight * 0.5f), !m_Collapsed.count(m_Groups[row.GroupIndex].Name), IM_COL32(200, 200, 200, 255));
+				DrawDisclosure(dl, ImVec2(a.x + 9, a.y + kRowHeight * 0.5f), !m_Collapsed.count(m_Groups[row.GroupIndex].Name), UI::Colors::TextPrimary().ToImU32());
 			dl->AddText(ImVec2(a.x + indent, a.y + 3), color, text.c_str());
 
 			if (rowHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && mouse.x < end.x - 42) {
@@ -560,13 +554,13 @@ namespace Lunex {
 			}
 		}
 		dl->PopClipRect();
-		dl->AddLine(ImVec2(end.x - 1, origin.y), ImVec2(end.x - 1, end.y), IM_COL32(20, 20, 20, 255));
+		dl->AddLine(ImVec2(end.x - 1, origin.y), ImVec2(end.x - 1, end.y), UI::Colors::Border().ToImU32());
 	}
 
 	void AnimationEditorPanel::DrawRuler(Target& t, const ImVec2& origin, float width) {
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImVec2 a(origin.x, origin.y), b(origin.x + width, origin.y + kRulerHeight);
-		dl->AddRectFilled(a, b, IM_COL32(36, 36, 38, 255));
+		dl->AddRectFilled(a, b, UI::Colors::BgLight().ToImU32());
 		// A label every N frames, N chosen so labels are ~60 px apart
 		const float steps[] = { 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000 };
 		float step = 1000.0f;
@@ -575,16 +569,16 @@ namespace Lunex {
 		dl->PushClipRect(a, b, true);
 		for (float f = first; FrameToX(f) < b.x; f += step) {
 			const float x = FrameToX(f);
-			dl->AddLine(ImVec2(x, b.y - 6), ImVec2(x, b.y), IM_COL32(140, 140, 140, 255));
+			dl->AddLine(ImVec2(x, b.y - 6), ImVec2(x, b.y), UI::Colors::TextMuted().ToImU32());
 			char label[16]; std::snprintf(label, sizeof(label), "%.0f", f);
-			dl->AddText(ImVec2(x + 3, a.y + 3), IM_COL32(170, 170, 170, 255), label);
+			dl->AddText(ImVec2(x + 3, a.y + 3), UI::Colors::TextSecondary().ToImU32(), label);
 		}
 		// Current frame
 		const float cf = CurrentFrame(t);
 		const float x = FrameToX(cf);
 		char label[16]; std::snprintf(label, sizeof(label), "%.0f", std::round(cf));
 		const ImVec2 ts = ImGui::CalcTextSize(label);
-		dl->AddRectFilled(ImVec2(x - ts.x * 0.5f - 4, a.y + 1), ImVec2(x + ts.x * 0.5f + 4, b.y - 1), IM_COL32(70, 120, 220, 255), 3.0f);
+		dl->AddRectFilled(ImVec2(x - ts.x * 0.5f - 4, a.y + 1), ImVec2(x + ts.x * 0.5f + 4, b.y - 1), UI::Colors::Info().ToImU32(), 3.0f);
 		dl->AddText(ImVec2(x - ts.x * 0.5f, a.y + 3), IM_COL32(255, 255, 255, 255), label);
 		dl->PopClipRect();
 	}

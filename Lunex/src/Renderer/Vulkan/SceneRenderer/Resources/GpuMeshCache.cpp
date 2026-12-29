@@ -2,6 +2,9 @@
 #include "GpuMeshCache.h"
 
 #include "Resources/Mesh/Model.h"
+#include "Renderer/Vulkan/GpuVertex.h"
+#include "Renderer/Lod/MeshLodSource.h"
+#include "Renderer/Lod/MeshVoxels.h"
 #include "Renderer/Shadows/ShadowLod.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Project/Project.h"
@@ -21,15 +24,19 @@ namespace Lunex::VulkanScene {
 		constexpr double kWorthKeeping = 0.25;   // seconds: clusters that took longer are kept in a file
 
 		// The clusters of a mesh, from the project's cache if they are there (in a job)
-		MeshClusters ClustersOf(const LodSource& source, const std::filesystem::path& file) {
+		template <typename Build>
+		MeshClusters ClustersOf(size_t vertices, const std::filesystem::path& file, Build&& build) {
 			MeshClusters clusters;
 			if (!file.empty() && LoadMeshClusters(file, clusters) && !clusters.Empty()) {
 				// (it was made of the same mesh: its name is a hash of what it holds)
-				const bool fits = std::all_of(clusters.Indices.begin(), clusters.Indices.end(), [&](uint32_t i) { return i < source.Positions.size(); });
+				// (the indices of the bricks, that come after the others, are of their corners)
+				const size_t bricks = clusters.Bricks.empty() ? clusters.Indices.size() : clusters.Bricks.size() <= clusters.Indices.size() / 6 ? clusters.Indices.size() - clusters.Bricks.size() * 6 : 0;
+				const bool fits = std::all_of(clusters.Indices.begin(), clusters.Indices.begin() + static_cast<std::ptrdiff_t>(bricks), [&](uint32_t i) { return i < vertices; })
+					&& std::all_of(clusters.Indices.begin() + static_cast<std::ptrdiff_t>(bricks), clusters.Indices.end(), [&](uint32_t i) { return i < clusters.Bricks.size() * 4; });
 				if (fits) return clusters;
 			}
 			const auto start = std::chrono::steady_clock::now();
-			clusters = BuildMeshClusters(source);
+			clusters = build();
 			const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 			if (!clusters.Empty() && seconds > kWorthKeeping && !file.empty() && !SaveMeshClusters(file, clusters)) LNX_LOG_WARN("Clusters: could not write {0}", file.string());
 			return clusters;
@@ -74,7 +81,27 @@ namespace Lunex::VulkanScene {
 				mix(mesh.GetBoneIDs2().data(), mesh.GetBoneIDs2().size() * sizeof(glm::ivec4));
 				mix(mesh.GetBoneWeights2().data(), mesh.GetBoneWeights2().size() * sizeof(glm::vec4));
 			}
+			if (const Foliage* foliage = mesh.GetFoliage()) mix(foliage, sizeof(*foliage));
 			return (a ^ (b * 31)) | 1;
+		}
+	}
+
+	namespace {
+		template <typename Shared>
+		void TakeClusters(GPUMesh& g, const Shared& from) {
+			g.Runs = from.Runs; g.Clusters = from.Clusters; g.ClusterIndices = from.ClusterIndices; g.ClusterAddress = from.ClusterAddress;
+			g.Voxels = from.Voxels; g.BrickAddress = from.BrickAddress; g.VoxelAddress = from.VoxelAddress;
+		}
+		VkDeviceAddress AddressOf(const Buffer& b) {
+			VkBufferDeviceAddressInfo info{ VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO };
+			info.buffer = b.Handle;
+			return vkGetBufferDeviceAddress(VulkanContext::Get().GetDevice(), &info);
+		}
+	}
+
+	namespace {
+		bool AsVoxels(const Mesh& mesh) {
+			return mesh.GetFoliage() && !mesh.IsSkinned() && mesh.GetIndices().size() / 3 >= kMinClusterMeshTriangles;
 		}
 	}
 
@@ -90,11 +117,13 @@ namespace Lunex::VulkanScene {
 				DestroyBuffer(it->second.LodIndices);
 				DestroyBuffer(it->second.Clusters);
 				DestroyBuffer(it->second.ClusterIndices);
+				DestroyBuffer(it->second.Voxels);
 				m_Shared.erase(it);
 			}
 			g.Vertices = {}; g.Indices = {}; g.Bones = {}; g.CoarseIndices = {};
 			g.LodIndices = {}; g.Lods = {};
 			g.Runs = nullptr; g.Clusters = {}; g.ClusterIndices = {}; g.ClusterAddress = 0;
+			g.Voxels = {}; g.BrickAddress = g.VoxelAddress = 0;
 			g.Share = 0;
 			return;
 		}
@@ -119,32 +148,45 @@ namespace Lunex::VulkanScene {
 	// Simplifying takes long: a job makes the levels from a copy of the mesh
 	void GpuMeshCache::ScheduleLods(const Mesh& mesh, uint64_t share, uint64_t key) {
 		if (!JobSystem::IsInitialized() || mesh.GetIndices().size() / 3 < kMinLodTriangles) return;
-		auto source = std::make_shared<LodSource>();
-		const std::vector<Vertex>& vertices = mesh.GetVertices();
-		source->Positions.reserve(vertices.size());
-		source->Normals.reserve(vertices.size());
-		source->UVs.reserve(vertices.size());
-		for (const Vertex& v : vertices) {
-			source->Positions.push_back(v.Position);
-			source->Normals.push_back(v.Normal);
-			source->UVs.push_back(v.TexCoords);
-		}
-		if (mesh.IsSkinned()) {
-			source->BoneIDs = mesh.GetBoneIDs(); source->BoneWeights = mesh.GetBoneWeights();
-			source->BoneIDs2 = mesh.GetBoneIDs2(); source->BoneWeights2 = mesh.GetBoneWeights2();
-		}
-		source->Indices = mesh.GetIndices();
+		auto source = std::make_shared<LodSource>(LodSourceOf(mesh));
 		std::filesystem::path file;
 		const bool clusters = m_WithClusters && !mesh.IsSkinned() && source->Indices.size() / 3 >= kMinClusterMeshTriangles;
 		if (clusters && Project::GetActive()) file = Project::GetActiveProjectDirectory() / "Cache" / "Geometry" / std::format("{:016x}.lcl", share);
 		JobSystem::Get().ScheduleIdle([inbox = m_LodInbox, source, share, key, clusters, file] {
 			LodResult result{ share, key };
-			if (clusters) result.Clusters = ClustersOf(*source, file);
+			if (clusters) result.Clusters = ClustersOf(source->Positions.size(), file, [&] { return BuildMeshClusters(*source); });
 			if (!result.Clusters.Empty()) {
 				result.Lods = LodsOfClusters(result.Clusters, source->Indices.size() / 3);
 				result.Runs = std::make_shared<ClusterRuns>(RunsOfClusters(result.Clusters));
 			}
 			else result.Lods = BuildMeshLods(*source);
+			if (result.Lods.Levels.empty() && !result.Runs) return;
+			std::scoped_lock lock(inbox->Mutex);
+			inbox->Results.push_back(std::move(result));
+		});
+	}
+
+	// The clusters of foliage. The levels of the mesh, if it has its own, stay as they are: the rays and the crowds use them
+	void GpuMeshCache::ScheduleFoliage(const Mesh& mesh, uint64_t share, uint64_t key) {
+		if (!JobSystem::IsInitialized()) return;
+		auto source = std::make_shared<FoliageSource>();
+		source->Mesh = LodSourceOf(mesh);
+		source->Of = *mesh.GetFoliage();
+		source->UV1s.reserve(mesh.GetVertices().size());
+		source->Colors.reserve(mesh.GetVertices().size());
+		for (const Vertex& v : mesh.GetVertices()) { source->UV1s.push_back(v.TexCoords1); source->Colors.push_back(v.Color); }
+		if (const Ref<const MeshLods>& own = mesh.GetLods(); own && !own->Levels.empty()) {
+			const MeshLods::Level& level = own->Levels.front();
+			source->Middle.assign(own->Indices.begin() + level.First, own->Indices.begin() + level.First + level.Count);
+			source->MiddleError = level.Error;
+		}
+		std::filesystem::path file;
+		if (Project::GetActive()) file = Project::GetActiveProjectDirectory() / "Cache" / "Geometry" / std::format("{:016x}.lcl", share);
+		JobSystem::Get().ScheduleIdle([inbox = m_LodInbox, source, share, key, file, levels = !mesh.GetLods()] {
+			LodResult result{ share, key };
+			result.Clusters = ClustersOf(source->Mesh.Positions.size(), file, [&] { return BuildVoxelClusters(*source); });
+			if (!result.Clusters.Empty()) result.Runs = std::make_shared<ClusterRuns>(RunsOfClusters(result.Clusters));
+			if (levels) result.Lods = BuildMeshLods(source->Mesh);
 			if (result.Lods.Levels.empty() && !result.Runs) return;
 			std::scoped_lock lock(inbox->Mutex);
 			inbox->Results.push_back(std::move(result));
@@ -168,19 +210,25 @@ namespace Lunex::VulkanScene {
 				const MeshClusters& c = result.Clusters;
 				shared.Clusters = UploadStatic(c.Clusters.data(), c.Clusters.size() * sizeof(MeshCluster), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT);
 				shared.ClusterIndices = UploadStatic(c.Indices.data(), c.Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
-				if (shared.Clusters.Memory.IsValid() && shared.ClusterIndices.Memory.IsValid()) {
-					VkBufferDeviceAddressInfo address{ VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO };
-					address.buffer = shared.Clusters.Handle;
-					shared.ClusterAddress = vkGetBufferDeviceAddress(VulkanContext::Get().GetDevice(), &address);
+				const size_t bricks = c.Bricks.size() * sizeof(VoxelBrick);
+				if (bricks) {
+					std::vector<uint8_t> both(bricks + c.Voxels.size() * sizeof(MeshVoxel));
+					std::memcpy(both.data(), c.Bricks.data(), bricks);
+					std::memcpy(both.data() + bricks, c.Voxels.data(), both.size() - bricks);
+					shared.Voxels = UploadStatic(both.data(), both.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT);
+				}
+				if (shared.Clusters.Memory.IsValid() && shared.ClusterIndices.Memory.IsValid() && (!bricks || shared.Voxels.Memory.IsValid())) {
+					shared.ClusterAddress = AddressOf(shared.Clusters);
+					if (bricks) { shared.BrickAddress = AddressOf(shared.Voxels); shared.VoxelAddress = shared.BrickAddress + bricks; }
 					shared.Runs = result.Runs;
 				}
 			}
-			shared.Lods.Count = static_cast<int>(result.Lods.Levels.size());
+			if (!result.Lods.Levels.empty()) shared.Lods.Count = static_cast<int>(result.Lods.Levels.size());   // (or those the mesh came with)
 			std::copy(result.Lods.Levels.begin(), result.Lods.Levels.end(), shared.Lods.Level);
 			for (auto& [mesh, g] : m_Meshes)
 				if (g.Share == result.Share) {
 					g.LodIndices = shared.LodIndices; g.Lods = shared.Lods;
-					g.Runs = shared.Runs; g.Clusters = shared.Clusters; g.ClusterIndices = shared.ClusterIndices; g.ClusterAddress = shared.ClusterAddress;
+					TakeClusters(g, shared);
 				}
 			uploaded++;
 		}
@@ -191,7 +239,7 @@ namespace Lunex::VulkanScene {
 		GPUMesh& g = m_Meshes[&mesh];
 		g.MeshID = mesh.GetUniqueID();
 		const uint32_t slot = VulkanContext::Get().GetFrameIndex();
-		const VkDeviceSize size = mesh.GetVertices().size() * sizeof(Vertex);
+		const VkDeviceSize size = mesh.GetVertices().size() * sizeof(GpuVertex);
 		Buffer& b = g.Dynamic[slot];
 		if (b.Size < size || g.VertexCount != mesh.GetVertices().size()) {
 			DestroyBuffer(b);
@@ -199,7 +247,7 @@ namespace Lunex::VulkanScene {
 			g.DynamicVersion[slot] = 0;
 		}
 		if (g.DynamicVersion[slot] != mesh.GetVertexVersion()) {
-			std::memcpy(b.Memory.Mapped, mesh.GetVertices().data(), size);
+			PackVertices(mesh.GetVertices().data(), mesh.GetVertices().size(), static_cast<GpuVertex*>(b.Memory.Mapped));
 			g.DynamicVersion[slot] = mesh.GetVertexVersion();
 		}
 		if (g.IndexVersion != mesh.GetIndexVersion() || g.IndexCount != mesh.GetIndices().size()) {
@@ -249,13 +297,13 @@ namespace Lunex::VulkanScene {
 			g.Key = shared.Key;
 			g.UvSize = shared.UvSize;
 			g.LodIndices = shared.LodIndices; g.Lods = shared.Lods;
-			g.Runs = shared.Runs; g.Clusters = shared.Clusters; g.ClusterIndices = shared.ClusterIndices; g.ClusterAddress = shared.ClusterAddress;
+			TakeClusters(g, shared);
 			return &(m_Meshes[&mesh] = g);
 		}
-		g.Vertices = UploadStatic(mesh.GetVertices().data(), mesh.GetVertices().size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
+		g.Vertices = UploadStatic(PackVertices(mesh.GetVertices()).data(), mesh.GetVertices().size() * sizeof(GpuVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
 		g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
 		if (mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size()) g.Bones = UploadBones(mesh);
-		const ShadowLod lod = BuildShadowLod(mesh.GetVertices(), mesh.GetIndices());
+		const ShadowLod lod = mesh.GetLods() ? ShadowLod{} : BuildShadowLod(mesh.GetVertices(), mesh.GetIndices());
 		if (!lod.Indices.empty()) {
 			g.CoarseIndices = UploadStatic(lod.Indices.data(), lod.Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
 			g.CoarseIndexCount = static_cast<uint32_t>(lod.Indices.size());
@@ -265,7 +313,14 @@ namespace Lunex::VulkanScene {
 		shared.CoarseIndices = g.CoarseIndices; shared.CoarseIndexCount = g.CoarseIndexCount; shared.CoarseCell = g.CoarseCell;
 		shared.Key = g.Key;
 		shared.UvSize = g.UvSize = MeasureUv(mesh);
-		ScheduleLods(mesh, g.Share, g.Key);
+		if (const Ref<const MeshLods>& own = mesh.GetLods()) {
+			g.LodIndices = shared.LodIndices = UploadStatic(own->Indices.data(), own->Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
+			shared.Lods.Count = static_cast<int>(std::min<size_t>(own->Levels.size(), kMaxMeshLods));
+			std::copy_n(own->Levels.begin(), shared.Lods.Count, shared.Lods.Level);
+			g.Lods = shared.Lods;
+		}
+		if (m_WithClusters && AsVoxels(mesh)) ScheduleFoliage(mesh, g.Share, g.Key);
+		else if (!mesh.GetLods()) ScheduleLods(mesh, g.Share, g.Key);
 		return &(m_Meshes[&mesh] = g);
 	}
 

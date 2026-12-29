@@ -33,14 +33,14 @@ void main() {
 			bool turns = airTurns(o, d, t, rnd4(), T, dist);
 			if (turns) {
 				vec3 p = o + d * dist, sd = hgSample(d, F.VolScatter.w, rnd4().xy);
-				add += T * (mediumLight(p, d, F.VolScatter.w) + envSky(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6));
+				add += T * (mediumLight(p, d, F.VolScatter.w) + envSeen(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6));
 			}
 			for (int i = 0; i < n; i++) { light[i] += clampLuma(safe(weight[i] * add), 32.0 * F.Adapt2.y); weight[i] *= T; }
 			if (turns) break;
 		}
 		if (payload.t < 0.0) {
 			if (!suppress) {
-				vec3 c = envSky(d, 0.0) * F.EnvDist.w;
+				vec3 c = envSeen(d, 0.0) * F.EnvDist.w;
 				float w = focused && F.EnvDist.z > 0.0 ? causticLimit(c) : 1.0;
 				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * lastCategory);
 				for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * c * w), 32.0 * F.Adapt2.y);

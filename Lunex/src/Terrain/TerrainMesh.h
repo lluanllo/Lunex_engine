@@ -17,6 +17,7 @@
 namespace Lunex {
 	class Model;
 	class Mesh;
+	struct Vertex;
 }
 
 namespace Lunex::Terrain {
@@ -31,7 +32,7 @@ namespace Lunex::Terrain {
 		const Ref<Model>& GetModel() const { return m_Model; }
 
 	private:
-		Ref<Mesh> BuildChunk(const Heightfield& heights, int cx, int cz) const;
+		static void BuildChunk(const Heightfield& heights, int cx, int cz, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
 
 		std::vector<Ref<Mesh>> m_Chunks;   // row by row
 		int m_ChunksPerSide = 0;

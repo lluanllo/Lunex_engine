@@ -103,6 +103,10 @@ namespace Lunex::Cinematics {
 				all.push_back(d);
 			}
 
+			// (with its Mode in Held: a camera on a rail, a train, a lift)
+			all.push_back(Number<RouteComponent>("Place on Curve", "Route", [](RouteComponent& c) { return &c.Start; }, 0.005f, 0.0f, 1.0f));
+			all.push_back(Number<RouteComponent>("Route Speed", "Route", [](RouteComponent& c) { return &c.Speed; }, 0.05f, 0.0f, 1000.0f));
+
 			// ---- Camera
 			using Cam = CameraComponent;
 			all.push_back(Range(Custom<Cam>("Field of View", "Camera", { "Degrees" },
@@ -201,6 +205,39 @@ namespace Lunex::Cinematics {
 			all.push_back(Number<ParticleSystemComponent>("Particle Rate", "Particles", [](ParticleSystemComponent& c) { return &c.Rate; }, 0.5f, 0.0f, 100000.0f));
 			all.push_back(Switch<ParticleSystemComponent>("Particles Playing", "Particles", [](ParticleSystemComponent& c) { return &c.Playing; }));
 			all.back().Live = true;
+
+			// ---- Fire, smoke
+			all.push_back(Switch<GasSourceComponent>("Gas Source On", "Fire and Smoke", [](GasSourceComponent& c) { return &c.Enabled; }));
+			all.push_back(Number<GasSourceComponent>("Fuel", "Fire and Smoke", [](GasSourceComponent& c) { return &c.Fuel; }, 0.02f, 0.0f, 100.0f));
+			all.push_back(Number<GasSourceComponent>("Gas Temperature", "Fire and Smoke", [](GasSourceComponent& c) { return &c.Temperature; }, 0.02f, 0.0f, 10.0f));
+			all.push_back(Number<GasSourceComponent>("Smoke", "Fire and Smoke", [](GasSourceComponent& c) { return &c.Smoke; }, 0.02f, 0.0f, 100.0f));
+			all.push_back(Number<GasDomainComponent>("Gas Speed", "Fire and Smoke", [](GasDomainComponent& c) { return &c.TimeScale; }, 0.02f, 0.0f, 10.0f));
+			all.push_back(Vector<GasDomainComponent>("Gas Wind", "Fire and Smoke", xyz, [](GasDomainComponent& c) { return &c.Wind.x; }));
+			all.push_back(Color(Vector<GasDomainComponent>("Smoke Color", "Fire and Smoke", rgb, [](GasDomainComponent& c) { return &c.SmokeColor.x; })));
+			all.push_back(Number<GasDomainComponent>("Fire Brightness", "Fire and Smoke", [](GasDomainComponent& c) { return &c.FireIntensity; }, 0.05f, 0.0f, 100.0f));
+			all.push_back(Number<VolumeComponent>("Volume Density", "Fire and Smoke", [](VolumeComponent& c) { return &c.Density; }, 0.02f, 0.0f, 1000.0f));
+			all.push_back(Color(Vector<VolumeComponent>("Volume Color", "Fire and Smoke", rgb, [](VolumeComponent& c) { return &c.Color.x; })));
+
+			// ---- Water
+			all.push_back(Number<WaterComponent>("Water Speed", "Water", [](WaterComponent& c) { return &c.Speed; }, 0.05f, 0.0f, 100.0f));
+			all.push_back(Number<WaterComponent>("Water Waves", "Water", [](WaterComponent& c) { return &c.Waves; }, 0.005f, 0.0f, 10.0f));
+			all.push_back(Color(Vector<WaterComponent>("Water Color", "Water", rgb, [](WaterComponent& c) { return &c.Color.x; })));
+			all.push_back(Number<WaterComponent>("Water Clarity", "Water", [](WaterComponent& c) { return &c.Clarity; }, 0.05f, 0.01f, 1000.0f));
+			all.push_back(Number<WaterComponent>("Water Foam", "Water", [](WaterComponent& c) { return &c.Foam; }, 0.02f, 0.0f, 10.0f));
+
+			all.push_back(Number<DecalComponent>("Decal Opacity", "Rendering", [](DecalComponent& c) { return &c.Tint.a; }, 0.01f, 0.0f, 1.0f));
+			all.push_back(Color(Vector<DecalComponent>("Decal Color", "Rendering", rgb, [](DecalComponent& c) { return &c.Tint.x; })));
+
+			// ---- Wind, snow, what is soft
+			all.push_back(Switch<PostProcessZoneComponent>("Post Process On", "Rendering", [](PostProcessZoneComponent& c) { return &c.Enabled; }));
+			all.push_back(Number<PostProcessZoneComponent>("Post Process Weight", "Rendering", [](PostProcessZoneComponent& c) { return &c.Weight; }, 0.01f, 0.0f, 1.0f));
+			all.push_back(Switch<ForceFieldComponent>("Force Field On", "Physics", [](ForceFieldComponent& c) { return &c.Enabled; }));
+			all.push_back(Number<ForceFieldComponent>("Force Field Strength", "Physics", [](ForceFieldComponent& c) { return &c.Strength; }, 0.1f, 0.0f, 0.0f));
+			all.push_back(Number<LooseGroundComponent>("Snowfall", "Physics", [](LooseGroundComponent& c) { return &c.Falls; }, 0.05f, -1000.0f, 1000.0f));
+			all.push_back(Color(Vector<LooseGroundComponent>("Snow Color", "Physics", rgb, [](LooseGroundComponent& c) { return &c.Color.x; })));
+			all.push_back(Number<SoftBodyComponent>("Inflation", "Physics", [](SoftBodyComponent& c) { return &c.Inflation; }, 0.02f, 0.05f, 10.0f));
+			all.push_back(Number<SoftBodyComponent>("Softness (kPa)", "Physics", [](SoftBodyComponent& c) { return &c.Stiffness; }, 0.5f, 0.1f, 100000.0f));
+			all.push_back(Vector<ClothComponent>("Cloth Wind", "Physics", xyz, [](ClothComponent& c) { return &c.Wind.x; }));
 
 			// ---- 2D and text
 			all.push_back(Color(Vector<SpriteRendererComponent>("Sprite Color", "Sprite", rgba, [](SpriteRendererComponent& c) { return &c.Color.x; })));

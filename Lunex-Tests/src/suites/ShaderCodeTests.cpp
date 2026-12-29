@@ -75,6 +75,8 @@ namespace Suite_ShaderCode {
 	}
 
 	static void Kinds() {
+		const ShaderCode over = ShaderCode::Read("shader lighting;\nvec3 water(Water w) { return StandardWater(w); }\nvec4 smoke(Smoke s) { return vec4(s.Color, s.Opacity); }");
+		Check(over.Valid() && Contains(over.Defines(), "#define LNX_STYLE_WATER my_water\n") && Contains(over.Defines(), "#define LNX_STYLE_SMOKE my_smoke\n") && !Contains(over.Defines(), "_LIGHT"), "a lighting shader of water and smoke alone");
 		const ShaderCode hdr = ShaderCode::Read("shader post hdr;\nvec3 post(vec2 uv) { return SceneColor(uv); }");
 		Check(hdr.Valid() && hdr.Kind == ShaderKind::Post && hdr.Hdr && hdr.Defines().empty(), "post, before tone mapping");
 		Check(!ShaderCode::Read("shader post;\nvec3 post(vec2 uv) { return SceneColor(uv); }").Hdr, "and after it");

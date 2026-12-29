@@ -16,7 +16,7 @@ namespace Lunex::StylePass {
 
 		struct State {
 			StyleFrame Frame;
-			std::unordered_map<uint64_t, Ref<Shader>> Shaders;   // by the code of the user; null: it does not build
+			std::unordered_map<uint64_t, Ref<Shader>> Shaders;   // by the code of the user and the file it is in; null: it does not build
 			GLuint Buffer = 0, Nearest = 0, White = 0;
 			PostTexture Images[2], Copy;
 		};
@@ -39,7 +39,7 @@ namespace Lunex::StylePass {
 
 		// The program of `file` with `code` in it
 		const Ref<Shader>& Build(const char* file, const ShaderCode& code) {
-			const auto [it, first] = S().Shaders.try_emplace(code.Hash);
+			const auto [it, first] = S().Shaders.try_emplace(code.Hash ^ std::hash<std::string_view>{}(file));
 			if (!first) return it->second;
 			std::string source = ShaderSource::LoadFile(std::string("assets/shaders/") + file);
 			if (!StyleSource::Insert(source, code, StyleSource::Api::OpenGL)) return it->second;
@@ -88,6 +88,13 @@ namespace Lunex::StylePass {
 		const ShaderCode* code = Lighting();
 		if (!code) return engine;
 		const Ref<Shader>& mine = Build("opengl/deferred/lighting.glsl", *code);
+		return mine ? mine : engine;
+	}
+
+	const Ref<Shader>& WaterShader(const Ref<Shader>& engine) {
+		const ShaderCode* code = Lighting();
+		if (!code) return engine;
+		const Ref<Shader>& mine = Build("opengl/forward/water.glsl", *code);
 		return mine ? mine : engine;
 	}
 

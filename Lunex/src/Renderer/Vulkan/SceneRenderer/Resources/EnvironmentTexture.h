@@ -71,6 +71,7 @@ namespace Lunex::VulkanScene {
 
 		Ref<VulkanTexture2D> m_Texture;
 		std::string m_Path;
+		uint32_t m_FileVersion = 0;   // EnvironmentMap::GetVersion of what is loaded
 		float m_Mips = 1.0f;
 		bool m_Baked = false;
 		Light m_Light;

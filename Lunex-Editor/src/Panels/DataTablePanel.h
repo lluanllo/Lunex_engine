@@ -9,6 +9,7 @@
 
 #include "Assets/Data/DataTableAsset.h"
 #include "Core/Core.h"
+#include "Editor/Scene/OpenDocument.h"
 
 #include <filesystem>
 #include <string>
@@ -24,6 +25,8 @@ namespace Lunex {
 		static std::filesystem::path CreateIn(const std::filesystem::path& folder, const std::string& name = "Table");
 
 		void OnImGuiRender();
+		// Its document, when there is one
+		void CollectDocuments(OpenDocuments& out);
 
 	private:
 		void Save();

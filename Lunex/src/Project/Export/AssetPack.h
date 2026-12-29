@@ -13,12 +13,15 @@
  * the token becomes the folder where that mount was extracted. So the loaders read
  * the game from any folder, on any machine, without knowing about the pack.
  *
+ * Files keep their write time, so what was made from them (Cache/) is still good where they are extracted.
+ *
  * Layout: header, file data, table of entries at the end (offset in the header).
  */
 
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -52,6 +55,7 @@ namespace Lunex {
 			uint64_t PackedSize = 0;
 			uint64_t Size = 0;
 			uint32_t Flags = 0;
+			int64_t Time = 0;          // when the file was written; 0: not known (texts, packs of version 1)
 		};
 
 		enum EntryFlags : uint32_t {
@@ -63,7 +67,8 @@ namespace Lunex {
 		public:
 			// A folder of the pack: its files go under name/, paths into it become tokens
 			size_t AddMount(const std::string& name, const std::filesystem::path& source);
-			void AddFile(size_t mount, const std::filesystem::path& file);
+			// `instead`: what the pack holds in its place, with its name and write time (empty: the file)
+			void AddFile(size_t mount, const std::filesystem::path& file, const std::string& instead = {});
 			void AddText(const std::string& packPath, const std::string& text);
 
 			const std::vector<std::filesystem::path>& MountSources() const { return m_Sources; }
@@ -74,7 +79,7 @@ namespace Lunex {
 				const Progress& progress = {}) const;
 
 		private:
-			struct File { size_t Mount; std::filesystem::path Source; };
+			struct File { size_t Mount; std::filesystem::path Source; std::string Instead; };
 			std::vector<std::string> m_Names;
 			std::vector<std::filesystem::path> m_Sources;
 			std::vector<File> m_Files;
@@ -92,8 +97,9 @@ namespace Lunex {
 
 		// Writes the files under destination/<mount>/, tokens replaced by those folders.
 		// Does nothing if destination already holds this build of the pack.
+		// inUse: while it is kept, no other build is unpacked over this one, in any process.
 		bool Extract(const std::filesystem::path& pack, const std::filesystem::path& destination, std::string& error,
-			const Progress& progress = {});
+			const Progress& progress = {}, std::shared_ptr<void>* inUse = nullptr);
 
 	}
 

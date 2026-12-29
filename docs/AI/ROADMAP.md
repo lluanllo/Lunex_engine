@@ -11,9 +11,9 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | B1–B3 | Instancias (hecho), niveles de detalle (hecho), descartar lo tapado | | en curso |
 | H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), cielo físico con día, noche, luna y estrellas (hecho en Vulkan), profundidad invertida y un raster más real | | en curso |
 | I | Curvas en la escena, rutas de personajes | | hecho |
-| J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | en curso: hechos las formas de onda, el alcance arrastrable, oír sin Play, la lista de voces, los pasos por superficie, las zonas de ambiente, las paredes por material y los parámetros sin código; falta el grafo de sonido y compartir la atenuación |
-| K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechos el buscador general con Ctrl+Espacio, los menús, la consola, los menús de crear, las pantallas de carga del editor, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
-| L | Partículas nuevas, en la GPU | B1 | en curso (hechas las de GPU, los efectos con nodos, sombra del humo, luces, choques con toda la escena y modelos; falta rehacer con ellas los efectos de TOLLWORKS) |
+| J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | hecho: formas de onda, alcance arrastrable, oír sin Play, lista de voces, pasos por superficie, zonas de ambiente, paredes por material, parámetros sin código, grafo de sonido y atenuación compartida |
+| K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechos el buscador general con Ctrl+Espacio, los menús, la consola, los menús de crear, las pantallas de carga del editor y de los juegos, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
+| L | Partículas nuevas, en la GPU | B1 | en curso (hechas las de GPU, los efectos con nodos, sombra del humo, luces, choques con toda la escena y modelos) |
 | M | Destrucción y cuerpos blandos | B1 | hecho |
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | hecho en lo principal: fuego, explosiones, lagos, ríos y chorros |
 | O | Shaders propios, también para la iluminación | | hecho |
@@ -21,14 +21,16 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | Q | Nieve y arena en tiempo real | P | hecho |
 | R | Geometría virtual (como Nanite), también para los rayos | B2 | hecho |
 | S | Trazado de rayos en tiempo real, hasta poder jugar TOLLWORKS con él | R | en curso |
-| T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | en curso |
+| T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | hecho |
+| U | Naturaleza procedural: un panel propio para plantas, flores, rocas, acantilados y cristales | I, R | hecho: panel, 53 recetas con fotografías, materiales, niveles, vóxeles, viento, nodo de geometría y colisión |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
 
 ## H. Luz
 
-- **Adaptación del ojo. Hecho (2026-12-25) en Vulkan, raster y trazador**: histograma de luminancia por fotograma, exposición con límites y velocidad distinta hacia la luz y hacia la oscuridad (`Lunex/src/Renderer/PostProcess/EyeAdaptation.h`). Cuesta 0,02 ms de GPU a 1080p (RTX 4070 Laptop). Falta: OpenGL, y ajustarla por escena y por zonas (hoy es del proyecto, y los scripts pueden cambiarla).
-- **Nubes volumétricas, primera parte hecha (2026-12-25) en Vulkan**: capa curva que se atraviesa volando, tipos, viento, dispersión múltiple aproximada, cirros, sombra en suelo y niebla; 0,7-0,9 ms a 1080p en High (RTX 4070 Laptop). Son un nodo del World. Falta: reflejos y luz ambiental, su sombra en el trazador, mapa del tiempo pintado, relámpagos y OpenGL. Objetivo completo, al nivel de las de Unreal o DCS: una capa con altura y curvatura real, por la que se puede volar y mirar desde abajo, desde dentro y desde arriba.
+- **Adaptación del ojo. Hecho (2026-12-25) en Vulkan, raster y trazador**: histograma de luminancia por fotograma, exposición con límites y velocidad distinta hacia la luz y hacia la oscuridad (`Lunex/src/Renderer/PostProcess/EyeAdaptation.h`). Cuesta 0,02 ms de GPU a 1080p (RTX 4070 Laptop). Falta: OpenGL, y ajustarla por escena y por zonas (hoy es del proyecto, y los scripts pueden cambiarla). Desde el 2026-12-27 también en OpenGL y por zona: las zonas de imagen (`Lunex/src/Scene/Components/PostProcessZoneComponent.h`) cambian exposición, color y efectos donde entra la cámara, y hay corrección de color (`Lunex/src/Renderer/PostProcess/ColorGrade.h`).
+- **Nubes volumétricas, primera parte hecha (2026-12-25) en Vulkan**: capa curva que se atraviesa volando, tipos, viento, dispersión múltiple aproximada, cirros, sombra en suelo y niebla; 0,7-0,9 ms a 1080p en High (RTX 4070 Laptop). Son un nodo del World. Falta: reflejos y luz ambiental, su sombra en el trazador y OpenGL (relámpagos y mapa del tiempo pintado, hechos el 2026-12-27). Objetivo completo, al nivel de las de Unreal o DCS: una capa con altura y curvatura real, por la que se puede volar y mirar desde abajo, desde dentro y desde arriba.
+- **Hecho (2026-12-27).** Las nubes se ven en espejos, metales y suelos, cuentan en la luz ambiente y en las sondas, y el trazador las refleja y recibe su sombra. **Reflejos trazados** en el raster: lo que queda detrás de la cámara o tapado, borroso según la rugosidad, por 2,0-2,8 ms a 1080p nativo (1,0-1,4 ms con DLSS Quality; RTX 4070 Laptop). Las sondas de luz empiezan por las que se ven.
   - Forma por tipos (cúmulos, estratos, cumulonimbos, cirros altos) con un mapa de tiempo que se pinta o se genera, y viento que las mueve y las transforma.
   - Luz con varias dispersiones, borde plateado a contraluz y base oscura; color del sol y del cielo según la hora; relámpagos por dentro.
   - Sombra de las nubes sobre el terreno, la niebla y los volúmenes; rayos de sol entre ellas; reflejadas en el agua y en el entorno.
@@ -51,7 +53,9 @@ Lo que hay: `Geometry::Curves` solo vive dentro de un grafo de geometría; `BT.P
 
 **Hecho (parte de ejecución):** componentes Curve y Route (editables en el inspector, línea en la vista al seleccionar), paradas con espera, animación, evento y velocidad, los tres modos, reparto con Start, interacción que manda sobre la ruta, servicio `route` en scripts y nodos Pause / Resume / Get Route State.
 
-**Falta:** editar los puntos arrastrando en la vista (y ajustar al suelo), nodos de behavior tree, lectura desde nodos de geometría y cinemáticas, muestreo de curvas en blueprints, y un comportamiento "ya hecho que se abre y cambia" (hoy son ajustes del componente Route). Las partidas guardadas no conservan el punto de la ruta.
+**Hecho después:** los puntos se arrastran en la vista, pegados a lo que hay debajo (`Lunex-Editor/src/Viewport/CurveTool.h`), y los nodos de geometría leen curvas de la escena.
+
+**Hecho (2026-12-27):** nodo Follow Route y patrulla por los puntos de una curva; modo Held (cámara en un raíl, tren, ascensor) con su pasador en la vista y su pista en el Sequencer; curvas leídas desde scripts y blueprints; las partidas guardadas siguen donde estaban.
 
 ## J. Audio
 
@@ -66,12 +70,12 @@ Lo que hay es completo por debajo: mezclador con efectos, instantáneas, música
 
 ## K. Interfaz, launcher y carga
 
-Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cpp`), pero 708 colores escritos a mano en 97 archivos. El launcher crea desde plantillas (`Lunex-Editor/src/Editor/Project/ProjectTemplates.h`), clona, y muestra el estado de Git de cada proyecto; un plugin viaja en un archivo `.lxplugin` (`Lunex/src/Plugins/PluginPackage.h`). Hay pantallas de carga en el editor (`Lunex-Editor/src/Editor/Loading/EditorLoading.h`), no en los juegos. La ventana de importar modelos tiene vista previa 3D, varios archivos y lectura en segundo plano (`Lunex-Editor/src/Panels/MeshImportModal.h`); le faltan los niveles de detalle y ver las animaciones.
+Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cpp`), pero 708 colores escritos a mano en 97 archivos. El launcher crea desde plantillas (`Lunex-Editor/src/Editor/Project/ProjectTemplates.h`), clona, y muestra el estado de Git de cada proyecto; un plugin viaja en un archivo `.lxplugin` (`Lunex/src/Plugins/PluginPackage.h`). Hay pantallas de carga en el editor (`Lunex-Editor/src/Editor/Loading/EditorLoading.h`) y en los juegos (`Lunex/src/Scene/SceneChange.h`, Settings > Project). La ventana de importar modelos tiene vista previa 3D, varios archivos y lectura en segundo plano (`Lunex-Editor/src/Panels/MeshImportModal.h`), animaciones que se reproducen y el modelo como se verá de lejos (`Lunex-Editor/src/Panels/ModelPreview.h`).
 
-- **Un solo lenguaje visual**: el de hoy, más cerca de Unreal en densidad, jerarquía y estados. Los colores a mano pasan a tokens. Se revisan todos los paneles y menús, uno a uno, con capturas de antes y después.
+- **Un solo lenguaje visual**: el de hoy, más cerca de Unreal en densidad, jerarquía y estados. Los colores a mano pasan a tokens (quedan 329 `IM_COL32(`, casi todos con significado propio: ejes, tipos de pista, dibujos sobre la escena). Se revisan todos los paneles y menús, uno a uno, con capturas de antes y después. Hecho: distribuciones de ventanas (`Lunex-Editor/src/Editor/Layout/EditorLayouts.h`), cada panel se abre en su sitio, y rehechos multijugador, historial, coste de la escena, trabajos, plugins, exportar, mezclador y la paleta del editor de interfaz.
 - **Pantallas de carga** al abrir un proyecto y al cambiar de escena, con lo que está pasando de verdad (shaders, modelos, texturas, scripts) y su progreso. En el editor y en los juegos.
 - **Launcher** (hecho): crear, clonar, traer y enviar con Git, ver cambios; plantillas; tipo de proyecto **Plugin**, que se empaqueta en un archivo que otro proyecto importa.
-- **Importar modelos y crear `.lumesh`**: vista previa, escala y ejes, materiales, colisión, niveles de detalle, animaciones y avisos antes de importar.
+- **Importar modelos y crear `.lumesh`** (hecho): vista previa, escala y ejes, materiales, colisión, niveles de detalle, animaciones y avisos antes de importar.
 
 **Se acepta cuando:** ningún panel usa colores fuera del tema salvo los que lo justifiquen; abrir un proyecto nunca muestra la ventana congelada; un plugin hecho en un proyecto se instala en otro sin copiar carpetas a mano.
 
@@ -104,9 +108,9 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 - **Fluidos como mallas, no como partículas**: ríos sobre curvas con corriente, superficies de altura con ondas que responden a los cuerpos, flotación, orillas y espuma; chorros y derrames como mallas a lo largo de curvas.
 - Fuentes, obstáculos y campos, también como nodos de geometría.
 
-**Hecho (2026-12-26):** el dominio con sus emisores y partículas, y la explosión en una habitación con columnas a 1080p (10,8 ms de GPU el frame entero, RTX 4070 de portátil). Después: sombra del humo, empuje a los cuerpos y control desde scripts y blueprints. Falta: sonido y trazador.
+**Hecho (2026-12-26):** el dominio con sus emisores y partículas, y la explosión en una habitación con columnas a 1080p (10,8 ms de GPU el frame entero, RTX 4070 de portátil). Después: sombra del humo, empuje a los cuerpos y control desde scripts y blueprints. Sonido del fuego y de las explosiones, hecho por el motor (2026-12-27). Falta: el trazador.
 
-**Hecho (2026-12-26), agua:** lagos, ríos sobre curvas y chorros, con corriente, ondas, espuma, flotación, personajes que nadan y cauce excavado en el terreno; en Vulkan y OpenGL. El río de la escena WaterDemo arrastra cajas y troncos desde su nacimiento hasta el lago. Falta: derrames que sigan una curva, fuentes y obstáculos como nodos de geometría, cáusticas y la vista partida en la superficie.
+**Hecho (2026-12-26), agua:** lagos, ríos sobre curvas y chorros, con corriente, ondas, espuma, flotación, personajes que nadan y cauce excavado en el terreno; en Vulkan y OpenGL. El río de la escena WaterDemo arrastra cajas y troncos desde su nacimiento hasta el lago. **2026-12-27:** derrames que siguen una curva con su grifo, vista partida en la línea del agua, cáusticas y sonido propio. Falta: fuentes y obstáculos como nodos de geometría.
 
 **Se acepta cuando:** una explosión en una habitación rodea las columnas a 60 FPS, y un río sobre una curva arrastra cajas y se deforma con ellas.
 
@@ -118,7 +122,7 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 
 **Se acepta cuando:** un estilo de dibujo animado (luz por escalones, borde y tramado) se hace sin tocar el código del motor y se ve igual en las dos API.
 
-**Hecho (2026-12-26):** archivos `.lushader` de luz, de efectos y de superficie, con editor dentro de Lunex, vista en vivo, errores en su línea y valores en el inspector; estilos listos en + Create > Look; control desde scripts y blueprints; juego exportado comprobado. El trazador usa superficies y efectos, no la luz propia. Además, en Vulkan las sombras respetan los agujeros del material. Queda: que el agua, el gas y las partículas sigan el estilo.
+**Hecho (2026-12-26):** archivos `.lushader` de luz, de efectos y de superficie, con editor dentro de Lunex, vista en vivo, errores en su línea y valores en el inspector; estilos listos en + Create > Look; control desde scripts y blueprints; juego exportado comprobado. El trazador usa superficies y efectos, no la luz propia. Además, las sombras respetan los agujeros del material. **2026-12-27:** el agua, el humo, el fuego y las partículas de la GPU también siguen el estilo (funciones `water` y `smoke`), y las sombras con agujeros llegan a OpenGL. Queda: la niebla, las nubes y las partículas de la CPU.
 
 ## P. Tocar, empujar y unir
 
@@ -133,7 +137,7 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 - Superficie que se hunde, se acumula y conserva huellas, con el material que toque; arena que forma montones con su ángulo de reposo; nieve que cae y cuaja. Granos sueltos solo donde se ven.
 - Se dice con números hasta dónde llega en tiempo real.
 
-**Hecho (2026-12-26):** componente Loose Ground (nieve, arena, ceniza, barro, grava), en capa o en montón, que se posa sobre el terreno, los escalones y los tejados; huellas, surcos, cráteres, nevada y deshielo; en Vulkan, OpenGL, el trazador y el juego exportado. Los números están en KNOWN_LIMITATIONS. Falta: que el viento la arrastre y que baje su coste de dibujo en superficies grandes (con la fase R).
+**Hecho (2026-12-26):** componente Loose Ground (nieve, arena, ceniza, barro, grava), en capa o en montón, que se posa sobre el terreno, los escalones y los tejados; huellas, surcos, cráteres, nevada y deshielo; en Vulkan, OpenGL, el trazador y el juego exportado. Los números están en KNOWN_LIMITATIONS. **2026-12-27:** el viento la arrastra y la amontona detrás de lo que encuentra. Falta: que baje su coste de dibujo en superficies grandes (con la fase R).
 
 **Se acepta cuando:** un personaje y una caja dejan huella en la nieve, y un montón de arena se derrumba al quitarle el apoyo, con su coste medido.
 
@@ -157,7 +161,11 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 
 **Con el mapa rehecho (2026-12-26):** la memoria de vídeo se llenaba y la ronda 50 no llegaba a jugarse. Con las texturas que ceden tamaño (`TextureStreaming`) termina: DLSS Quality, 1080p, 23,1 ms de media (p99 27,5) y 6,9 GB. Falta volver a bajar de 16,7 ms.
 
-**Siguiente ahorro posible, sin hacer:** el vértice de la GPU ocupa 84 bytes y la geometría de TOLLWORKS 1,6 GB. Con normal en 16 bits, tangentes en 10-10-10-2 y color en media precisión serían 52. Lo leen una decena de sitios de los shaders de Vulkan (`Vertex` de `Lunex-Editor/assets/shaders/vulkan/shared/traced_scene.glsl`), `PipelineBuilder`, `Lunex/src/Renderer/Vulkan/PathTracer/Stages/SkinningStage.cpp`, `GpuMeshCache` y las dos construcciones de estructuras de rayos.
+**Después (2026-12-27, una medición por modo):** DLSS Performance 15,5 ms de media (p99 20,9), Balanced 18,9 (p99 22,4). El límite era la CPU, unos 19 ms por cuadro en el editor, y no la tarjeta. Ahora son unos 13: las listas de luces ya no se rehacen cada vez que una lámpara parpadea o se mueve un poco, y las telas lejanas dan menos pasos. En la GPU, los personajes lejanos y los fuegos pequeños se actualizan en cuadros alternos. En Balanced el límite es la GPU: 8,6 ms de trazado y 3 de reconstrucción de DLSS.
+
+**Retroceso encontrado y corregido (2026-12-27):** el seno escrito a mano de `lnx_hash33` (`noise.glsl`) costaba unos 3 ms por cuadro en la partida de 50 enemigos, porque los materiales con ruido lo evalúan decenas de veces en cada impacto. Ahora usa el `sin()` de la tarjeta con el ángulo `precise`. Además, los volúmenes locales solo se vuelven a calcular cuando cambian, y la cúpula de nubes reparte su trabajo entre dos cuadros. Dos mediciones por modo, 1080p, sin generación de imágenes: Balanced 18,7-18,9 ms de media (p99 24), Performance 15,9-16,0 (p99 21). En cuatro vistas fijas de Karnstadt con DLSS Quality, el trazado completo baja de 19,4-24,1 ms a 17,6-19,8. Falta bajar Balanced de 16,7 ms.
+
+**Vértice compacto (hecho, 2026-12-27):** el vértice de la GPU de Vulkan ocupa 52 bytes en vez de 84 (`GpuVertex` en `Lunex/src/Renderer/Vulkan/GpuVertex.h`, y su lectura en `Lunex-Editor/assets/shaders/vulkan/shared/vertex.glsl`): normal en 16 bits, tangentes en 10 bits y color en media precisión. En el mapa Belfry de TOLLWORKS, con las mallas que carga el editor sin Play, la geometría baja de 519 a 376 MB (path tracer) y de 522 a 366-378 MB (raster); el tiempo por fotograma no cambia más que el ruido. OpenGL y la malla de la CPU siguen con 84.
 
 ## T. TOLLWORKS otra vez
 
@@ -166,3 +174,20 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 - Todo el audio: voces de los personajes, zombis, armas, máquinas, ambiente y música.
 
 **Se acepta cuando:** se juega una partida entera en la versión exportada con todo lo anterior y cada recurso tiene su origen y licencia apuntados.
+
+## U. Naturaleza procedural: plantas, rocas y cristales
+
+Pedido el 2026-12-27: crear dentro de Lunex cualquier planta y lo que deja en el suelo, sin salir a otro programa.
+
+- **Un panel solo para esto**, con vista propia: se parte de una especie o de cero, se mueven sus valores y la planta cambia al momento. Lo importante se arrastra en la vista (altura, copa, inclinación, dónde empiezan las ramas).
+- **De todo**: hierba, helechos, flores, arbustos, trepadoras; árboles de todo tipo hasta una secuoya; ramas sueltas, troncos caídos, tocones, raíces a la vista. Con corteza de verdad: grietas, placas, corteza que se suelta, musgo, hongos, cortes y nudos.
+- **Rocas** (ampliado el mismo día): cantos, piedras rotas, bloques, paredes de acantilado, estratos, columnas de basalto, grava. **Cristales y minerales**: racimos de cuarzo, geodas, vetas que brillan dentro de la roca con cristales que salen de ellas.
+- **De otro mundo**: bulbos, tentáculos, espirales, membranas, vainas y venas, puntas o manchas con luz propia.
+- **Materiales propios**: corteza, hoja, pétalo, roca, cristal y veta, hechos con nodos y con sus colores en el mismo panel.
+- **Por niveles** (tronco, ramas, ramitas, hojas), cada uno con su reparto, su ángulo, su curva y su grosor; la planta busca la luz, cede a su peso y rodea lo que tiene al lado. Cada semilla da un ejemplar distinto de la misma especie.
+- **Es un asset** y también nodos de geometría: el panel y los nodos usan el mismo generador, y el resultado se puede seguir trabajando con el resto de nodos.
+- **Se usa como lo demás**: el pincel de dispersión, las instancias, los niveles de detalle (con una imagen de lejos), el viento de los Force Field, la colisión del tronco, la destrucción, scripts, blueprints y el juego exportado.
+
+**Se acepta cuando:** en el panel se hacen, sin tocar código ni importar nada, una brizna de hierba, un helecho, una flor, un roble, una secuoya, un tronco caído con la corteza suelta, una roca, una pared de acantilado, un racimo de cuarzo, una veta que brilla y una planta alienígena; se pinta un bosque con ellos y se mueve con el viento, con su coste medido en Vulkan y visto en OpenGL y en el trazador.
+
+**2026-12-28:** el desarrollo queda en pausa a petición de quien desarrolla Lunex, mientras lo prueba todo.

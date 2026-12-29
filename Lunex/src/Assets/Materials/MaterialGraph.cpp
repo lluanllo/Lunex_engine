@@ -6,6 +6,7 @@
 #include "NodeTypes/NodeTypes.h"
 #include "NodeTypes/NodeTypeHelpers.h"
 #include "NodeTypes/WorldNodeTypes.h"
+#include "Project/Project.h"
 #include "Renderer/Texture.h"
 #include "Renderer/Textures/TextureLibrary.h"
 
@@ -59,6 +60,7 @@ namespace Lunex::MaterialGraph {
 			NodeTypes::RegisterColorNodeTypes(reg);
 			NodeTypes::RegisterVectorNodeTypes(reg);
 			NodeTypes::RegisterConverterNodeTypes(reg);
+			NodeTypes::RegisterNatureNodeTypes(reg);
 			RegisterExpressionNodes(r);
 			NodeTypes::RegisterLegacyNodeTypes(reg);
 			return r;
@@ -377,6 +379,10 @@ namespace Lunex::MaterialGraph {
 		m.SetSubsurfaceAmount(get("Subsurface", "Subsurface Weight").Value.x);
 
 		return warnings;
+	}
+
+	std::string StoredProperty(const std::string& name, const std::string& value) {
+		return name == "Path" || name.starts_with(WorldNodes::ImageProperty) ? Project::StoredAssetPath(value) : value;
 	}
 
 } // namespace Lunex::MaterialGraph

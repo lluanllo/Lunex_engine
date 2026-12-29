@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "UI/UICore.h"
+#include "UI/Controls/UIText.h"
+#include "UI/Icons/Icons.h"
 #include "UI/Controls/ValueSlider.h"
 #include "BlueprintEditorPanel.h"
 #include "UI/UILayout.h"
@@ -159,6 +161,15 @@ namespace Lunex {
 		else LNX_LOG_ERROR("Failed to save blueprint {0}", m_Asset->Path.string());
 	}
 
+	void BlueprintEditorPanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Asset) return;
+		out.push_back({ m_Asset->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] { return m_Asset->FileText(); }, [this] {
+			m_Asset->Forget();
+			m_Asset = nullptr;
+			m_Open = m_Dirty = false;
+		} });
+	}
+
 	void BlueprintEditorPanel::OnImGuiRender() {
 		m_Live = nullptr;
 		if (!m_Open || !m_Asset || !m_Asset->Graph) return;
@@ -294,7 +305,7 @@ namespace Lunex {
 				}
 			}
 		}
-		else ImGui::TextDisabled("Select a node to edit it here.");
+		else UI::TextWrapped("Select a node to edit it here.", UI::TextVariant::Muted);
 
 		// ---- Variables ----
 		ImGui::Spacing();
@@ -335,7 +346,7 @@ namespace Lunex {
 				ImGui::EndCombo();
 			}
 			ImGui::SameLine(0.0f, 4.0f);
-			if (ImGui::Button("x", ImVec2(h, h))) remove = i;
+			if (UI::RemoveButton()) remove = i;
 			ImGui::SetNextItemWidth(w - 92.0f);
 			if (UI::VariableField("##default", v.Type, v.Default)) m_Dirty = true;
 			ImGui::SameLine(0.0f, 4.0f);

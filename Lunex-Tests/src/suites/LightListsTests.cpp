@@ -45,6 +45,34 @@ static bool Reaches(const ListedLight& l, const glm::vec3& p) {
 	return d < l.Reach.Radius && glm::dot(v / std::max(d, 1e-4f), l.Direction) > l.CosCone;
 }
 
+// Lights that move and flicker: the lists they were given stay good for a while, and miss none of them meanwhile
+static void VerifyMoving() {
+	std::vector<ListedLight> lights = Town(120, { 40, 4, 40 });
+	LightLists lists;
+	lists.Update(lights);
+	std::vector<glm::vec3> speeds;
+	for (size_t i = 0; i < lights.size(); i++) speeds.push_back(i % 5 == 0 ? glm::vec3(U(-0.05f, 0.05f), 0.0f, U(-0.05f, 0.05f)) : glm::vec3(0.0f));
+	int made = 0, missing = 0;
+	for (int frame = 0; frame < 60; frame++) {
+		for (size_t i = 0; i < lights.size(); i++) {
+			lights[i].Reach.Center += speeds[i];
+			lights[i].Power = std::max(lights[i].Power * U(0.95f, 1.05f), 0.01f);
+			if (i % 5 == 0) lights[i].Direction = glm::normalize(lights[i].Direction + glm::vec3(0.02f, 0.0f, 0.01f));
+		}
+		made += lists.Update(lights);
+		const std::vector<uint32_t>& data = lists.GetData();
+		for (int k = 0; k < 400; k++) {
+			const glm::vec3 p(U(-60, 60), U(-10, 10), U(-60, 60));
+			const uint32_t entry = lists.Find(p), first = LightLists::FirstOf(entry), count = LightLists::CountOf(entry);
+			for (uint32_t l = 0; l < lights.size(); l++)
+				if (Reaches(lights[l], p) && std::find(data.begin() + first, data.begin() + first + count, l) == data.begin() + first + count) missing++;
+		}
+	}
+	CHECK(missing == 0, "moving: %d lights missing", missing);
+	CHECK(made > 0 && made < 25, "moving: made %d times in 60 frames", made);
+	printf("  moving       made %d times in 60 frames\n", made);
+}
+
 static void Verify(const char* name, const std::vector<ListedLight>& lights, const glm::vec3& half) {
 	LightLists lists;
 	CHECK(lists.Update(lights), "%s: made", name);
@@ -76,7 +104,7 @@ static void Verify(const char* name, const std::vector<ListedLight>& lights, con
 	std::vector<ListedLight> moved = lights;
 	double ms = 1e9;
 	for (int i = 0; i < 9; i++) {
-		for (ListedLight& l : moved) l.Reach.Center.x += 0.01f;
+		for (ListedLight& l : moved) l.Reach.Center.x += 2.5f;
 		const auto start = std::chrono::steady_clock::now();
 		CHECK(lists.Update(moved), "%s: made again when they move", name);
 		ms = std::min(ms, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
@@ -92,6 +120,7 @@ int RunSuite() {
 		CHECK(lists.Update(Town(16, glm::vec3(30.0f))), "17 lights: lists");
 		CHECK(lists.Update({}) && lists.GetData().size() == 8, "and none again");
 	}
+	VerifyMoving();
 	Verify("street", Town(120, { 40, 4, 40 }), { 60, 10, 60 });
 	Verify("city", Town(1000, { 400, 10, 400 }), { 420, 30, 420 });
 	Verify("crowded", Town(1000, { 25, 5, 25 }), { 40, 20, 40 });

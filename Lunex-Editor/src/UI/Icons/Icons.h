@@ -50,5 +50,7 @@ namespace Lunex::UI {
 	};
 	// Button with a vector icon (ImGui item: SameLine etc. work as usual). True when clicked.
 	bool IconButton(const char* id, Icon icon, const IconButtonProps& props = {});
+	// The cross that takes a line out of a list. The ID is the one of the line (PushID)
+	bool RemoveButton(const char* tooltip = "Remove");
 
 }

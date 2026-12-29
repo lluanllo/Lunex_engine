@@ -38,9 +38,12 @@
 #include "Scene/Systems/PluginSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
 #include "Scene/Systems/ClothSystem.h"
+#include "Scene/Systems/CableSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
+#include "Scene/Systems/NatureSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/VolumeSystem.h"
+#include "Scene/Systems/DecalSystem.h"
 #include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/LooseGroundSystem.h"
 #include "Scene/Systems/GasSystem.h"
@@ -84,6 +87,11 @@ namespace Lunex {
 		auto terrain = std::make_unique<TerrainSystem>();
 		terrain->OnAttach(m_Context);
 		m_Systems.push_back(std::move(terrain));
+
+		// Nature (priority: 50) - plants and rocks, before the geometry nodes that may take them
+		auto nature = std::make_unique<NatureSystem>();
+		nature->OnAttach(m_Context);
+		m_Systems.push_back(std::move(nature));
 
 		// Geometry Nodes (priority: 50) - procedural meshes, before physics and rendering read them
 		auto geometryNodes = std::make_unique<GeometryNodesSystem>();
@@ -211,6 +219,11 @@ namespace Lunex {
 		clothSystem->OnAttach(m_Context);
 		m_Systems.push_back(std::move(clothSystem));
 
+		// Cable System (priority: 300) - after physics: hangs from the stepped bodies
+		auto cableSystem = std::make_unique<CableSystem>();
+		cableSystem->OnAttach(m_Context);
+		m_Systems.push_back(std::move(cableSystem));
+
 		// Ragdoll System (priority: 350) - after the animation has sampled the pose of the frame
 		auto ragdollSystem = std::make_unique<RagdollSystem>();
 		ragdollSystem->OnAttach(m_Context);
@@ -225,6 +238,11 @@ namespace Lunex {
 		auto footsteps = std::make_unique<FootstepSystem>();
 		footsteps->OnAttach(m_Context);
 		m_Systems.push_back(std::move(footsteps));
+
+		// Decals (priority: 470) - their materials, and the marks that the game leaves
+		auto decals = std::make_unique<DecalSystem>();
+		decals->OnAttach(m_Context);
+		m_Systems.push_back(std::move(decals));
 
 		auto audioSystem = std::make_unique<AudioSystem>();
 		audioSystem->OnAttach(m_Context);
@@ -760,6 +778,12 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<NatureComponent>(Entity entity, NatureComponent& component) {
+		// What it shows goes through the mesh component
+		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
+	}
+
+	template<>
 	void Scene::OnComponentAdded<GeometryNodesComponent>(Entity entity, GeometryNodesComponent& component) {
 		// The graph's result is shown through the mesh component
 		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
@@ -801,6 +825,14 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<DecalComponent>(Entity entity, DecalComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<PostProcessZoneComponent>(Entity entity, PostProcessZoneComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<ForceFieldComponent>(Entity entity, ForceFieldComponent& component) {
 	}
 
@@ -820,6 +852,13 @@ namespace Lunex {
 	template<>
 	void Scene::OnComponentAdded<ClothComponent>(Entity entity, ClothComponent& component) {
 		// The simulated mesh is shown through the Mesh / Material components
+		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
+		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
+	}
+
+	template<>
+	void Scene::OnComponentAdded<CableComponent>(Entity entity, CableComponent& component) {
+		// Its tube is shown through the Mesh / Material components
 		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
 		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
 	}

@@ -30,6 +30,7 @@ namespace Lunex {
 	struct ScriptBuildStatus {
 		ScriptBuildState State = ScriptBuildState::Idle;
 		std::vector<std::string> Errors;   // compiler error lines
+		std::vector<std::string> Warnings; // of the last compile
 		std::string DllPath;
 		float Seconds = 0.0f;              // duration of the last compile
 		uint32_t Build = 0;                // libraries made in this session (a running script knows its own)
@@ -40,6 +41,9 @@ namespace Lunex {
 		// Exported games: use the DLLs that exist, never start the compiler
 		void SetPrebuiltOnly(bool prebuilt);
 		bool IsPrebuiltOnly();
+
+		// The folder with the headers scripts are compiled with (Lunex-ScriptCore, Lunex, vendor). Empty: there is none
+		std::filesystem::path EngineRoot(const std::filesystem::path& from);
 
 		// Turn a ScriptComponent path into an absolute file path
 		std::filesystem::path ResolveScriptPath(const std::string& scriptPath);

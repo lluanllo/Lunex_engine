@@ -1,4 +1,6 @@
 #include "stpch.h"
+#include "Nature/Presets.h"
+#include "Panels/Nature/NaturePanel.h"
 #include "EntityCreateMenu.h"
 #include "InterfaceElements.h"
 
@@ -14,7 +16,14 @@
 #include "Editor/Sculpt/TerrainActions.h"
 #include "Terrain/TerrainPresets.h"
 #include "Scene/Systems/RouteSystem.h"
+#include "Scene/Systems/TerrainSystem.h"
+#include "Panels/ContentBrowser/DecalMaterials.h"
+#include "Renderer/Decals/DecalList.h"
+#include "Viewport/CableTool.h"
 #include "Viewport/CurveTool.h"
+#include "Editor/Entities/PostProcessLooks.h"
+#include "Viewport/DecalTool.h"
+#include "Geometry/Asset/CurveGraphs.h"
 #include "Geometry/Asset/ParticleEffectGraphs.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Project/Project.h"
@@ -93,6 +102,34 @@ namespace Lunex {
 			return e;
 		}
 
+		// Curves with nothing made along them yet
+		bool CanGoAlong(Entity e) { return e && e.HasComponent<CurveComponent>() && !e.HasComponent<GeometryNodesComponent>() && !e.HasComponent<WaterComponent>(); }
+
+		void GiveGraph(Entity e, const std::function<void(Graph::NodeGraph&)>& build) {
+			const std::filesystem::path path = GeometryNodesPanel::CreateForEntity(e.GetComponent<TagComponent>().Tag, build);
+			std::error_code ec;
+			const std::filesystem::path stored = std::filesystem::relative(path, Project::GetActiveAssetDirectory(), ec);
+			e.AddComponent<GeometryNodesComponent>().GraphPath = (ec ? path : stored).generic_string();
+		}
+
+		// Along the active curve, or along a new one that is drawn next. On the terrain when the scene has one
+		Entity AlongCurve(Scene& scene, EntityOperations& ops, EntitySelection& selection, const GeometryNodes::CurveGraph& made, bool& placed) {
+			Entity e = selection.GetActive();
+			placed = CanGoAlong(e);
+			if (!placed) {
+				e = Named(scene, ops, made.Name);
+				e.AddComponent<CurveComponent>().Points.clear();
+				CurveTool::DrawNext();
+			}
+			if (!e.HasComponent<MeshComponent>()) e.AddComponent<MeshComponent>();
+			if (!made.Burns && !e.HasComponent<MaterialComponent>()) e.AddComponent<MaterialComponent>();
+			const auto terrains = scene.GetAllEntitiesWith<TerrainComponent>();
+			const bool onTerrain = !terrains.empty();
+			GiveGraph(e, [&](Graph::NodeGraph& graph) { made.Build(graph, onTerrain); });
+			if (onTerrain) e.GetComponent<GeometryNodesComponent>().Texts["Terrain"] = Entity{ *terrains.begin(), &scene }.GetName();
+			return e;
+		}
+
 		// A gas domain with its sources and particles as children, its floor at `at`
 		Entity GasEffect(Scene& scene, EntityOperations& ops, const char* name, const GasPresets::Setup& setup, const glm::vec3& at) {
 			Entity domain = Named(scene, ops, name);
@@ -141,6 +178,28 @@ namespace Lunex {
 			return GasEffect(scene, ops, "Fire", setup, { 0.5f * (lo.x + hi.x), lo.y, 0.5f * (lo.z + hi.z) });
 		}
 
+		// The selected curve in flames, in a box with room for them
+		Entity FireAlong(Scene& scene, EntityOperations& ops, EntitySelection& selection, const GeometryNodes::CurveGraph& made) {
+			Entity curve = selection.GetActive();
+			const Math::Spline spline = RouteSystem::CurveOf(scene, curve);
+			if (spline.Empty()) return curve;
+			glm::vec3 lo(std::numeric_limits<float>::max()), hi(-lo);
+			constexpr int kSteps = 200;
+			for (int i = 0; i <= kSteps; i++) {
+				glm::vec3 p = spline.PositionAt(spline.Length() * static_cast<float>(i) / static_cast<float>(kSteps));
+				if (TerrainSystem::Place ground; TerrainSystem::Find(scene, p, ground)) p.y = ground.Surface.y;   // (it is laid there)
+				lo = glm::min(lo, p);
+				hi = glm::max(hi, p);
+			}
+			bool placed = false;
+			AlongCurve(scene, ops, selection, made, placed);
+			curve.GetComponent<GeometryNodesComponent>().Values["Amount"] = glm::vec4(glm::clamp(spline.Length() * 60.0f, 60.0f, 8000.0f));
+			GasPresets::Setup setup;
+			setup.Size = hi - lo + glm::vec3(1.6f, 2.6f, 1.6f);
+			setup.Domain.Resolution = 192;
+			return GasEffect(scene, ops, "Fire", setup, { 0.5f * (lo.x + hi.x), lo.y - 0.2f, 0.5f * (lo.z + hi.z) });
+		}
+
 		bool HasDirectionalLight(Scene& scene) {
 			for (auto e : scene.GetAllEntitiesWith<LightComponent>())
 				if (Entity{ e, &scene }.GetComponent<LightComponent>().GetType() == LightType::Directional) return true;
@@ -171,6 +230,17 @@ namespace Lunex {
 			return curve;
 		}
 
+		// On the selected curve, which it travels as its Place says
+		Entity CameraOnRail(Scene& scene, EntityOperations& ops, EntitySelection& selection) {
+			Entity curve = selection.GetActive();
+			Entity camera = scene.CreateEntity(ops.UniqueName("Rail Camera"));
+			camera.AddComponent<CameraComponent>().Primary = false;
+			auto& route = camera.AddComponent<RouteComponent>();
+			route.Curve = curve.GetUUID();
+			route.Mode = Route::Mode::Held;
+			return camera;
+		}
+
 		template<typename T>
 		Entity With(Scene& scene, EntityOperations& ops, const char* name) {
 			Entity e = Named(scene, ops, name);
@@ -189,6 +259,7 @@ namespace Lunex {
 			EntitySelection& Selection;
 			EntityOperations& Operations;
 			glm::vec3 At{ 0.0f };
+			std::optional<glm::vec3> Facing;   // the surface that the mouse pointed at
 			Entity Created;
 			bool Placed = false;   // it is where it goes already
 		};
@@ -227,6 +298,15 @@ namespace Lunex {
 			};
 			for (const Shape& shape : shapes)
 				items.push_back({ "Shapes", shape.Name, shape.Help, Icon::EntityMesh, kMesh, [&c, &shape] { c.Created = MeshEntity(c.World, c.Operations, shape.Name, shape.Type); } });
+
+			// (one file of each preset: the next ones are more of the same)
+			for (const Nature::Preset& preset : Nature::Presets())
+				items.push_back({ "Nature", preset.Name, preset.Help, Icon::Child, kPath, [&c, &preset] {
+					const std::filesystem::path folder = Project::GetActiveAssetDirectory() / "Nature";
+					std::filesystem::path path = folder / (std::string(preset.Name) + Nature::kAssetExtension);
+					if (!std::filesystem::exists(path)) { const Nature::Recipe recipe = preset.Make(); path = NaturePanel::CreateIn(folder, preset.Name, &recipe); }
+					if (!path.empty()) c.Created = c.Operations.CreateNatureEntity(path);
+				} });
 
 			items.push_back({ "Terrain", "Terrain", "Flat ground to sculpt and paint", Icon::Raster, kPath, [&c] { c.Created = TerrainActions::Create(c.World, c.Operations.UniqueName("Terrain")); } });
 			// Blender's A.N.T. Landscape: a terrain shaped by a preset's geometry nodes
@@ -284,6 +364,21 @@ namespace Lunex {
 					items.push_back({ "Node Effects", effect.Name, effect.Help, Icon::AssetBlueprint, kPath, [&c, &effect] { c.Created = NodeEffect(c.World, c.Operations, c.Selection, effect, c.Placed); } });
 		}
 
+		// On the surface that was pointed at; else it goes with the mouse until a click
+		void AddDecals(std::vector<PickerItem>& items, Creation& c) {
+			const auto make = [&c](const char* name, const glm::vec3& size) -> DecalComponent& {
+				c.Created = With<DecalComponent>(c.World, c.Operations, name);
+				c.World.SetWorldTransform(c.Created, DecalList::OnSurface(c.At, c.Facing.value_or(glm::vec3(0.0f, 1.0f, 0.0f)), size, 0.0f));
+				if (!c.Facing) DecalTool::PlaceNext();
+				c.Placed = true;
+				return c.Created.GetComponent<DecalComponent>();
+			};
+			items.push_back({ "Decals", "Decal", "Any material painted over what is there: signs, stains, cracks", Icon::AssetMaterial, kMesh, [make] { make("Decal", glm::vec3(1.0f, 0.5f, 1.0f)); } });
+			if (Project::GetActive())
+				for (const DecalLooks::Look& look : DecalLooks::All())
+					items.push_back({ "Decals", look.Name, look.Help, Icon::AssetMaterial, kMesh, [make, &look] { make(look.Name, look.Size).Material = DecalMaterials::OfProject(look); } });
+		}
+
 		// The look of the whole scene, with shaders of the project: added to the one that is there
 		void AddLooks(std::vector<PickerItem>& items, Creation& c) {
 			struct Look { const char* Name; const char* Help; std::vector<const char*> Shaders; };
@@ -319,7 +414,17 @@ namespace Lunex {
 				c.Created.GetComponent<CurveComponent>().Points.clear();
 				CurveTool::DrawNext();
 			} });
+			if (Project::GetActive())
+				for (const auto& made : GeometryNodes::CurveGraphs()) {
+					if (made.Burns)
+						items.push_back({ "Path", "Fire Along Selected Curve", "The selected curve in flames, in a Gas Domain as large as it", Icon::EntityParticles, kFire,
+							[&c, &made] { c.Created = FireAlong(c.World, c.Operations, c.Selection, made); c.Placed = true; }, nullptr, CanGoAlong(c.Selection.GetActive()) });
+					else
+						items.push_back({ "Path", made.Name, made.Help, Icon::AssetBlueprint, kPath, [&c, &made] { c.Created = AlongCurve(c.World, c.Operations, c.Selection, made, c.Placed); } });
+				}
 			items.push_back({ "Path", "Patrol Route for Selection", "A route around what is selected, which walks it", Icon::Loop, kPath, [&c] { c.Created = PatrolRoute(c.World, c.Operations, c.Selection); c.Placed = true; }, nullptr, !c.Selection.IsEmpty() });
+			items.push_back({ "Path", "Camera on Selected Curve", "A camera on a rail: key its Place on Curve in the Sequencer", Icon::EntityCamera, kPath, [&c] { c.Created = CameraOnRail(c.World, c.Operations, c.Selection); c.Placed = true; }, nullptr,
+				c.Selection.GetActive() && c.Selection.GetActive().HasComponent<CurveComponent>() });
 			items.push_back({ "Water", "Lake", "Still water in a rectangle: the ground gives it its shore, and light things float", Icon::Physics, kPhysics, [&c] {
 				c.Created = With<WaterComponent>(c.World, c.Operations, "Lake");
 				ApplyWaterPreset(c.Created.GetComponent<WaterComponent>(), WaterPreset::Clear);
@@ -332,6 +437,16 @@ namespace Lunex {
 				water.Depth = 1.0f;
 				water.Waves = 0.01f;
 				ApplyWaterPreset(water, WaterPreset::River);
+				CurveTool::DrawNext();
+			} });
+			items.push_back({ "Water", "Spill", "Click where it goes: a thread of water that lies on the ground and falls where there is none", Icon::Physics, kPhysics, [&c] {
+				c.Created = With<CurveComponent>(c.World, c.Operations, "Spill");
+				c.Created.GetComponent<CurveComponent>().Points.clear();
+				auto& water = c.Created.AddComponent<WaterComponent>();
+				water.Kind = WaterComponent::Shape::Spill;
+				water.Width = 0.6f;
+				water.Radius = 0.04f;
+				ApplyWaterPreset(water, WaterPreset::Clear);
 				CurveTool::DrawNext();
 			} });
 			items.push_back({ "Water", "Water Jet", "A pipe or a fountain: it pushes what it hits and falls into the water below", Icon::Physics, kPhysics, [&c] {
@@ -416,6 +531,24 @@ namespace Lunex {
 				c.Created = With<ClothComponent>(c.World, c.Operations, "Cloth");
 				if (!pointed) c.Created.GetComponent<TransformComponent>().Translation = { 0.0f, 2.0f, 0.0f };
 			} });
+			struct Rope { const char* Name; const char* Help; float Radius, Slack, Stiffness; glm::vec3 Color; };
+			static const Rope ropes[] = {
+				{ "Rope", "Click where it begins and where it ends: it hangs between them and holds what is tied to it", 0.025f, 0.1f, 0.0f, { 0.45f, 0.34f, 0.2f } },
+				{ "Electric Cable", "Thick and stiff, along walls and between poles", 0.02f, 0.15f, 0.35f, { 0.02f, 0.02f, 0.022f } },
+				{ "Steel Cable", "Nearly tight: cranes, lifts, bridges", 0.015f, 0.02f, 0.2f, { 0.35f, 0.36f, 0.38f } },
+			};
+			for (const Rope& rope : ropes)
+				items.push_back({ "Physics", rope.Name, rope.Help, Icon::Link, kPhysics, [&c, &rope] {
+					c.Created = With<CableComponent>(c.World, c.Operations, rope.Name);
+					auto& cable = c.Created.GetComponent<CableComponent>();
+					cable.Radius = rope.Radius;
+					cable.Slack = rope.Slack;
+					cable.Stiffness = rope.Stiffness;
+					auto& material = c.Created.GetComponent<MaterialComponent>();
+					material.SetAlbedo(glm::vec4(rope.Color, 1.0f));
+					material.SetRoughness(rope.Color.r > 0.4f ? 0.95f : 0.45f);
+					CableTool::PlaceNext();
+				} });
 			for (const JointSetup::Kind& kind : JointSetup::Kinds())
 				items.push_back({ "Joints", std::string(kind.Name) + " Joint", kind.Help, Icon::Link, kPhysics, [&c, &kind] {
 					// What is selected hangs from the active one, or from the world when it is alone
@@ -425,6 +558,18 @@ namespace Lunex {
 					else for (Entity e : all) if (e != active) { JointSetup::Join(c.World, e, active, kind.Type); last = e; }
 					c.Selection.Select(last);
 				}, nullptr, !c.Selection.IsEmpty() });
+			// The image settings of a place, empty or with a look to start from
+			const auto zone = [&c](const char* name, const std::vector<PostProcessOverride>& values) {
+				c.Created = With<PostProcessZoneComponent>(c.World, c.Operations, name);
+				c.Created.GetComponent<PostProcessZoneComponent>().Values = values;
+				auto& place = c.Created.GetComponent<TransformComponent>();
+				place.Scale = { 10.0f, 5.0f, 10.0f };
+				place.Translation = c.At + glm::vec3(0.0f, place.Scale.y * 0.5f, 0.0f);   // (standing on the floor)
+				c.Placed = true;
+			};
+			items.push_back({ "Post Process", "Post Process Zone", "Exposure, colour and effects of the image where the camera enters", Icon::Palette, kSky, [zone] { zone("Post Process Zone", {}); } });
+			for (const PostProcessLooks::Look& look : PostProcessLooks::All())
+				items.push_back({ "Post Process", std::string(look.Name) + " Look", look.Help, Icon::Palette, kSky, [zone, &look] { zone(look.Name, look.Values); } });
 			struct Field { const char* Name; const char* Help; ForceFieldComponent::FieldKind Kind; ForceFieldComponent::FieldArea Area; glm::vec3 Size; float Strength, Grip, Falloff, Over; };
 			using FK = ForceFieldComponent::FieldKind;
 			using FA = ForceFieldComponent::FieldArea;
@@ -470,14 +615,15 @@ namespace Lunex {
 		}
 	}
 
-	Entity EntityCreateMenu::Draw(Scene& scene, EntitySelection& selection, EntityOperations& ops, std::optional<glm::vec3> placeAt) {
-		Creation creation{ scene, selection, ops, placeAt.value_or(glm::vec3(0.0f)) };
+	Entity EntityCreateMenu::Draw(Scene& scene, EntitySelection& selection, EntityOperations& ops, std::optional<glm::vec3> placeAt, std::optional<glm::vec3> facing) {
+		Creation creation{ scene, selection, ops, placeAt.value_or(glm::vec3(0.0f)), facing };
 		std::vector<PickerItem> items;
 		items.reserve(96);
 		AddBasics(items, creation);
 		AddMeshes(items, creation);
 		AddLights(items, creation);
 		AddEffects(items, creation);
+		AddDecals(items, creation);
 		AddLooks(items, creation);
 		AddTheRest(items, creation, placeAt.has_value());
 		UI::PickerMenu::Draw("CreateEntity", placeAt ? "Create where the mouse points..." : "What do you want to create?", items);

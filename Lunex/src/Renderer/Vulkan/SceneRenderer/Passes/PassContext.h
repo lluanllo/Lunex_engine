@@ -27,6 +27,9 @@ namespace Lunex::VulkanScene {
 		uint32_t Width() const { return Targets.Width; }
 		uint32_t Height() const { return Targets.Height; }
 		ScenePipelines& Pipelines() const { return Resources.Pipelines; }
+		// The light of the user for what is drawn over the scene. Null: the engine's. (The path tracer keeps its own: so does
+		// what is drawn over its image)
+		const ShaderCode* Style() const { return Targets.PathTraced ? nullptr : Resources.Pipelines.Style.get(); }
 	};
 
 	// ---- Rendering ----
@@ -57,6 +60,8 @@ namespace Lunex::VulkanScene {
 	// Vertices (+ bones when skinned), indices, then the indexed draw
 	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d, uint32_t instances = 1, uint32_t firstInstance = 0, int lod = kLodFull);
 	// A batch of shadow casters like `d`: its coarse triangles when the batch says so
+	// The bricks of a batch that has them (foliage), leaving `push` as it was. Another pipeline is bound after it
+	void DrawShadowVoxels(const PassContext& pc, const DrawItem& d, const DrawBatch& batch, VkPipeline pipeline, const PushData& push);
 	void DrawShadowGeometry(const PassContext& pc, const DrawItem& d, const DrawBatch& batch);
 	// Batches of `items` with their materials: classic or graph pipeline, texture set, graph params; counted in the stats
 	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches);

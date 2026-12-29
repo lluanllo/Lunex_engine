@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "BehaviorTreePanel.h"
+#include "UI/Icons/Icons.h"
 #include "UI/Controls/ValueSlider.h"
 #include "UI/UILayout.h"
 #include "UI/Controls/ContextMenu.h"
@@ -121,6 +122,15 @@ namespace Lunex {
 		}
 	}
 
+	void BehaviorTreePanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Tree) return;
+		out.push_back({ m_Tree->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] { return m_Tree->FileText(); }, [this] {
+			m_Tree->Forget();
+			m_Tree = nullptr;
+			m_Open = m_Dirty = false;
+		} });
+	}
+
 	void BehaviorTreePanel::OnImGuiRender() {
 		if (!m_Open || !m_Tree || !m_Tree->Graph) return;
 		UndoDocuments::TrackBehavior(m_Tree, [this] { m_Dirty = true; });
@@ -217,7 +227,7 @@ namespace Lunex {
 				ImGui::EndCombo();
 			}
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+			if (UI::RemoveButton()) remove = static_cast<int>(i);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the key");
 
 			changed |= UI::Checkbox("##exposed", &key.Exposed);

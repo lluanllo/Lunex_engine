@@ -30,6 +30,8 @@ namespace Lunex::PathTrace {
 		VkDescriptorSet Sets[2] = {};
 		// Light probes of the raster (TraceRasterLight): their points and the rays written back
 		VkBuffer ProbePoints = VK_NULL_HANDLE, ProbeRays = VK_NULL_HANDLE;
+		// Its reflections (TraceRasterReflections): their rays and what they find
+		VkBuffer ReflectRays = VK_NULL_HANDLE, ReflectHits = VK_NULL_HANDLE;
 
 		bool IsMainView() const { return In.View == 0; }
 		bool IsPerspective() const { return In.Projection[3][3] < 0.5f; }
@@ -56,6 +58,7 @@ namespace Lunex::PathTrace {
 		uint32_t Triangles = 0;
 		uint64_t State = kHashSeed;               // of everything that changes the image
 		// Counted before the placeholders (the buffers are never empty)
+		uint32_t Decals = 0;                      // the last ones of Instances: boxes with a material, of no mesh
 		uint32_t InstanceCount = 0, EmissiveCount = 0, TlasCount = 0;
 		LightTree Tree;
 		bool UseTree = false;

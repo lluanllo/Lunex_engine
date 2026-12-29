@@ -12,11 +12,14 @@
 #include "Scene/SaveGame.h"
 #include "Physics/PhysicsExplosion.h"
 #include "Scene/Systems/AudioSystem.h"
+#include "Scene/Systems/DecalSystem.h"
 #include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/FootstepSystem.h"
 #include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/LooseGroundSystem.h"
+#include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/CableSystem.h"
 #include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
@@ -403,6 +406,9 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SetWater", "Set Water", "Physics", 180.0f, { Target(), PF("Speed", 1.0f), PF("Waves", 0.03f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* w = Get<WaterComponent>(x.E(n))) { w->Speed = x.F(n, "Speed"); w->Waves = x.F(n, "Waves"); }
 		}).Description = "Speed: m/s of a river or a jet. Waves: metres, those of the wind";
+		action("BP.OpenWaterTap", "Open Water Tap", "Physics", 180.0f, { Target(), P("Open", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			if (auto* w = Get<WaterComponent>(x.E(n))) w->Flowing = x.B(n, "Open");
+		}).Description = "Opens or closes a jet or a spill. What already came out goes on";
 		pure("BP.AirAt", "Air At", "Physics", 170.0f, { P("Point", PinType::Vec3) }, { P("Air", PinType::Vec3), P("Push", PinType::Vec3), P("Any", PinType::Bool) }, [](Exec& x, const Node& n) {
 			const FieldEffect at = ForceFieldSystem::At(*x.SceneRef, x.V3(n, "Point"));
 			x.SetV(n, "Air", at.Air);
@@ -412,6 +418,35 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SetForceField", "Set Force Field", "Physics", 190.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Strength", 8.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* f = Get<ForceFieldComponent>(x.E(n))) { f->Enabled = x.B(n, "Enabled"); f->Strength = x.F(n, "Strength"); }
 		}).Description = "Strength: m/s of the air, or m/s2 of a push or a magnet";
+		action("BP.SetPostZone", "Set Post Process Zone", "Rendering", 210.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Weight", 1.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* zone = Get<PostProcessZoneComponent>(x.E(n))) { zone->Enabled = x.B(n, "Enabled"); zone->Weight = glm::clamp(x.F(n, "Weight"), 0.0f, 1.0f); }
+		}).Description = "Weight: how much of its settings the image takes, 0 to 1";
+		action("BP.SetPostValue", "Set Post Process Value", "Rendering", 220.0f, { Target(), Str("Setting", "Saturation"), P("Value", PinType::Vec3) }, {}, [](Exec& x, const Node& n) {
+			auto* zone = Get<PostProcessZoneComponent>(x.E(n));
+			if (zone && !zone->Set(x.S(n, "Setting"), x.V3(n, "Value"))) LNX_LOG_WARN("Set Post Process Value: there is no setting '{0}'", x.S(n, "Setting"));
+		}).Description = "A setting of a Post Process Zone by its name (Exposure, Saturation, BloomIntensity...). X alone but for a colour";
+		action("BP.LeaveDecal", "Leave Decal", "Rendering", 210.0f, { Str("Material", "Materials/Decals/BulletHole.lumat"), P("Point", PinType::Vec3), P("Normal", PinType::Vec3, glm::vec4(0, 1, 0, 0)), PF("Size", 0.2f), PF("Turn", 0.0f), PF("Life", 0.0f), P("On", PinType::Entity) }, { P("Mark", PinType::Int) }, [](Exec& x, const Node& n) {
+			auto* decals = x.SceneRef->GetSystem<DecalSystem>();
+			if (!decals) return;
+			DecalSystem::Request request;
+			request.Material = x.S(n, "Material");
+			request.Point = x.V3(n, "Point");
+			request.Normal = x.V3(n, "Normal");
+			const float size = x.F(n, "Size");
+			request.Size = { size, size * 0.5f, size };
+			request.Turn = glm::radians(x.F(n, "Turn"));
+			request.Life = x.F(n, "Life");
+			if (x.Linked(n, "On")) if (Entity on = x.E(n, "On")) request.On = on;   // (nothing there would be this entity)
+			x.SetF(n, "Mark", static_cast<float>(decals->Spawn(request)));
+		}).Description = "A mark on what is there: a bullet hole, blood, a scorch. Size: metres. Turn: degrees. Life: seconds, 0 for ever. On: what it goes with, if it moves";
+		action("BP.RemoveDecal", "Remove Decal", "Rendering", 170.0f, { P("Mark", PinType::Int), P("All", PinType::Bool) }, {}, [](Exec& x, const Node& n) {
+			auto* decals = x.SceneRef->GetSystem<DecalSystem>();
+			if (!decals) return;
+			if (x.B(n, "All")) decals->Clear(); else decals->Remove(static_cast<uint32_t>(x.F(n, "Mark")));
+		}).Description = "Takes away a mark of Leave Decal, or all of them";
+		action("BP.SetDecal", "Set Decal", "Rendering", 180.0f, { Target(), P("Color", PinType::Color, glm::vec4(1.0f)), PF("Opacity", 1.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* d = Get<DecalComponent>(x.E(n))) d->Tint = glm::vec4(x.V3(n, "Color"), x.F(n, "Opacity"));
+		});
 		pure("BP.LooseGroundAt", "Snow Or Sand At", "Physics", 190.0f, { P("Point", PinType::Vec3) }, { P("Any", PinType::Bool), P("Thickness", PinType::Float), P("Surface", PinType::Vec3), P("Of", PinType::Entity) }, [](Exec& x, const Node& n) {
 			LooseGroundSystem::Place place;
 			auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>();
@@ -426,9 +461,32 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.PourLooseGround", "Pour Snow Or Sand", "Physics", 190.0f, { P("Point", PinType::Vec3), PF("Radius", 0.3f), PF("Volume", 0.05f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>()) loose->Pour(x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Volume"));
 		}).Description = "Volume: cubic metres that are added, and slide until they stand; negative, they are taken away";
+		pure("BP.TerrainAt", "Terrain At", "Physics", 180.0f, { P("Point", PinType::Vec3) }, { P("Any", PinType::Bool), P("Surface", PinType::Vec3), P("Height", PinType::Float), P("Normal", PinType::Vec3), P("Of", PinType::Entity) }, [](Exec& x, const Node& n) {
+			TerrainSystem::Place place;
+			x.SetB(n, "Any", TerrainSystem::Find(*x.SceneRef, x.V3(n, "Point"), place));
+			x.SetV(n, "Surface", place.Surface);
+			x.SetF(n, "Height", place.Surface.y);
+			x.SetV(n, "Normal", place.Normal);
+			x.SetE(n, "Of", Entity{ place.Of, x.SceneRef });
+		}).Description = "The sculpted ground under or over a point";
+		action("BP.DigTerrain", "Dig Terrain", "Physics", 180.0f, { P("Point", PinType::Vec3), PF("Radius", 2.0f), PF("Depth", 0.8f) }, {}, [](Exec& x, const Node& n) {
+			TerrainSystem::Dig(*x.SceneRef, x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Depth"));
+		}).Description = "A hole with its rim; a negative depth, a mound. Metres. In multiplayer, on the server";
+		action("BP.SmoothTerrain", "Smooth Terrain", "Physics", 180.0f, { P("Point", PinType::Vec3), PF("Radius", 2.0f), PF("Strength", 0.5f) }, {}, [](Exec& x, const Node& n) {
+			TerrainSystem::Smooth(*x.SceneRef, x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Strength"));
+		});
+		action("BP.LevelTerrain", "Level Terrain", "Physics", 180.0f, { P("Point", PinType::Vec3), PF("Radius", 3.0f) }, {}, [](Exec& x, const Node& n) {
+			TerrainSystem::Level(*x.SceneRef, x.V3(n, "Point"), x.F(n, "Radius"));
+		}).Description = "Flat, at the height of the point";
 		action("BP.PushSoftBody", "Push Soft Body", "Physics", 190.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3), PF("Radius", 0.2f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* s = Get<SoftBodyComponent>(x.E(n))) SoftBodySystem::Push(*s, x.V3(n, "Point"), x.V3(n, "Impulse"), x.F(n, "Radius"));
 		});
+		action("BP.CutCable", "Cut Cable", "Physics", 160.0f, { Target(), PF("At", 0.5f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* c = Get<CableComponent>(x.E(n))) c->CutRequested = std::clamp(x.F(n, "At"), 0.0f, 1.0f);
+		}).Description = "In two, at a part of its length (0 to 1). What it held falls";
+		action("BP.SetCableLength", "Set Cable Length", "Physics", 180.0f, { Target(), PF("Metres", 2.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* c = Get<CableComponent>(x.E(n))) CableSystem::SetLength(*c, x.F(n, "Metres"));
+		}).Description = "Winds it in or lets it out";
 		action("BP.SetSoftBody", "Set Soft Body", "Physics", 190.0f, { Target(), PF("Inflation", 1.0f), PF("Stiffness", 20.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* s = Get<SoftBodyComponent>(x.E(n))) { s->Inflation = x.F(n, "Inflation"); s->Stiffness = x.F(n, "Stiffness"); }
 		}).Description = "Inflation: times its volume at rest. Stiffness: kPa";
@@ -472,7 +530,7 @@ namespace Lunex::Blueprint::Detail {
 					AudioPlayParams p;
 					const std::string source = x.S(n, "Sound");
 					Ref<AudioAsset> asset = AudioAsset::GetOrLoad(AudioAsset::Resolve(source));
-					AudioSpatial s = asset ? asset->Spatial : AudioSpatial{};
+					AudioSpatial s = asset ? AudioEngine::SpatialOf(*asset) : AudioSpatial{};
 					s.Enabled = true;
 					s.MaxDistance = x.F(n, "Max Distance");
 					p.Spatial = s;

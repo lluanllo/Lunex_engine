@@ -15,6 +15,10 @@ namespace Lunex{
 			static std::string SelectFolder();
 	};
 
+	// The process runs as fast with its window behind others as in front of them. Windows 11 moves the ones behind to
+	// slow cores: loading a scene, importing or compiling then takes about 2.5 times as long
+	void KeepFullSpeedInBackground();
+
 	// Starts a new instance of the running executable with `args`; the caller then closes this one
 	bool RestartApplication(const std::vector<std::string>& args);
 

@@ -66,7 +66,7 @@ namespace Lunex {
 		
 		// Other callbacks
 		void SetOnExitCallback(const std::function<void()>& callback) { m_OnExit = callback; }
-		std::function<void()> OnUndo, OnRedo, OnOpenHistory, OnOpenAudio, OnOpenVersionControl;
+		std::function<void()> OnUndo, OnRedo, OnOpenHistory, OnOpenAudio, OnOpenVersionControl, OnOpenMultiplayer, OnTakePicture, OnSaveAll;
 		std::function<void()> OnOpenUIEditor, OnOpenSequencer;
 		std::function<void()> OnCompileProject;   // Build > Compile Project
 		std::function<void()> OnOpenPlugins;      // Plugins > Plugin Manager
@@ -91,10 +91,13 @@ void SetOnOpenOutlinePreferencesCallback(const std::function<void()>& callback) 
 		// Render helpers
 		void RenderLogo();
 		void RenderMenu(const char* menu);
+		void RenderLayouts();
 		void RenderPluginsMenu();
 		void RenderStatusInfo();
 
 	private:
+		char m_LayoutName[64] = {};       // being typed in View > Layout
+		std::string m_LayoutError;
 		// Project callbacks
 		std::function<void()> m_OnNewProject;
 		std::function<void()> m_OnOpenProject;

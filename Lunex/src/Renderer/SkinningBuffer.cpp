@@ -3,6 +3,7 @@
 
 #include "Renderer/StorageBuffer.h"
 #include "Resources/Animation/Animation.h"
+#include "Scene/Components/MeshComponents.h"
 
 #include <algorithm>
 
@@ -25,5 +26,7 @@ namespace Lunex::SkinningBuffer {
 		s_Buffer->BindForRead(Binding);
 		return 1;
 	}
+
+	int UploadWind(const MeshComponent& mesh) { return mesh.Wind && mesh.DrawnModel()->Sways() && Upload(mesh.Wind.get()) ? 2 : 0; }
 
 } // namespace Lunex::SkinningBuffer

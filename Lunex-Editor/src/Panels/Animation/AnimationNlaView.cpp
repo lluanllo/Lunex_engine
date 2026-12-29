@@ -34,7 +34,7 @@ namespace Lunex {
 		}
 
 		ImU32 StripColor(const NlaStrip& s) {
-			if (s.Muted) return IM_COL32(90, 90, 90, 255);
+			if (s.Muted) return UI::Colors::TextDisabled().Lighter(0.05f).ToImU32();
 			switch (s.Blend) {
 			case NlaBlend::Replace: return s.Selected ? IM_COL32(235, 190, 110, 255) : IM_COL32(190, 150, 80, 255);
 			case NlaBlend::Combine: return s.Selected ? IM_COL32(170, 150, 235, 255) : IM_COL32(125, 110, 190, 255);
@@ -95,7 +95,7 @@ namespace Lunex {
 	void AnimationEditorPanel::DrawNlaChannels(Target& t, const ImVec2& origin, const ImVec2& size) {
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImVec2 end(origin.x + kChannelWidth, origin.y + size.y);
-		dl->AddRectFilled(origin, end, IM_COL32(32, 32, 34, 255));
+		dl->AddRectFilled(origin, end, UI::Colors::BgCard().ToImU32());
 		auto& tracks = t.Animator->NlaTracks;
 		const ImVec2 mouse = ImGui::GetIO().MousePos;
 		const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && mouse.x >= origin.x && mouse.x < end.x && mouse.y >= origin.y + kRulerHeight && mouse.y < end.y;
@@ -118,8 +118,8 @@ namespace Lunex {
 		for (int i = int(tracks.size()) - 1; i >= 0; i--, y += kRowHeight) {
 			NlaTrack& track = tracks[i];
 			const bool active = i == m_ActiveTrack;
-			dl->AddRectFilled(ImVec2(origin.x, y), ImVec2(end.x, y + kRowHeight), active ? IM_COL32(64, 70, 90, 255) : IM_COL32(44, 46, 52, 255));
-			dl->AddLine(ImVec2(origin.x, y + kRowHeight - 1), ImVec2(end.x, y + kRowHeight - 1), IM_COL32(28, 28, 30, 255));
+			dl->AddRectFilled(ImVec2(origin.x, y), ImVec2(end.x, y + kRowHeight), active ? UI::Colors::Selected().ToImU32() : UI::Colors::BgHover().ToImU32());
+			dl->AddLine(ImVec2(origin.x, y + kRowHeight - 1), ImVec2(end.x, y + kRowHeight - 1), UI::Colors::BgMedium().ToImU32());
 			if (m_RenameTrack == i) {
 				ImGui::SetCursorScreenPos(ImVec2(origin.x + 4, y + 1));
 				ImGui::SetNextItemWidth(kChannelWidth - 70);
@@ -129,7 +129,7 @@ namespace Lunex {
 				ImGui::SetKeyboardFocusHere(-1);
 				ImGui::PopID();
 			}
-			else dl->AddText(ImVec2(origin.x + 6, y + 3), track.Muted ? IM_COL32(130, 130, 130, 255) : IM_COL32(220, 220, 220, 255), track.Name.c_str());
+			else dl->AddText(ImVec2(origin.x + 6, y + 3), track.Muted ? UI::Colors::TextMuted().ToImU32() : UI::Colors::TextPrimary().ToImU32(), track.Name.c_str());
 			// Lock, solo, mute on the right
 			const ImVec2 lock(end.x - 58, y + 3), solo(end.x - 38, y + 3), mute(end.x - 18, y + 3);
 			const float cy = y + kRowHeight * 0.5f;
@@ -174,7 +174,7 @@ namespace Lunex {
 		if (ImGui::ArrowButton("##up", ImGuiDir_Up)) { std::swap(tracks[m_ActiveTrack], tracks[m_ActiveTrack + 1]); m_ActiveTrack++; }
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Move the track up (it plays over the ones below)");
 		ImGui::EndDisabled();
-		dl->AddLine(ImVec2(end.x - 1, origin.y), ImVec2(end.x - 1, end.y), IM_COL32(20, 20, 20, 255));
+		dl->AddLine(ImVec2(end.x - 1, origin.y), ImVec2(end.x - 1, end.y), UI::Colors::Border().ToImU32());
 	}
 
 	void AnimationEditorPanel::DrawNla(Target& t, const ImVec2& origin, const ImVec2& size) {
@@ -195,13 +195,13 @@ namespace Lunex {
 		const bool hovered = ImGui::IsItemHovered();
 
 		const ImVec2 c0(m_CanvasX, m_CanvasY), c1(m_CanvasX + m_CanvasW, m_CanvasY + m_CanvasH);
-		dl->AddRectFilled(c0, c1, IM_COL32(42, 42, 45, 255));
+		dl->AddRectFilled(c0, c1, UI::Colors::BgLight().Lighter(0.02f).ToImU32());
 		dl->PushClipRect(c0, c1, true);
 		const float steps[] = { 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000 };
 		float step = 1000.0f;
 		for (float s : steps) if (s * m_PixelsPerFrame >= 50.0f) { step = s; break; }
 		for (float f = std::floor(m_ViewStart / step) * step; FrameToX(f) < c1.x; f += step)
-			dl->AddLine(ImVec2(FrameToX(f), c0.y), ImVec2(FrameToX(f), c1.y), IM_COL32(255, 255, 255, 14));
+			dl->AddLine(ImVec2(FrameToX(f), c0.y), ImVec2(FrameToX(f), c1.y), UI::Colors::TextPrimary().WithAlpha(14.0f / 255.0f).ToImU32());
 
 		// Active clip bar
 		float y = m_CanvasY;
@@ -218,8 +218,8 @@ namespace Lunex {
 		std::vector<Hit> hits;
 		for (int i = int(tracks.size()) - 1; i >= 0; i--, y += kRowHeight) {
 			const NlaTrack& track = tracks[i];
-			dl->AddRectFilled(ImVec2(c0.x, y), ImVec2(c1.x, y + kRowHeight), i == m_ActiveTrack ? IM_COL32(56, 60, 74, 255) : IM_COL32(46, 47, 52, 255));
-			dl->AddLine(ImVec2(c0.x, y + kRowHeight - 1), ImVec2(c1.x, y + kRowHeight - 1), IM_COL32(34, 34, 36, 255));
+			dl->AddRectFilled(ImVec2(c0.x, y), ImVec2(c1.x, y + kRowHeight), i == m_ActiveTrack ? UI::Colors::Selected().ToImU32() : UI::Colors::BgHover().ToImU32());
+			dl->AddLine(ImVec2(c0.x, y + kRowHeight - 1), ImVec2(c1.x, y + kRowHeight - 1), UI::Colors::BgCard().ToImU32());
 			for (int s = 0; s < int(track.Strips.size()); s++) {
 				const NlaStrip& strip = track.Strips[s];
 				const float x0 = FrameToX(strip.Start * fps), x1 = FrameToX(strip.End() * fps);
@@ -246,7 +246,7 @@ namespace Lunex {
 			}
 		}
 		const float cx = FrameToX(CurrentFrame(t));
-		dl->AddLine(ImVec2(cx, c0.y), ImVec2(cx, c1.y), IM_COL32(70, 120, 220, 255), 2.0f);
+		dl->AddLine(ImVec2(cx, c0.y), ImVec2(cx, c1.y), UI::Colors::Info().ToImU32(), 2.0f);
 		dl->PopClipRect();
 
 		DrawNlaChannels(t, origin, size);

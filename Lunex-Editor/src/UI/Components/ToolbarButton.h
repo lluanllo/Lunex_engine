@@ -50,6 +50,8 @@ namespace Lunex::UI {
 		Ref<Texture2D> Icon = nullptr;
 		const char* FallbackText = nullptr;      // Used when icon is null
 		float Size = ToolbarButtonSizing::DefaultButtonSize;
+		float IconPadding = 0.18f;               // of the size, on each side
+		bool OutlineSelected = false;            // the selected one keeps its background and gets a frame: icons with colors
 		bool IsSelected = false;
 		bool IsEnabled = true;
 		const char* TooltipTitle = nullptr;

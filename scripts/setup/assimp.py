@@ -38,14 +38,18 @@ def _find(config, name, kind):
     return None
 
 
-def build(cmake, force=False):
+# CMake's name for each Visual Studio (18 needs CMake 4.2: Visual Studio 2026 brings one)
+GENERATORS = {17: "Visual Studio 17 2022", 18: "Visual Studio 18 2026"}
+
+
+def build(cmake, visual_studio=17, force=False):
     if is_built() and not force:
         console.ok("Assimp ya compilado")
         return
     if not os.path.isfile(os.path.join(ROOT, "CMakeLists.txt")):
         console.fail("vendor/assimp esta vacio: ejecuta 'git submodule update --init --recursive'")
     console.info("configurando Assimp con CMake...")
-    shell.run([cmake, "-S", ROOT, "-B", BUILD, "-G", "Visual Studio 17 2022", "-A", "x64", *OPTIONS], quiet=True)
+    shell.run([cmake, "-S", ROOT, "-B", BUILD, "-G", GENERATORS.get(visual_studio, GENERATORS[18]), "-A", "x64", *OPTIONS], quiet=True)
     for config in OUTPUTS:
         console.info(f"compilando Assimp ({config}, unos minutos)...")
         shell.run([cmake, "--build", BUILD, "--config", config, "--parallel"], quiet=True)
@@ -72,7 +76,7 @@ if __name__ == "__main__":
         if is_built() and "--force" not in sys.argv:
             sys.exit(0)
         vs = tools.ensure_visual_studio()
-        build(tools.ensure_cmake(vs), force="--force" in sys.argv)
+        build(tools.ensure_cmake(vs), tools.major_version(vs), force="--force" in sys.argv)
     except console.SetupError as e:
         print(f"ERROR: {e}")
         sys.exit(1)

@@ -3,6 +3,7 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Gas/GasSimulation.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "Renderer/Particles/ParticleProgram.h"
 #include "Renderer/Quality.h"
 #include "Resources/Mesh/Model.h"
 #include "Scene/Camera/CameraData.h"
@@ -66,7 +67,7 @@ namespace Lunex::VulkanScene {
 				}
 				Mesh::TransformAABB(o.World, localMin, localMax, o.Min, o.Max);
 				Placed placed;
-				const bool simple = !mesh.Generated && mesh.Type != ModelType::FromFile;
+				const bool simple = !mesh.Generated && mesh.Type != ModelType::FromFile && !entity.HasComponent<TerrainComponent>();
 				if ((simple || skinned) && Place(o.World, placed)) {
 					o.Rigid = placed.Rigid;
 					o.Half = (localMax - localMin) * 0.5f * placed.Size;
@@ -100,7 +101,35 @@ namespace Lunex::VulkanScene {
 		struct Box { glm::vec3 Min{ 0.0f }, Max{ 0.0f }; };
 		bool Touch(const Box& a, const glm::vec3& mn, const glm::vec3& mx) { return glm::all(glm::lessThan(a.Min, mx)) && glm::all(glm::greaterThan(a.Max, mn)); }
 
+		// What each particle of an emitter leaves in the domain
+		struct ParticleFeed { float Fuel, Temperature, Smoke, Flow, Radius, InheritVelocity; };
+		void AddParticles(entt::entity e, const glm::mat4& world, const ParticleSystemComponent& ps, const ParticleFeed& feed, const Box& box, GasDomain& out) {
+			// (its particles can come in from outside: as far as the box is large)
+			const glm::vec3 around = box.Max - box.Min;
+			if (out.Sources.size() >= kMaxGasSources || !ps.UsesGpu() || ps.Gpu.Id == 0 || ps.Gpu.Alive == 0) return;
+			if (!Touch({ box.Min - around, box.Max + around }, glm::vec3(world[3]), glm::vec3(world[3]))) return;
+			GPUGasSource& g = out.Data.Sources[out.Sources.size()];
+			g.ToShape = ps.WorldSpace ? out.Data.ToGrid : out.Data.ToGrid * world;
+			g.Shape = glm::vec4(std::clamp(feed.Radius / out.Grid.CellSize, 1.2f, 4.0f), 0.0f, 0.0f, static_cast<float>(GPUGasSource::Particles));
+			g.Feed = glm::max(glm::vec4(feed.Temperature, feed.Fuel, feed.Smoke, feed.Flow), 0.0f);
+			g.Velocity = glm::vec4(std::max(feed.InheritVelocity, 0.0f), 0.0f, 0.0f, 0.0f);
+			out.Sources.push_back({ static_cast<int>(e), glm::mat4(1.0f) });
+			out.Inherit.push_back(0.0f);
+			out.Emitters.push_back(ps.Gpu.Id);
+		}
+
 		void AddSources(Scene& scene, const Box& box, GasDomain& out) {
+			// The particles of a node graph that feed it (Particles Feed Gas)
+			for (auto e : scene.GetAllEntitiesWith<TransformComponent, GeometryNodesComponent>()) {
+				Entity entity{ e, &scene };
+				const auto& emitters = entity.GetComponent<GeometryNodesComponent>().State.Particles.Emitters();
+				if (emitters.empty() || scene.IsHidden(e)) continue;
+				for (const auto& ps : emitters) {
+					if (!ps->Program || ps->Program->Gas.Flow <= 0.0f) continue;
+					const auto& gas = ps->Program->Gas;
+					AddParticles(e, scene.GetWorldTransform(entity), *ps, { gas.Fuel, gas.Temperature, gas.Smoke, gas.Flow, gas.Radius, gas.InheritVelocity }, box, out);
+				}
+			}
 			for (auto e : scene.GetAllEntitiesWith<TransformComponent, GasSourceComponent>()) {
 				if (out.Sources.size() >= kMaxGasSources) break;
 				Entity entity{ e, &scene };
@@ -108,18 +137,11 @@ namespace Lunex::VulkanScene {
 				if (!s.IsFeeding() || scene.IsHidden(e)) continue;
 				const glm::mat4 world = scene.GetWorldTransform(entity);
 				if (s.Shape == GasSourceComponent::SourceShape::Particles) {
-					// (its particles can come in from outside: as far as the box is large)
-					const auto* ps = entity.HasComponent<ParticleSystemComponent>() ? &entity.GetComponent<ParticleSystemComponent>() : nullptr;
-					const glm::vec3 around = box.Max - box.Min;
-					if (!ps || !ps->UsesGpu() || ps->Gpu.Id == 0 || ps->Gpu.Alive == 0 || !Touch({ box.Min - around, box.Max + around }, glm::vec3(world[3]), glm::vec3(world[3]))) continue;
-					GPUGasSource& g = out.Data.Sources[out.Sources.size()];
-					g.ToShape = ps->WorldSpace ? out.Data.ToGrid : out.Data.ToGrid * world;
-					g.Shape = glm::vec4(std::clamp(s.ParticleRadius / out.Grid.CellSize, 1.2f, 4.0f), 0.0f, 0.0f, static_cast<float>(GPUGasSource::Particles));
-					g.Feed = glm::vec4(std::max(s.Temperature, 0.0f), std::max(s.Fuel, 0.0f), std::max(s.Smoke, 0.0f), std::max(s.Flow, 0.0f));
-					g.Velocity = glm::vec4(std::max(s.InheritVelocity, 0.0f), 0.0f, 0.0f, 0.0f);
-					out.Sources.push_back({ static_cast<int>(e), glm::mat4(1.0f) });
-					out.Inherit.push_back(0.0f);
-					out.Emitters.push_back(ps->Gpu.Id);
+					const ParticleFeed feed{ s.Fuel, s.Temperature, s.Smoke, s.Flow, s.ParticleRadius, s.InheritVelocity };
+					if (entity.HasComponent<ParticleSystemComponent>()) AddParticles(e, world, entity.GetComponent<ParticleSystemComponent>(), feed, box, out);
+					if (entity.HasComponent<GeometryNodesComponent>())
+						for (const auto& ps : entity.GetComponent<GeometryNodesComponent>().State.Particles.Emitters())
+							if (!ps->Program || ps->Program->Gas.Flow <= 0.0f) AddParticles(e, world, *ps, feed, box, out);
 					continue;
 				}
 				Placed placed;
@@ -226,6 +248,8 @@ namespace Lunex::VulkanScene {
 			out.Data.ToWorld = where.Rigid * glm::translate(glm::mat4(1.0f), corner) * glm::scale(glm::mat4(1.0f), glm::vec3(out.Grid.CellSize));
 			out.Data.ToGrid = glm::inverse(out.Data.ToWorld);
 			Mesh::TransformAABB(out.Data.ToWorld, glm::vec3(0.0f), glm::vec3(out.Grid.Cells), f.Bounds.Min, f.Bounds.Max);
+			out.Size = std::abs(view.Projection[1][1]) * 0.5f * glm::length(f.Bounds.Max - f.Bounds.Min) /
+				(view.Projection[3][3] != 0.0f ? 1.0f : std::max(glm::distance(view.CameraPosition, (f.Bounds.Min + f.Bounds.Max) * 0.5f), 1e-3f));
 			AddSources(scene, f.Bounds, out);
 			out.Data.Own.y = 0;
 			for (const ForceField& field : data.Fields.Near(ForceField::Gas, f.Bounds.Min, f.Bounds.Max).Items)

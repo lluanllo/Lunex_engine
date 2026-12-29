@@ -2,6 +2,7 @@
 #include "TraceStages.h"
 
 #include "Resources/Mesh/Mesh.h"
+#include "Renderer/Vulkan/GpuVertex.h"
 
 #include <algorithm>
 
@@ -24,6 +25,37 @@ namespace Lunex::PathTrace::Stages {
 			float spread = 0.0f;
 			for (uint32_t b = 0; b < item.BoneCount; b++) spread += glm::length(glm::vec3(bones[b] * glm::vec4(s.Built[b], 1.0f)) - root);
 			s.Debt += kDebtPerFrame * std::min(spread / (static_cast<float>(item.BoneCount) * radius), 4.0f);
+		}
+
+		// Another level is a structure built again: finer at once, coarser when it has been enough for a while. True when it changes
+		bool ChangeLevel(SkinnedMesh& s, const PathTraceItem& item) {
+			constexpr uint32_t kFramesToCoarser = 20;
+			const int wanted = item.LodCount > 0 ? item.Lod : -1;
+			s.Waited = wanted > s.Lod ? s.Waited + 1 : 0;
+			if (wanted == s.Lod || (wanted > s.Lod && s.Bvh.AS && s.Waited < kFramesToCoarser)) return false;
+			s.Lod = wanted;
+			s.Waited = 0;
+			return true;
+		}
+
+		uint32_t LevelIndices(const PathTraceItem& item, int lod) { return lod < 0 ? item.IndexCount : item.Lods[lod].Count; }
+
+		// Frames from one pose to the next. Its place is never late (the instance moves every frame), only the limbs
+		uint32_t FramesPerPose(const PathTraceInput& in, const PathTraceItem& item) {
+			if (!item.Source) return 1;
+			const glm::vec3 low = item.Source->GetAABBMin(), high = item.Source->GetAABBMax();
+			const float scale = std::max({ glm::length(glm::vec3(item.Model[0])), glm::length(glm::vec3(item.Model[1])), glm::length(glm::vec3(item.Model[2])) });
+			const float radius = glm::length(high - low) * 0.5f * scale;
+			const glm::vec3 center = glm::vec3(in.ViewMatrix * item.Model * glm::vec4((low + high) * 0.5f, 1.0f));
+			const float distance = glm::length(center);
+			if (in.Projection[3][3] != 0.0f || distance <= radius * 2.0f) return 1;   // orthographic, or right here
+			const float size = radius * in.Projection[1][1] / distance;               // of half the picture
+			// Out of the picture it is only seen in reflections and shadows
+			const float depth = -center.z, wide = radius * 1.5f;
+			const bool seen = depth > -radius && std::abs(center.x) * in.Projection[0][0] < depth + wide * (1.0f + in.Projection[0][0]) &&
+				std::abs(center.y) * in.Projection[1][1] < depth + wide * (1.0f + in.Projection[1][1]);
+			if (seen) return size > 0.12f ? 1 : size > 0.05f ? 2 : 3;
+			return size > 0.25f ? 2 : 4;
 		}
 
 	}
@@ -53,24 +85,30 @@ namespace Lunex::PathTrace::Stages {
 				s.Bvh.LastUsed = r.Tick;
 				for (Buf& b : s.Vertices) {
 					Drop(b);
-					b = MakeBuffer(static_cast<VkDeviceSize>(item.VertexCount) * sizeof(Vertex), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+					b = MakeBuffer(static_cast<VkDeviceSize>(item.VertexCount) * sizeof(GpuVertex), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
 						VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 				}
 				s.VertexCount = item.VertexCount;
 				s.MeshKey = item.MeshKey;
 				s.PoseHash = 0;
+				s.Lod = -1;
 				s.HasPrevious = false;
 				s.LastFrame = 0;
 			}
 			if (s.LastFrame == ctx.GetFrameNumber()) continue;   // another view did it
-			s.LastFrame = ctx.GetFrameNumber();
 			const bool bonesThere = in.BonesData && (item.BoneOffset + item.BoneCount) * sizeof(glm::mat4) <= in.BonesSize;
 			const uint8_t* boneBytes = bonesThere ? static_cast<const uint8_t*>(in.BonesData) + item.BoneOffset * sizeof(glm::mat4) : nullptr;
 			uint64_t pose = 1;
 			if (bonesThere) pose = Hash(pose, boneBytes, item.BoneCount * sizeof(glm::mat4));
-			const bool changed = pose != s.PoseHash;
+			const bool changed = pose != s.PoseHash, level = ChangeLevel(s, item);
+			if (!changed && !level) { s.HasPrevious = false; continue; }   // nothing moved since the last frame
+			// A pose that waits is still a change for the next frame. Each entity has its turn, all its parts together
+			if (!level && cfg.SlowFarPoses && s.Bvh.AS != VK_NULL_HANDLE && (ctx.GetFrameNumber() + static_cast<uint64_t>(static_cast<uint32_t>(item.Entity))) % FramesPerPose(in, item) != 0) {
+				s.HasPrevious = false;
+				continue;
+			}
 			s.PoseHash = pose;
-			if (!changed) { s.HasPrevious = false; continue; }   // nothing moved since the last frame
+			s.LastFrame = ctx.GetFrameNumber();
 			s.HasPrevious = s.Bvh.AS != VK_NULL_HANDLE;
 			s.Current = 1 - s.Current;
 			struct SkinPush { VkDeviceAddress Src, Dst, BoneVertices, Bones; uint32_t Count, Pad; } push{
@@ -86,7 +124,7 @@ namespace Lunex::PathTrace::Stages {
 			vkCmdDispatch(cmd, (item.VertexCount + 63) / 64, 1, 1);
 			if (cfg.RefitLimit < 0 && item.Source && bonesThere && item.BoneCount > 0)
 				AddTraversalDebt(s, item, reinterpret_cast<const glm::mat4*>(boneBytes));
-			skins.push_back({ &s, &item, s.Bvh.AS != VK_NULL_HANDLE });
+			skins.push_back({ &s, &item, s.Bvh.AS != VK_NULL_HANDLE && !level });
 		}
 		if (skinned)
 			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
@@ -100,7 +138,7 @@ namespace Lunex::PathTrace::Stages {
 			PendingSkin* worst = nullptr;
 			float ratio = 1.0f;
 			for (PendingSkin& p : skins) {
-				const float cost = std::max(static_cast<float>(p.Item->IndexCount / 3) * kBuildMsPerTriangle, 0.02f);
+				const float cost = std::max(static_cast<float>(LevelIndices(*p.Item, p.S->Lod) / 3) * kBuildMsPerTriangle, 0.02f);
 				if (p.Update && p.S->Debt / cost > ratio) { ratio = p.S->Debt / cost; worst = &p; }
 			}
 			if (worst) worst->Update = false;
@@ -109,7 +147,9 @@ namespace Lunex::PathTrace::Stages {
 		for (const PendingSkin& p : skins) {
 			if (!p.Update) fc.Stats.Rebuilds++;
 			p.S->Bvh.LastUsed = r.Tick;
-			r.Structures.BuildMesh(cmd, p.S->Bvh, p.S->Vertices[p.S->Current].Handle, p.Item->Indices, p.Item->VertexCount, p.Item->IndexCount, true, p.Update);
+			const int lod = p.S->Lod;
+			r.Structures.BuildMesh(cmd, p.S->Bvh, p.S->Vertices[p.S->Current].Handle, lod < 0 ? p.Item->Indices : p.Item->LodIndices, p.Item->VertexCount, LevelIndices(*p.Item, lod), true, p.Update,
+				lod < 0 ? 0 : p.Item->Lods[lod].First);
 		}
 		return itemSkin;
 	}

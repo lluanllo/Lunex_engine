@@ -29,6 +29,9 @@ namespace Lunex {
 
 	namespace MaterialGraph {
 
+		// How the images and shader files of the nodes are written: from the asset folder (Graph::NodeGraph::Serialize)
+		std::string StoredProperty(const std::string& name, const std::string& value);
+
 		// ---- Output / shaders ----
 		inline constexpr const char* MaterialOutput = "Mat.Output";
 		inline constexpr const char* PrincipledBSDF = "Mat.PrincipledBSDF";
@@ -46,6 +49,10 @@ namespace Lunex {
 		inline constexpr const char* TimeNode       = "Mat.Time";
 
 		// ---- Texture ----
+		inline constexpr const char* NatureSurfaceNode = "Mat.NatureSurface";   // (Nature: bark, leaves, stone...)
+		inline constexpr const char* NatureGrowthNode  = "Mat.NatureGrowth";
+		inline constexpr const char* NatureScanNode    = "Mat.NatureScan";      // (a photograph of bark, stone, leaves...)
+		inline constexpr const char* NatureGlowNode    = "Mat.NatureGlow";
 		inline constexpr const char* ImageTexture   = "Mat.ImageTexture";
 		inline constexpr const char* NoiseTexture   = "Mat.NoiseTexture";
 		inline constexpr const char* VoronoiTexture = "Mat.VoronoiTexture";

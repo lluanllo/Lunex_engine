@@ -1,9 +1,11 @@
 #include "stpch.h"
 #include "PostProcessRenderer.h"
+#include "ColorGrade.h"
 #include "StylePass.h"
 #include "PostPassContext.h"
 #include "MotionBlurPass.h"
 #include "GodRaysPass.h"
+#include "EyePass.h"
 
 #include "RHI/RHI.h"
 #include "Renderer/Quality.h"
@@ -57,6 +59,7 @@ namespace Lunex {
 		int   EnableSSR;
 		float FlareIntensity;
 		float _pad[3];
+		ColorGrade Grade;
 	};
 
 	// UBO data matching shader layout(std140, binding = 0) uniform SSRParams
@@ -94,7 +97,8 @@ namespace Lunex {
 	struct PostProcessData {
 		bool Initialized = false;
 
-		PostProcessConfig Config;
+		PostProcessConfig Config;   // of the project
+		PostProcessConfig Look;     // of the view that is being drawn
 
 		// ========== SHADERS ==========
 		Ref<Shader> BloomDownsampleShader;
@@ -115,6 +119,7 @@ namespace Lunex {
 		// ========== PASSES WITH THEIR OWN FILES ==========
 		GodRaysPass GodRays;
 		MotionBlurPass MotionBlur;
+		EyePass Eye;
 
 		// ========== FRAME RESOURCES ==========
 		// Copy of the scene color: effects read from here while writing the real target
@@ -220,6 +225,7 @@ namespace Lunex {
 
 		s_Data.GodRays.Init();
 		s_Data.MotionBlur.Init();
+		s_Data.Eye.Init();
 
 		s_Data.Initialized = true;
 		LNX_LOG_INFO("PostProcessRenderer initialized");
@@ -250,6 +256,7 @@ namespace Lunex {
 		if (s_Data.FlareTex)     { glDeleteTextures(1, &s_Data.FlareTex);     s_Data.FlareTex = 0; }
 		s_Data.GodRays.Shutdown();
 		s_Data.MotionBlur.Shutdown();
+		s_Data.Eye.Shutdown();
 
 		s_Data.Initialized = false;
 		LNX_LOG_INFO("PostProcessRenderer shutdown");
@@ -263,6 +270,9 @@ namespace Lunex {
 		return s_Data.Config;
 	}
 
+	const PostProcessConfig& PostProcessRenderer::ForView() { return s_Data.Look; }
+	void PostProcessRenderer::SetView(const PostProcessConfig& look) { s_Data.Look = look; }
+
 	// ============================================================================
 	// BLOOM RESOURCE CREATION
 	// ============================================================================
@@ -274,7 +284,7 @@ namespace Lunex {
 		}
 		s_Data.BloomMips.clear();
 
-		int levels = std::clamp(s_Data.Config.BloomMipLevels, 1, 8);
+		int levels = std::clamp(s_Data.Look.BloomMipLevels, 1, 8);
 		glm::ivec2 mipSize = { width / 2, height / 2 };
 
 		for (int i = 0; i < levels; i++) {
@@ -346,11 +356,11 @@ namespace Lunex {
 		SSRParamsUBO params;
 		params.View = in.View;
 		params.Projection = in.Projection;
-		params.MaxDistance = std::max(s_Data.Config.SSRMaxDistance, 0.1f);
-		params.Thickness = std::max(s_Data.Config.SSRThickness, 0.001f);
-		params.MaxSteps = std::clamp(Quality::Scaled(s_Data.Config.SSRMaxSteps, Quality::Get().EffectSamples), 8, 256);
-		params.MaxRoughness = std::clamp(s_Data.Config.SSRMaxRoughness, 0.05f, 1.0f);
-		params.Intensity = s_Data.Config.SSRIntensity;
+		params.MaxDistance = std::max(s_Data.Look.SSRMaxDistance, 0.1f);
+		params.Thickness = std::max(s_Data.Look.SSRThickness, 0.001f);
+		params.MaxSteps = std::clamp(Quality::Scaled(s_Data.Look.SSRMaxSteps, Quality::Get().EffectSamples), 8, 256);
+		params.MaxRoughness = std::clamp(s_Data.Look.SSRMaxRoughness, 0.05f, 1.0f);
+		params.Intensity = s_Data.Look.SSRIntensity;
 		params.EdgeFade = 0.1f;
 		params._pad0 = params._pad1 = 0.0f;
 		s_Data.SSRUBO->SetData(&params, sizeof(SSRParamsUBO));
@@ -402,9 +412,9 @@ namespace Lunex {
 		params.View = in.View;
 		params.Projection = in.Projection;
 		params.PrevViewProj = s_Data.GIPrevViewProj;
-		params.Params = glm::vec4(std::max(s_Data.Config.SSGIRadius, 0.1f), s_Data.Config.SSGIIntensity, static_cast<float>(s_Data.GIFrame++ & 1023), 1.0f);
+		params.Params = glm::vec4(std::max(s_Data.Look.SSGIRadius, 0.1f), s_Data.Look.SSGIIntensity, static_cast<float>(s_Data.GIFrame++ & 1023), 1.0f);
 		params.Texel = glm::vec4(1.0f / w, 1.0f / h, 0.0f, 0.0f);
-		params.Rays = std::clamp(Quality::Scaled(s_Data.Config.SSGIRays, Quality::Get().EffectSamples), 1, 8);
+		params.Rays = std::clamp(Quality::Scaled(s_Data.Look.SSGIRays, Quality::Get().EffectSamples), 1, 8);
 		params.HistoryValid = s_Data.GIHistoryValid ? 1 : 0;
 		auto pass = [&](int mode, uint32_t target, uint32_t source, uint32_t tw, uint32_t th, float step) {
 			params.Mode = mode;
@@ -452,8 +462,8 @@ namespace Lunex {
 		}
 		s_Data.FlareShader->Bind();
 		FlareParamsUBO params;
-		params.Flare = glm::vec4(static_cast<float>(std::clamp(s_Data.Config.LensFlareGhosts, 0, 12)), s_Data.Config.LensFlareHalo,
-			s_Data.Config.LensFlareDistortion, s_Data.Config.LensFlareStreaks);
+		params.Flare = glm::vec4(static_cast<float>(std::clamp(s_Data.Look.LensFlareGhosts, 0, 12)), s_Data.Look.LensFlareHalo,
+			s_Data.Look.LensFlareDistortion, s_Data.Look.LensFlareStreaks);
 		params.Screen = glm::vec4(static_cast<float>(width) / static_cast<float>(std::max(height, 1u)), 0.0f, 0.0f, 0.0f);
 		s_Data.FlareUBO->SetData(&params, sizeof(params));
 		glNamedFramebufferTexture(s_Data.BloomFBO, GL_COLOR_ATTACHMENT0, s_Data.FlareTex, 0);
@@ -502,8 +512,8 @@ namespace Lunex {
 				? glm::vec2((float)width, (float)height)
 				: glm::vec2((float)s_Data.BloomMips[i - 1].Size.x,
 							(float)s_Data.BloomMips[i - 1].Size.y);
-			downParams.Threshold = s_Data.Config.BloomThreshold;
-			downParams.ApplyThreshold = (i == 0) ? (s_Data.Config.BloomSource == 1 ? 2 : 1) : 0;
+			downParams.Threshold = s_Data.Look.BloomThreshold;
+			downParams.ApplyThreshold = (i == 0) ? (s_Data.Look.BloomSource == 1 ? 2 : 1) : 0;
 			s_Data.BloomDownUBO->SetData(&downParams, sizeof(BloomDownParamsUBO));
 
 			glBindTextureUnit(0, srcTexture);
@@ -513,14 +523,14 @@ namespace Lunex {
 		}
 
 		// Lens flare: from the downsampled lights, before the upsample spreads them
-		if (s_Data.Config.EnableLensFlare && s_Data.Config.LensFlareIntensity > 0.0f)
+		if (s_Data.Look.EnableLensFlare && s_Data.Look.LensFlareIntensity > 0.0f)
 			ExecuteLensFlare(width, height);
 
 		// ===== UPSAMPLE PASS (additive) =====
 		s_Data.BloomUpsampleShader->Bind();
 
 		BloomUpParamsUBO upParams;
-		upParams.FilterRadius = s_Data.Config.BloomRadius;
+		upParams.FilterRadius = s_Data.Look.BloomRadius;
 		upParams._pad1 = 0.0f;
 		upParams._pad2 = 0.0f;
 		upParams._pad3 = 0.0f;
@@ -569,19 +579,19 @@ namespace Lunex {
 		context.Width = width;
 		context.Height = height;
 		context.ColorFormat = s_Data.SceneCopyFormat;
-		context.Config = &s_Data.Config;
+		context.Config = &s_Data.Look;
 		context.Inputs = &s_Data.Inputs;
 		context.DrawFullscreen = DrawFullScreenQuad;
 
 		// ===== GLOBAL ILLUMINATION =====
-		if (s_Data.Config.EnableSSGI) ExecuteSSGI(width, height);
+		if (s_Data.Look.EnableSSGI) ExecuteSSGI(width, height);
 		else s_Data.GIHistoryValid = false;
 
 		// ===== LIGHT SHAFTS =====
 		s_Data.GodRays.Apply(context, s_Data.SceneCopyTex);
 
 		// ===== SSR =====
-		const bool hasSSR = s_Data.Config.EnableSSR;
+		const bool hasSSR = s_Data.Look.EnableSSR;
 		if (hasSSR) {
 			ExecuteSSR(width, height);
 		}
@@ -590,9 +600,12 @@ namespace Lunex {
 		uint32_t sourceTex = s_Data.MotionBlur.Apply(context, s_Data.SceneCopyTex);
 		sourceTex = StylePass::BeforeToneMapping(context, sourceTex);
 
+		// ===== EYE ADAPTATION =====
+		const float eye = s_Data.Eye.Apply(context, sourceTex, targetFramebuffer->GetRendererID());
+
 		// Ensure bloom resources match viewport size
-		const bool hasFlare = s_Data.Config.EnableLensFlare && s_Data.Config.LensFlareIntensity > 0.0f;
-		if (s_Data.Config.EnableBloom || hasFlare) {
+		const bool hasFlare = s_Data.Look.EnableLensFlare && s_Data.Look.LensFlareIntensity > 0.0f;
+		if (s_Data.Look.EnableBloom || hasFlare) {
 			if (width != s_Data.CurrentWidth || height != s_Data.CurrentHeight ||
 				s_Data.BloomMips.empty()) {
 				CreateBloomResources(width, height);
@@ -624,7 +637,7 @@ namespace Lunex {
 			glBindTextureUnit(2, s_Data.SSRTex);
 		}
 
-		bool hasBloom = s_Data.Config.EnableBloom && !s_Data.BloomMips.empty();
+		bool hasBloom = s_Data.Look.EnableBloom && !s_Data.BloomMips.empty();
 		if (hasBloom) {
 			glBindTextureUnit(1, s_Data.BloomMips[0].TexID);
 		}
@@ -634,20 +647,21 @@ namespace Lunex {
 
 		// Upload composite UBO
 		CompositeParamsUBO compositeParams;
-		compositeParams.FlareIntensity = flareReady ? s_Data.Config.LensFlareIntensity : 0.0f;
+		compositeParams.FlareIntensity = flareReady ? s_Data.Look.LensFlareIntensity : 0.0f;
 		compositeParams._pad[0] = compositeParams._pad[1] = compositeParams._pad[2] = 0.0f;
 		compositeParams.EnableBloom = hasBloom ? 1 : 0;
-		compositeParams.BloomIntensity = s_Data.Config.BloomIntensity;
-		compositeParams.EnableVignette = s_Data.Config.EnableVignette ? 1 : 0;
-		compositeParams.VignetteIntensity = s_Data.Config.VignetteIntensity;
-		compositeParams.VignetteRoundness = s_Data.Config.VignetteRoundness;
-		compositeParams.VignetteSmoothness = s_Data.Config.VignetteSmoothness;
-		compositeParams.EnableChromaticAberration = s_Data.Config.EnableChromaticAberration ? 1 : 0;
-		compositeParams.ChromaticAberrationIntensity = s_Data.Config.ChromaticAberrationIntensity;
-		compositeParams.ToneMapOperator = s_Data.Config.ToneMapOperator;
-		compositeParams.Exposure = s_Data.Config.Exposure;
-		compositeParams.Gamma = s_Data.Config.Gamma;
+		compositeParams.BloomIntensity = s_Data.Look.BloomIntensity;
+		compositeParams.EnableVignette = s_Data.Look.EnableVignette ? 1 : 0;
+		compositeParams.VignetteIntensity = s_Data.Look.VignetteIntensity;
+		compositeParams.VignetteRoundness = s_Data.Look.VignetteRoundness;
+		compositeParams.VignetteSmoothness = s_Data.Look.VignetteSmoothness;
+		compositeParams.EnableChromaticAberration = s_Data.Look.EnableChromaticAberration ? 1 : 0;
+		compositeParams.ChromaticAberrationIntensity = s_Data.Look.ChromaticAberrationIntensity;
+		compositeParams.ToneMapOperator = s_Data.Look.ToneMapOperator;
+		compositeParams.Exposure = s_Data.Look.Exposure * eye;
+		compositeParams.Gamma = s_Data.Look.Gamma;
 		compositeParams.EnableSSR = hasSSR ? 1 : 0;
+		compositeParams.Grade = ColorGrade::Of(s_Data.Look);
 		s_Data.CompositeUBO->SetData(&compositeParams, sizeof(CompositeParamsUBO));
 
 		DrawFullScreenQuad();

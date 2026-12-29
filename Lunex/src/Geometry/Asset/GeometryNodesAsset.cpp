@@ -22,19 +22,24 @@ namespace Lunex::GeometryNodes {
 		}
 	}
 
-	bool GeometryNodesAsset::Save() {
-		if (!Graph) return false;
+	std::string GeometryNodesAsset::FileText() const {
+		if (!Graph) return {};
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "GeometryNodes" << YAML::Value << Name;
 		out << YAML::Key << "Graph" << YAML::Value;
 		Graph->Serialize(out);
 		out << YAML::EndMap;
+		return out.c_str();
+	}
+
+	bool GeometryNodesAsset::Save() {
+		if (!Graph) return false;
 		std::error_code ec;
 		std::filesystem::create_directories(Path.parent_path(), ec);
 		std::ofstream file(Path);
 		if (!file) return false;
-		file << out.c_str();
+		file << FileText();
 		file.close();
 		m_LoadedTime = std::filesystem::last_write_time(Path, ec);
 		m_SavedVersion = Graph->GetVersion();
@@ -50,7 +55,7 @@ namespace Lunex::GeometryNodes {
 		}
 		auto asset = CreateRef<GeometryNodesAsset>();
 		asset->Path = path;
-		asset->Name = data["GeometryNodes"] ? data["GeometryNodes"].as<std::string>() : path.stem().string();
+		asset->Name = path.stem().string();   // the one inside is old in a copied or renamed file
 		asset->Graph = std::make_shared<Graph::NodeGraph>(&Registry());
 		if (data["Graph"]) asset->Graph->Deserialize(data["Graph"]);
 		std::error_code ec;

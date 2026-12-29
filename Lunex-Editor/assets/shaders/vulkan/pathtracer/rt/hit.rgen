@@ -29,9 +29,9 @@ void main() {
 		plain = !(sss > 0.0 || volume || (trans > 0.0 && unpackHalf2x16(payload.d[12]).x < 0.5));   // (glass yes, what lets light straight through no)
 	}
 	// (the air up to there, when the pass that sent it here could not count it: see airCrossed)
-	if (plain && mediaOn() && r.Hit >= HIT_UNKNOWN) {
+	if (plain && crossingOn() && r.Hit >= HIT_UNKNOWN) {
 		vec3 T = vec3(unpackHalf2x16(r.TP.x), unpackHalf2x16(r.TP.y).x);
-		plain = airCrossed(o, d, payload.t, T);
+		plain = !(gasOn() && gasCrosses(o, d, payload.t)) && airCrossed(o, d, payload.t, T);
 		if (plain) crossedRec(at, T, unpackHalf2x16(r.TP.y).y, payload.t);
 	}
 	if (!plain) {

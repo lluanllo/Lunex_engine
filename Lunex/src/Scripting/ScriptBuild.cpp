@@ -139,6 +139,8 @@ namespace Lunex::ScriptBuild {
 		return {};
 	}
 
+	fs::path EngineRoot(const fs::path& from) { return FindEngineRoot(from); }
+
 	static std::string RunAndCapture(const std::string& command) {
 		std::string output;
 		FILE* pipe = Platform::OpenPipe(command);
@@ -265,6 +267,8 @@ namespace Lunex::ScriptBuild {
 			return false;
 		}
 
+		// A build from Visual Studio may be at the same script
+		const Platform::SharedLock shared("LunexScript" + std::to_string(std::hash<std::string>{}(Key(scriptFile))));
 		if (!NeedsCompile(scriptFile, extraSources)) {
 			outDllPath = dll.string();
 			ScriptBuildStatus st = GetStatus(scriptFile);
@@ -319,6 +323,14 @@ namespace Lunex::ScriptBuild {
 		std::string flags = "/LD /EHsc /std:c++20 /utf-8 /nologo /DLUNEX_SCRIPT_EXPORT /DGLM_ENABLE_EXPERIMENTAL";
 		flags += (std::string(Configuration()) == "Debug") ? " /MDd /Zi /Od /DLN_DEBUG" : " /MD /O2 /Zi /DLN_RELEASE";   // (the symbols stay with the build: a crash report names the line)
 
+		// A debugger keeps the symbols of the version that it has seen: then these go to another file
+		fs::path symbols;
+		for (int i = 0; i < 64; i++) {
+			symbols = intDir / (name + ".link" + (i ? std::to_string(i) : std::string()) + ".pdb");
+			fs::remove(symbols, ec);
+			if (!fs::exists(symbols, ec)) break;
+		}
+
 		const fs::path bat = intDir / "compile.bat";
 		{
 			std::ofstream out(bat);
@@ -335,7 +347,7 @@ namespace Lunex::ScriptBuild {
 			if (fs::exists(apiCpp, ec)) out << " \"" << apiCpp.string() << "\"";
 			out << " /Fe:\"" << made.string() << "\" /Fo:\"" << intDir.string() << "\\\\\""
 				<< " /Fd:\"" << (intDir / (name + ".pdb")).string() << "\""
-				<< " /link /DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO /PDB:\"" << (intDir / (name + ".link.pdb")).string() << "\"\n";
+				<< " /link /DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO /PDB:\"" << symbols.string() << "\"\n";
 			out << "exit /b %errorlevel%\n";
 		}
 
@@ -353,7 +365,7 @@ namespace Lunex::ScriptBuild {
 
 		LNX_LOG_INFO("[ScriptBuild] Compiling {0}...", scriptFile.filename().string());
 
-		std::vector<std::string> errors;
+		std::vector<std::string> errors, warnings;
 		FILE* pipe = Platform::OpenPipe(command);
 		if (!pipe) return fail({ "Failed to start the compiler" });
 
@@ -363,7 +375,7 @@ namespace Lunex::ScriptBuild {
 			while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
 			if (line.empty()) continue;
 			if (IsErrorLine(line)) errors.push_back(line);
-			else if (line.find(": warning ") != std::string::npos) LNX_LOG_WARN("[ScriptBuild] {0}", line);
+			else if (line.find(": warning ") != std::string::npos) { LNX_LOG_WARN("[ScriptBuild] {0}", line); warnings.push_back(line); }
 		}
 		int exitCode = Platform::ClosePipe(pipe);
 
@@ -378,6 +390,7 @@ namespace Lunex::ScriptBuild {
 		ScriptBuildStatus st;
 		st.State = ScriptBuildState::Succeeded;
 		st.DllPath = dll.string();
+		st.Warnings = std::move(warnings);
 		st.Seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
 		SetStatus(entry, st, true);
 		outDllPath = st.DllPath;

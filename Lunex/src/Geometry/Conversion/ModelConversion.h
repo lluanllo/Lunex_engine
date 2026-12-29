@@ -5,7 +5,8 @@
  * @brief Geometry to the engine's models and back. The renderers (OpenGL, Vulkan, path tracer)
  * and the physics read Models, so geometry nodes hand them one: a submesh per material slot,
  * normals from the "smooth" face attribute (smooth faces average their normals, flat ones keep
- * the face normal: sharp edges between them), UVs from "uv_map", tangents from the UVs.
+ * the face normal: sharp edges between them) and the ones an imported model came with ("normal_group",
+ * "normal_offset": see GeoMesh.h), UVs from "uv_map", tangents from the UVs.
  *
  * Turning geometry into a model has two steps: the vertices and triangles (BuildModelData, plain
  * CPU work, any thread) and the GPU buffers (CreateModel, the thread that owns the graphics API).
@@ -52,5 +53,8 @@ namespace Lunex::Geo::ModelConversion {
 	// The triangles of a model as a mesh: points welded by position, "uv_map", "smooth" where the
 	// vertex normals were not the face's, one material slot per submesh (`materials`, may be empty)
 	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials = {});
+	// The same from triangles that are not a model yet
+	struct Triangles { const Vertex* Vertices = nullptr; size_t VertexCount = 0; const std::vector<uint32_t>* Indices = nullptr; uint32_t Slot = 0; };
+	GeoMesh FromTriangles(const std::vector<Triangles>& parts, const std::vector<std::string>& materials);
 
 }

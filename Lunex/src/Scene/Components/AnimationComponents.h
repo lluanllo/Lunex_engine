@@ -162,12 +162,17 @@ namespace Lunex {
 			return false;
 		}
 		// Montages: a clip over a Slot of the graph (attacks, emotes, reactions)
+		struct MontageLog { uint8_t Count = 0; bool Stop = false; std::string Clip; Anim::MontageSettings Settings; } Montages;   // the last one, for the network
 		bool PlayMontage(const std::string& clip, const Anim::MontageSettings& settings = {}) {
+			Montages = { static_cast<uint8_t>(Montages.Count == 255 ? 1 : Montages.Count + 1), false, clip, settings };
 			if (GraphRun.Instance) return GraphRun.Instance->PlayMontage(clip, settings);
 			PendingMontages.push_back({ clip, settings });
 			return true;
 		}
 		void StopMontage(const std::string& slot = "", float blendOut = -1.0f) {
+			Montages.Count = static_cast<uint8_t>(Montages.Count == 255 ? 1 : Montages.Count + 1);
+			Montages.Stop = true;
+			Montages.Settings.Slot = slot;
 			if (GraphRun.Instance) GraphRun.Instance->StopMontage(slot, blendOut);
 			else PendingMontages.clear();
 		}

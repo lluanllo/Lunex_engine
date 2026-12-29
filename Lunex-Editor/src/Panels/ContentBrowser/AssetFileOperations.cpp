@@ -15,7 +15,7 @@
 #include "Audio/AudioEngine.h"
 #include "Scripting/Blueprint/Blueprint.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
-#include "Panels/ShaderEditorPanel.h"
+#include "Editor/Code/VisualStudio.h"
 #include "Project/ProjectManager.h"
 #include "Core/UUID.h"
 #include "Editor/Scene/SceneSession.h"
@@ -349,8 +349,11 @@ namespace Lunex::AssetFiles {
 			}
 			if (path.empty()) { LNX_LOG_WARN("{0} is not in the project", file); return; }
 		}
-		if (AssetFileTypes::Extension(path) == ".lushader") ShaderEditorPanel::Open(path, line);
-		else OpenWithSystem(path);
+		OpenCode(path, line);
+	}
+
+	void OpenCode(const fs::path& path, int line) {
+		if (!VisualStudio::Open(path, line)) OpenWithSystem(path);
 	}
 
 	void OpenWithSystem(const fs::path& path) {

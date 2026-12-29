@@ -48,11 +48,13 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 
 namespace Lunex {
 
 	struct GameBoot {
+		std::shared_ptr<void> InUse;   // the unpacked folder: another build is not put over it while this one runs
 		std::string Title = "Lunex Game";
 		std::filesystem::path ProjectFile;
 		bool FromSource = false;          // --project: a project folder, not a compiled game (scripts compile when stale)

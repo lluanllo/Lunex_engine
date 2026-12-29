@@ -8,6 +8,7 @@
 #include "UI/Controls/PropertyFields.h"
 #include "UI/Graph/MaterialSurfaceUI.h"
 #include "UI/Graph/NodeWidgets.h"
+#include "Panels/ContentBrowser/AssetFileOperations.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "Panels/AnimationEditorPanel.h"
 #include "Panels/BlueprintEditorPanel.h"
@@ -259,7 +260,10 @@ namespace Lunex::Inspectors {
 						TextStyled("Needs compile", TextVariant::Warning);
 					}
 
-					SameLine(ImGui::GetContentRegionAvail().x - 70);
+					SameLine(ImGui::GetContentRegionAvail().x - 130);
+					if (Button("Edit", ButtonVariant::Default, ButtonSize::Small, Size(55, 0))) AssetFiles::OpenCode(resolved);
+					if (ImGui::IsItemHovered()) ImGui::SetTooltip("Opens it in Visual Studio, in the solution of the project");
+					SameLine();
 					ImGui::BeginDisabled(build.State == ScriptBuildState::Compiling);
 					if (Button("Compile", ButtonVariant::Default, ButtonSize::Small, Size(70, 0))) {
 						ScriptBuild::CompileAsync(resolved);

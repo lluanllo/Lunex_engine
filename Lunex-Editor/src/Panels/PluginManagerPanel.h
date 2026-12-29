@@ -27,6 +27,7 @@ namespace Lunex {
 		void Report(bool ok, const std::string& message) { m_Message = message; m_MessageIsError = !ok; }
 		void ChoosePackage();
 		void ImportModal();
+		void NewPopup();
 
 		bool m_Open = false;
 		char m_NewName[64] = {};

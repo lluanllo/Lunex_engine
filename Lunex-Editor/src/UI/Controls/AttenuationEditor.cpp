@@ -1,8 +1,10 @@
 #include "stpch.h"
 #include "AttenuationEditor.h"
+#include "UI/Controls/UIText.h"
 
 #include "UI/Controls/PropertyFields.h"
 #include "UI/LunexUI.h"
+#include "Audio/AudioEngine.h"
 
 #include <imgui.h>
 
@@ -132,6 +134,57 @@ namespace Lunex::UI {
 			changed |= PropertySlider("Outside Cone", s.ConeOuterGain, 0.0f, 1.0f);
 		}
 		changed |= PropertyCheckbox("Occlusion", s.Occlusion, "Muffled when there are colliders in between");
+		ImGui::PopID();
+		return changed;
+	}
+
+	bool SharedAttenuation(std::string& name, AudioSpatial& own) {
+		auto& shared = AudioEngine::GetMixer().Attenuations;
+		const auto find = [&](const std::string& n) { return std::find_if(shared.begin(), shared.end(), [&](const AudioAttenuation& a) { return a.Name == n; }); };
+		bool changed = false;
+		ImGui::PushID("##shared");
+		std::vector<std::string> names = { "Only of this sound" };
+		int index = 0;
+		for (const AudioAttenuation& a : shared) { names.push_back(a.Name); if (a.Name == name) index = static_cast<int>(names.size()) - 1; }
+		if (PropertyDropdown("Distance", index, names)) { name = index ? names[static_cast<size_t>(index)] : std::string(); changed = true; }
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("A distance with a name is shared: change it once and every sound that uses it changes");
+
+		auto current = find(name);
+		if (name.empty() || current == shared.end()) {
+			if (Button("Share it with a name...", ButtonVariant::Default, ButtonSize::Small, Size(170, 22))) ImGui::OpenPopup("##name");
+			if (ImGui::BeginPopup("##name")) {
+				static char s_Name[48];
+				if (ImGui::IsWindowAppearing()) { s_Name[0] = 0; ImGui::SetKeyboardFocusHere(); }
+				ImGui::SetNextItemWidth(200.0f);
+				const bool enter = ImGui::InputTextWithHint("##text", "Gunshots, voices, doors...", s_Name, sizeof(s_Name), ImGuiInputTextFlags_EnterReturnsTrue);
+				ImGui::SameLine();
+				if ((ImGui::Button("Share") || enter) && s_Name[0] && find(s_Name) == shared.end()) {
+					shared.push_back({ s_Name, own });
+					name = s_Name;
+					AudioEngine::SaveMixer();
+					changed = true;
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::EndPopup();
+			}
+			changed |= AttenuationEditor(own);
+			ImGui::PopID();
+			return changed;
+		}
+		UI::TextWrapped("Shared: it changes for every sound that uses it", UI::TextVariant::Muted);
+		static bool s_Unsaved = false;
+		s_Unsaved |= AttenuationEditor(current->Spatial);
+		if (s_Unsaved && !ImGui::IsAnyItemActive()) { AudioEngine::SaveMixer(); s_Unsaved = false; }
+		if (Button("Make it only of this sound", ButtonVariant::Default, ButtonSize::Small, Size(190, 22))) { own = current->Spatial; name.clear(); changed = true; }
+		SameLine();
+		if (Button("Delete", ButtonVariant::Default, ButtonSize::Small, Size(70, 22))) {
+			own = current->Spatial;
+			name.clear();
+			shared.erase(current);
+			AudioEngine::SaveMixer();
+			changed = true;
+		}
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("The other sounds that use it go back to their own distance");
 		ImGui::PopID();
 		return changed;
 	}

@@ -1,4 +1,5 @@
 #include "ConsolePanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 #include "ImGui/ImGuiLayer.h"
 #include "Project/Project.h"
 #include "Log/Log.h"
@@ -551,6 +552,7 @@ namespace Lunex {
 	void ConsolePanel::OnImGuiRender() {
 		using namespace UI;
 
+		EditorLayouts::Place("Console");
 		if (!BeginPanel("Console")) {
 			EndPanel();
 			return;

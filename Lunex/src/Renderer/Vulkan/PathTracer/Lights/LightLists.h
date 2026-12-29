@@ -5,7 +5,8 @@
  * @brief Which punctual lights can reach a point anywhere in the scene (camera, bounces, air): the box
  * that the lights reach, cut in 4 x 4 x 4 cells again and again where many of them overlap. Every leaf
  * lists the lights that touch it; directional lights are in all of them, first. Past the box only those.
- * It does not follow the camera, so it is made again only when a light moves or changes.
+ * It does not follow the camera, so it is made again only when a light moves or changes. One that moves is listed
+ * with some room around it, and the lists stay until it leaves it.
  * Read by lib/light_lists.glsl (assets/shaders/vulkan/pathtracer). No Vulkan here: Lunex-Tests runs it.
  */
 
@@ -31,7 +32,7 @@ namespace Lunex::PathTrace {
 
 	class LightLists {
 	public:
-		// Lights by their index in the shaders' list. False: they are the ones it already has
+		// Lights by their index in the shaders' list. False: the lists it has are still good for them
 		bool Update(const std::vector<ListedLight>& lights);
 
 		// What the shaders read. Eight words: corner of the box (floats), entry of the outside, 1 / size of the
@@ -49,7 +50,8 @@ namespace Lunex::PathTrace {
 		void Build(const std::vector<ListedLight>& lights);
 
 		std::vector<uint32_t> m_Data = std::vector<uint32_t>(8, 0u);
-		uint64_t m_Key = 0;
+		std::vector<ListedLight> m_Listed;        // as they are in the lists: with their room
+		std::vector<uint8_t> m_Moves;             // the ones that have been seen moving
 		uint32_t m_Version = 1;
 	};
 

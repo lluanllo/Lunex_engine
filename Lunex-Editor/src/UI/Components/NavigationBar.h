@@ -56,9 +56,9 @@ namespace Lunex::UI {
 		NavigationBarStyle& GetStyle() { return m_Style; }
 
 	private:
-		void RenderButtons(const NavigationBarState& state, const NavigationBarCallbacks& callbacks);
+		void RenderButtons(const NavigationBarState& state, const NavigationBarCallbacks& callbacks, bool narrow);
 		void RenderPath(const NavigationBarState& state, const NavigationBarCallbacks& callbacks, float width);
-		void RenderSearch(const NavigationBarState& state);
+		void RenderSearch(const NavigationBarState& state, float width);
 		void RenderViewSwitch(const NavigationBarState& state);
 
 		NavigationBarStyle m_Style;
