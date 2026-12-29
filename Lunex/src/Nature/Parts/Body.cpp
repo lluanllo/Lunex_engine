@@ -46,9 +46,63 @@ namespace Lunex::Nature {
 		}
 	}
 
+	namespace {
+		// The mushrooms of a dead trunk: half a plate, level with the ground whatever it holds on to
+		void MakeShelf(Workshop& w, const Part& part, const Site& site, std::vector<Piece>& pieces) {
+			const float height = part.Get(P::Length) * site.Scale, radius = part.Get(P::Width) * 0.5f * site.Scale;
+			const glm::vec3 up(0, 1, 0), wall = part.On ? site.Normal : site.Direction;
+			if (part.On && wall.y > 0.8f) return;   // (over it there is no side to come out of)
+			const glm::vec3 out = Unit(glm::vec3(wall.x, 0, wall.z), Unit(glm::vec3(site.Face.x, 0, site.Face.z), glm::vec3(1, 0, 0))), side = glm::cross(up, out);
+			const float detail = std::sqrt(part.Get(P::Detail) * w.Of.Detail) * (0.6f + 1.4f * std::sqrt(std::min(radius * w.Of.Size * 4.0f, 1.0f)));
+			const int rows = std::clamp(static_cast<int>(9 * detail), 4, 28), columns = std::clamp(static_cast<int>(16 * detail), 7, 56);
+			const uint32_t seed = static_cast<uint32_t>(site.Key >> 9);
+			const float random = Chance(site.Key, 4001), lumps = part.Get(P::Lumps), droop = 0.12f + 0.18f * Chance(site.Key, 4003), deep = radius * (0.35f + 0.6f * part.Get(P::Sink));
+			// `over` 1: its skin; 0: where it breathes
+			const auto point = [&](int i, int a, bool over) {
+				const float u = static_cast<float>(i) / rows, x = -1.0f + 2.0f * a / columns, around = x * kPi * 0.56f;
+				const float wave = Noise(glm::vec3(x * 2.3f, 1.7f, 0.0f), seed) * 0.2f + Noise(glm::vec3(x * 7.0f, 5.1f, 0.0f), seed) * 0.06f;
+				const float reach = radius * u * (1.0f + wave) * (1.0f + lumps * 0.5f * Noise(glm::vec3(x * 4.0f, 9.0f, 0.0f), seed));
+				// Each year it grew a ring, a step under the last
+				const float rings = 0.1f * std::sin(u * 17.0f + 3.0f * wave * 5.0f + random * 6.0f) * u;
+				const float top = height * (1.0f - 0.85f * u * u + rings), under = -height * 1.1f * std::pow(1.0f - u, 1.4f);
+				const float fall = -radius * droop * u * u + radius * 0.3f * u * Noise(glm::vec3(x * 1.6f, 2.9f, u), seed + 3u);
+				const float rim = std::sqrt(std::max(0.0f, 1.0f - std::pow(u, 10.0f)));   // (it closes round)
+				return site.Position - out * deep + out * (std::cos(around) * reach * 1.25f + deep * u * 0.2f) + side * (std::sin(around) * reach) + up * (fall + glm::mix(0.075f * height, over ? top : under, rim));
+			};
+			Piece piece;
+			piece.Of = &part;
+			piece.Key = site.Key;
+			piece.Length = height;
+			piece.Sway = site.Sway;
+			piece.Moment = site.Moment;
+			piece.Scale = site.Scale;
+			for (const bool over : { true, false }) {
+				const size_t index = w.SurfaceOf(part, over ? Skin::Outside : Skin::Inside);
+				Surface& s = w.Out.Surfaces[index];
+				const uint32_t first = static_cast<uint32_t>(s.Vertices.size());
+				if (over) { piece.Surface = index; piece.FirstIndex = s.Indices.size(); }
+				for (int i = 0; i <= rows; i++) for (int a = 0; a <= columns; a++) {
+					const glm::vec3 p = point(i, a, over), round = point(std::max(i, 1), std::min(a + 1, columns), over) - point(std::max(i, 1), std::max(a - 1, 0), over), along = point(std::min(i + 1, rows), a, over) - point(std::max(i - 1, 0), a, over);
+					const glm::vec3 n = Unit(glm::cross(along, round) * (over ? 1.0f : -1.0f), over ? up : -up);
+					const float u = static_cast<float>(i) / rows;
+					AddVertex(s, p, n, { static_cast<float>(a) / columns, u }, { random, u }, { site.Sway, site.Moment, 0.0f, glm::mix(0.55f, 1.0f, u) });
+				}
+				for (int i = 0; i < rows; i++) for (int a = 0; a < columns; a++) {
+					const uint32_t p = first + i * (columns + 1) + a, q = p + columns + 1;
+					if (over) s.Indices.insert(s.Indices.end(), { p, q, p + 1, p + 1, q, q + 1 });
+					else s.Indices.insert(s.Indices.end(), { p, p + 1, q, p + 1, q + 1, q });
+				}
+				if (over) piece.IndexCount = s.Indices.size() - piece.FirstIndex;
+			}
+			piece.Line = { { site.Position, out, side, radius, 0.0f, 0.0f }, { site.Position + out * radius, out, side, radius * 0.5f, radius, 1.0f } };
+			pieces.push_back(std::move(piece));
+		}
+	}
+
 	void MakeBody(Workshop& w, const Part& part, const Site& site, std::vector<Piece>& pieces) {
 		const float height = part.Get(P::Length) * site.Scale, radius = part.Get(P::Width) * 0.5f * site.Scale;
 		if (height < 1e-5f || radius < 1e-5f) return;
+		if (part.As<BodyForm>(P::Form) == BodyForm::Shelf) { MakeShelf(w, part, site, pieces); return; }
 		const float detail = part.Get(P::Detail) * w.Of.Detail, size = std::max(radius, height * 0.5f) * w.Of.Size;
 		const int rows = std::clamp(static_cast<int>((5.0f + 14.0f * std::sqrt(size)) * std::sqrt(detail)), 4, 64);
 		const int ribs = part.Int(P::Ribs);

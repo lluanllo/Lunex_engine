@@ -20,7 +20,7 @@ namespace Lunex::PathTrace {
 		VkPipelineLayout Layout = VK_NULL_HANDLE, SkinLayout = VK_NULL_HANDLE;
 
 		// ---- Geometry ----
-		VkPipeline SkinPipe = VK_NULL_HANDLE;
+		VkPipeline SkinPipe = VK_NULL_HANDLE, WindPipe = VK_NULL_HANDLE;
 		// ---- Denoiser (first version) ----
 		VkPipeline DetectPipe = VK_NULL_HANDLE, DetectTilesPipe = VK_NULL_HANDLE, TemporalPipe = VK_NULL_HANDLE, DirectPipe = VK_NULL_HANDLE, AtrousPipe = VK_NULL_HANDLE;
 		// ---- Denoiser (second version; wavelet: steps 1, 2, 4, any) ----

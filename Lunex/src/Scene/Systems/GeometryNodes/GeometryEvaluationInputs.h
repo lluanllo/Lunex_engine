@@ -27,6 +27,7 @@ namespace Lunex {
 	class Model;
 	class Scene;
 	class MaterialAsset;
+	namespace Anim { struct SkinWeights; }
 	struct CurveComponent;
 	struct GeometryNodesComponent;
 	namespace GeometryNodes { class GeometryNodesAsset; }
@@ -50,6 +51,7 @@ namespace Lunex {
 		const void* Source = nullptr;                      // the entity's own mesh
 		std::shared_ptr<const Geo::GeometrySet> SourceGeometry;   // with its own curve
 		uint64_t SourceVersion = 0;                        // of its own curve
+		uint64_t SourceGroups = 0;                         // of its vertex groups
 		std::shared_ptr<const Terrain::Heightfield> Heights;   // of its own terrain, when the graph asks for it
 		std::map<std::string, glm::vec4> Values;
 		std::map<std::string, std::string> Texts;
@@ -61,7 +63,8 @@ namespace Lunex {
 	namespace GeometryEvaluation {
 
 		// The geometry of a model (one material slot per submesh, by asset path)
-		std::shared_ptr<const Geo::GeometrySet> GeometryOf(const Ref<Model>& model, const std::vector<Ref<MaterialAsset>>& materials);
+		std::shared_ptr<const Geo::GeometrySet> GeometryOf(const Ref<Model>& model, const std::vector<Ref<MaterialAsset>>& materials,
+			const Anim::SkinWeights* groups = nullptr);
 
 		// The curve of a Curve component as points close enough to each other to look the same
 		Geo::Curves CurvesOf(const CurveComponent& curve);

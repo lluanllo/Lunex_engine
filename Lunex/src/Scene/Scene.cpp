@@ -41,6 +41,7 @@
 #include "Scene/Systems/CableSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/NatureSystem.h"
+#include "Scene/Systems/HairSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/VolumeSystem.h"
 #include "Scene/Systems/DecalSystem.h"
@@ -92,6 +93,11 @@ namespace Lunex {
 		auto nature = std::make_unique<NatureSystem>();
 		nature->OnAttach(m_Context);
 		m_Systems.push_back(std::move(nature));
+
+		// Hair (priority: 460) - on the skin of other meshes, once they have their pose
+		auto hair = std::make_unique<HairSystem>();
+		hair->OnAttach(m_Context);
+		m_Systems.push_back(std::move(hair));
 
 		// Geometry Nodes (priority: 50) - procedural meshes, before physics and rendering read them
 		auto geometryNodes = std::make_unique<GeometryNodesSystem>();
@@ -781,6 +787,12 @@ namespace Lunex {
 	void Scene::OnComponentAdded<NatureComponent>(Entity entity, NatureComponent& component) {
 		// What it shows goes through the mesh component
 		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
+	}
+
+	template<>
+	void Scene::OnComponentAdded<HairComponent>(Entity entity, HairComponent& component) {
+		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
+		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
 	}
 
 	template<>

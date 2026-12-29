@@ -16,6 +16,7 @@ namespace Lunex::VulkanScene {
 			switch (input) {
 				case VertexInput::Mesh:
 				case VertexInput::MeshSkinned:
+				case VertexInput::MeshWeights:
 					bindings.push_back({ 0, sizeof(GpuVertex), VK_VERTEX_INPUT_RATE_VERTEX });
 					attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(GpuVertex, Position) });
 					attrs.push_back({ 1, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(GpuVertex, Normal) });
@@ -64,6 +65,10 @@ namespace Lunex::VulkanScene {
 					attrs.push_back({ 4, 0, VK_FORMAT_R32_SINT, offsetof(TextVertex, EntityID) });
 					break;
 				case VertexInput::None: break;
+			}
+			if (input == VertexInput::MeshWeights) {
+				bindings.push_back({ 1, sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX });
+				attrs.push_back({ 6, 1, VK_FORMAT_R32_SFLOAT, 0 });
 			}
 			if (input == VertexInput::MeshSkinned || input == VertexInput::PositionSkinned) {
 				// 8 influences: ids / weights of 0-3 at 6 / 7, of 4-7 at 10 / 11 (BoneVertex of GpuMeshCache)

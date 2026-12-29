@@ -22,7 +22,7 @@ namespace YAML { class Emitter; class Node; }
 
 namespace Lunex::Nature {
 
-	enum class Kind : uint8_t { Stem, Leaf, Body, Plate, Rock, Crystal, Count };
+	enum class Kind : uint8_t { Stem, Leaf, Body, Plate, Rock, Crystal, Model, Count };
 
 	// Every number a part may have. Which ones mean something for a kind, their limits and their names: Params()
 	enum class P : uint8_t {
@@ -33,14 +33,15 @@ namespace Lunex::Nature {
 		// Stems
 		TipRadius, Flare, FlareHeight, Ridges, RidgeDepth, RidgeRise, Lumps, LumpSize, Flat,
 		Bend, Wander, WanderSize, Light, Weight, Creep, Curl, Coil, CoilWidth, Forks, ForkAngle, End, Hollow,
+		Tunnel, Open, OpenAt, OpenLength, Splinters, Twist, Knots, KnotSize, KnotHoles, Splits, SplitDepth, Bare,
 		// Leaves and petals
-		Outline, Lobes, LobeDepth, Stalk, Fold, Cup, Ruffle, Ruffles, FaceLight, Round,
+		Outline, Lobes, LobeDepth, Stalk, Fold, Cup, Ruffle, Ruffles, FaceLight, Round, Cross,
 		// Bodies
 		Form, Ribs, RibDepth,
 		// Plates
 		Lift, Ragged,
 		// Rocks
-		RockForm, Cuts, Edge, Rough, RoughSize, Strata, StrataDepth, Tilt, Cracks, CrackDepth, Holes, HoleSize, Erosion, Veins, VeinWidth, VeinDepth,
+		RockForm, Fused, Cuts, Edge, Flakes, FlakeSize, Chips, Rough, RoughSize, Strata, StrataDepth, Tilt, Cracks, CrackDepth, Holes, HoleSize, Erosion, Veins, VeinWidth, VeinDepth,
 		// Crystals
 		Habit, Sides, TipLength, Uneven, Steps,
 		// How it looks
@@ -54,10 +55,10 @@ namespace Lunex::Nature {
 	enum class Arrange { Spiral, TwoRows, Random };
 	enum class StemEnd { Point, Round, Sawn, Broken };
 	enum class Outline { Strip, Oval, Lance, Drop, Heart, Disc, Fan, Needle, Lobed, Hand, Petal, Spoon };
-	enum class BodyForm { Ball, Drawn, Cap, Cup };
+	enum class BodyForm { Ball, Drawn, Cap, Cup, Shelf };
 	enum class RockForm { Boulder, Pebble, Shard, Slab, Cliff, Column, Spire };
 	enum class Habit { Quartz, Double, Blade, Cube, Octahedron, Shard };
-	enum class Pattern { Bark, SmoothBark, Wood, Leaf, Petal, Flesh, Stone, Layers, Crystal, Ore, Needles };
+	enum class Pattern { Bark, SmoothBark, Wood, Leaf, Petal, Flesh, Stone, Layers, Crystal, Ore, Needles, Bands };
 	enum class GlowAt { All, Tips, Veins, Spots, Edges };
 
 	struct ParamInfo {
@@ -98,6 +99,7 @@ namespace Lunex::Nature {
 		Curve Profile;                   // how thick a piece is along itself
 		std::array<glm::vec3, 4> Colors{};   // main, second, inside (cuts, undersides), glow
 		std::string Scan;                // folder of a photograph it is made of (Scan.h); "" = drawn by its Pattern
+		std::string Mesh;                // of a model: the .lumesh (Solid.h)
 		std::string Material;            // a .lumat instead of the look made here ("" = the look)
 
 		float Get(P id) const { return Values[static_cast<size_t>(id)]; }
@@ -107,6 +109,7 @@ namespace Lunex::Nature {
 		template<typename E> requires std::is_enum_v<E> Part& Set(P id, E value) { return Set(id, static_cast<float>(value)); }
 		bool operator==(const Part&) const = default;
 	};
+	inline bool IsOpen(const Part& p) { return p.Is == Kind::Stem && p.Get(P::Hollow) > 0.05f && (p.Get(P::Tunnel) > 0.01f || p.Get(P::Open) > 0.01f); }   // a hollow with walls
 	Part MakePart(Kind kind);            // with the usual values of its kind (no Id)
 
 	struct Recipe {

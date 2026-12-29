@@ -33,6 +33,7 @@ namespace Lunex {
 
 		Ref<Model> Source;                                   // the entity's own mesh, input of the graph
 		std::shared_ptr<const Geo::GeometrySet> SourceGeometry;   // Source as geometry (built once)
+		uint64_t SourceGroups = 0;                           // revision of the vertex groups it was built with
 		Ref<Model> Result;                                   // what MeshModel shows; null = not evaluated
 		uint64_t Key = 0;                                    // inputs of the last evaluation
 		std::vector<std::string> Dependencies;               // entities read by Object Info

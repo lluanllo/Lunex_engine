@@ -2,10 +2,78 @@
 #include "Mesh.h"
 
 #include "RHI/RHI.h"
+#include "Core/JobSystem/JobSystem.h"
+#include "Renderer/Lod/MeshLodSource.h"
+#include "Renderer/Shadows/ShadowLod.h"
+#include "Renderer/Quality.h"
 
 #include <atomic>
 
 namespace Lunex {
+
+	namespace {
+		constexpr size_t kMinJobTriangles = 2000;   // smaller ones without their own levels stay whole
+		constexpr int kLodUploadsPerFrame = 4;
+		int s_LodUploads = 0;
+	}
+
+	struct Mesh::LodJob {
+		MeshLods Lods;
+		std::atomic<bool> Done = false;
+	};
+
+	LodView LodView::ForCamera(const glm::mat4& projection, const glm::vec3& eye, float height) {
+		const float detail = Quality::Get().Detail;
+		return { eye, std::abs(projection[1][1]) * height * 0.5f, detail > 0.0f && height > 0.0f ? 1.0f / detail : 0.0f, projection[3][3] != 0.0f };
+	}
+
+	LodView LodView::ForShadow(const glm::vec3& eye, float pixelsPerUnit, bool flat) {
+		return { eye, pixelsPerUnit, Quality::Get().Detail > 0.0f ? 1.5f : 0.0f, flat };
+	}
+
+	void Mesh::NewFrame() { s_LodUploads = 0; }
+
+	void Mesh::UploadLevels(const Ref<const MeshLods>& lods) {
+		m_DrawnLods = lods;
+		m_LodArray = VertexArray::Create();
+		m_LodArray->AddVertexBuffer(m_VertexBuffer);
+		m_LodArray->SetIndexBuffer(IndexBuffer::Create(const_cast<uint32_t*>(lods->Indices.data()), static_cast<uint32_t>(lods->Indices.size())));
+	}
+
+	// Whether m_LodArray can be drawn from
+	bool Mesh::MakeLevels() {
+		if (m_LodArray) return true;
+		if (m_Lods) {
+			if (m_Lods->Levels.empty()) return false;
+			UploadLevels(m_Lods);
+			return true;
+		}
+		if (!m_LodJob) {
+			if (m_Indices.size() / 3 < kMinJobTriangles || !JobSystem::IsInitialized()) return false;
+			m_LodJob = std::make_shared<LodJob>();
+			JobSystem::Get().ScheduleIdle([job = m_LodJob, source = std::make_shared<LodSource>(LodSourceOf(*this))] {
+				job->Lods = BuildMeshLods(*source);
+				job->Done.store(true, std::memory_order_release);
+			});
+			return false;
+		}
+		if (!m_LodJob->Done.load(std::memory_order_acquire) || m_LodJob->Lods.Levels.empty() || s_LodUploads >= kLodUploadsPerFrame) return false;
+		s_LodUploads++;
+		UploadLevels(Ref<const MeshLods>(m_LodJob, &m_LodJob->Lods));
+		m_LodJob->Lods.Indices = {};   // the GPU has them
+		return true;
+	}
+
+	int Mesh::LevelFor(const glm::mat4& model, const LodView& view) {
+		if (!(view.MaxPixels > 0.0f) || m_Skinned || m_Dynamic || !m_VertexArray || !MakeLevels()) return -1;
+		float distance = 1.0f;
+		if (!view.Flat) {
+			glm::vec3 lo, hi;
+			TransformAABB(model, m_AABBMin, m_AABBMax, lo, hi);
+			distance = glm::length((lo + hi) * 0.5f - view.Eye) - glm::length(hi - lo) * 0.5f;
+		}
+		return ChooseLod(m_DrawnLods->Levels.data(), static_cast<int>(m_DrawnLods->Levels.size()), ModelScale(model), distance, view.PixelsPerUnit, view.MaxPixels);
+	}
 
 	uint64_t Mesh::NextUniqueID() {
 		static std::atomic<uint64_t> next{ 1 };
@@ -114,6 +182,7 @@ namespace Lunex {
 			m_AABBMax = glm::max(m_AABBMax, v.Position);
 		}
 		m_VertexVersion++;
+		DropLevels();
 		if (m_VertexBuffer) m_VertexBuffer->SetData(m_Vertices.data(), static_cast<uint32_t>(m_Vertices.size() * sizeof(Vertex)));
 	}
 
@@ -121,6 +190,7 @@ namespace Lunex {
 		if (indices.size() != m_Indices.size()) return;
 		m_Indices = std::move(indices);
 		m_IndexVersion++;
+		DropLevels();
 		m_IndexBuffer = IndexBuffer::Create(m_Indices.data(), static_cast<uint32_t>(m_Indices.size()));
 		m_VertexArray->SetIndexBuffer(m_IndexBuffer);
 	}
@@ -147,23 +217,26 @@ namespace Lunex {
 		outMax = worldCenter + worldExtents;
 	}
 
-	void Mesh::DrawGeometry() {
-		m_VertexArray->Bind();
+	uint32_t Mesh::DrawGeometry(int level) {
+		uint32_t first = 0, count = static_cast<uint32_t>(m_Indices.size());
+		if (level >= 0 && m_LodArray) {
+			const MeshLods::Level& l = m_DrawnLods->Levels[level];
+			first = l.First;
+			count = l.Count;
+			m_LodArray->Bind();
+		}
+		else m_VertexArray->Bind();
 		if (auto* cmdList = RHI::GetImmediateCommandList())
-			cmdList->DrawIndexed((uint32_t)m_Indices.size());
+			cmdList->DrawIndexed(count, 1, first);
+		return count;
 	}
 
-	void Mesh::Draw(const Ref<Shader>& shader) {
+	uint32_t Mesh::Draw(const Ref<Shader>& shader, int level) {
 		for (uint32_t i = 0; i < m_Textures.size(); i++) {
 			if (shader) shader->SetInt(m_TextureUniformNames[i], i);
 			m_Textures[i].Texture->Bind(i);
 		}
-
-		m_VertexArray->Bind();
-		auto* cmdList = RHI::GetImmediateCommandList();
-		if (cmdList) {
-			cmdList->DrawIndexed((uint32_t)m_Indices.size());
-		}
+		return DrawGeometry(level);
 	}
 
 } // namespace Lunex

@@ -10,6 +10,8 @@
 #include "Physics/PhysicsCore.h"
 #include "Physics/PhysicsLayers.h"
 
+#include <algorithm>
+
 namespace Lunex::EngineSettings {
 
 	namespace {
@@ -51,6 +53,22 @@ namespace Lunex::EngineSettings {
 			v.Field("TextureStreaming", c.TextureStreaming);
 			v.Field("VirtualGeometry", c.VirtualGeometry);
 			v.Field("VoxelFoliage", c.VoxelFoliage);
+			v.Field("ClusterError", c.ClusterError);
+			v.Field("VoxelError", c.VoxelError);
+			v.Field("ShadowError", c.ShadowError);
+			v.Field("FoliageShadowError", c.FoliageShadowError);
+			v.Field("ClusterOcclusion", c.ClusterOcclusion);
+			v.Field("ClusterMinTriangles", c.ClusterMinTriangles);
+			v.Field("TracedWind", c.TracedWind);
+			v.Field("TracedWindBudget", c.TracedWindBudget);
+			if (v.IsReading()) {
+				c.ClusterError = std::clamp(c.ClusterError, 0.25f, 8.0f);
+				c.VoxelError = std::clamp(c.VoxelError, 0.5f, 4.0f);
+				c.ShadowError = std::clamp(c.ShadowError, 0.5f, 16.0f);
+				c.FoliageShadowError = std::clamp(c.FoliageShadowError, 0.5f, 16.0f);
+				c.ClusterMinTriangles = std::clamp(c.ClusterMinTriangles, 512, 1000000);
+				c.TracedWindBudget = std::clamp(c.TracedWindBudget, 0.0f, 20.0f);
+			}
 			v.Field("VideoMemoryLimit", c.VideoMemoryLimit);
 			bool culling = DeferredRenderer::IsFrustumCullingEnabled();
 			if (v.Field("FrustumCulling", culling) && v.IsReading()) DeferredRenderer::SetFrustumCullingEnabled(culling);

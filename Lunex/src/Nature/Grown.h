@@ -34,6 +34,8 @@ namespace Lunex::Nature {
 		std::vector<glm::vec3> SolidPoints;             // see SolidOf
 		std::vector<uint32_t> SolidIndices;
 	};
+	// Opens the photographs and models that a recipe uses, for Build to find them. Main thread
+	void OpenAll(const Recipe& recipe);
 	// `before`: its materials are used again for the same parts, with the new values
 	// What stops things that move: tubes for the trunks, and the rocks as they are. Empty: nothing does (grass, flowers)
 	void SolidOf(const Recipe& recipe, const Shape& shape, std::vector<glm::vec3>& points, std::vector<uint32_t>& indices);

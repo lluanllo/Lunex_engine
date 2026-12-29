@@ -14,7 +14,7 @@ namespace Lunex::MaterialGraph::Codegen {
 	namespace {
 
 		void EmitNatureSurface(GlslGenerator& g, const Node& n) {
-			enum { Bark, SmoothBark, Wood, Cut, Leaf, Petal, Needles, Flesh, Gills, Stone, Layers, Crystal, Ore };
+			enum { Bark, SmoothBark, Wood, Cut, Leaf, Petal, Needles, Flesh, Gills, Stone, Layers, Crystal, Ore, Bands };
 			const std::string s = "n" + std::to_string(n.NodeID) + "_s", size = "max(" + g.In(n, "Size", T::Float) + ", 0.01)", rough = g.In(n, "Roughness", T::Float);
 			const auto color = [&](const char* name) { return g.In(n, name, T::Vec3) + ", "; };
 			// (what it reads goes as arguments: the compiler sees in this code what a surface depends on)
@@ -29,6 +29,7 @@ namespace Lunex::MaterialGraph::Codegen {
 				case Petal: g.Line(make + "petal(" + at + color("Second") + end); break;
 				case Needles: g.Line(make + "needles(" + at + color("Second") + size + ", max(" + g.In(n, "Needles", T::Float) + ", 1.0), " + rough + ");"); break;
 				case Flesh: g.Line(make + "flesh(LNX_OBJPOS, " + at + color("Second") + end); break;
+				case Bands: g.Line(make + "bands(LNX_OBJPOS, " + at + color("Second") + color("Inside") + end); break;
 				case Gills: g.Line(make + "gills(" + at + color("Inside") + end); break;
 				case Crystal: g.Line(make + "crystal(LNX_OBJPOS, lnx_view_dir(), LNX_NORMAL, LNX_UV1, LNX_COLOR, " + color("Color") + color("Second") + end); break;
 				case Ore: g.Line(make + "ore(LNX_OBJPOS, LNX_UV1, LNX_COLOR, " + color("Color") + color("Inside") + end); break;

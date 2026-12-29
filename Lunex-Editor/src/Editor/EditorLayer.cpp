@@ -334,6 +334,7 @@ namespace Lunex {
 		settings.OnOpenScene = [this](const std::filesystem::path& path) { m_Scenes.RequestOpen(path); };
 		settings.Overlays = &m_OutlinePreferencesPanel.GetPreferences();
 		settings.Pacing = &m_FramePacing.GetPreferences();
+		settings.Viewport = &m_ViewportPanel.GetSettings();
 		settings.OnGraphicsAPISwitch = [this](bool vulkan) { SwitchGraphicsAPI(vulkan); };
 		settings.OnOpenWorldNodes = [this] {
 			if (auto project = ProjectManager::GetActiveProject()) m_WorldNodesPanel.SetProjectAssets(project->GetAssetDirectory());

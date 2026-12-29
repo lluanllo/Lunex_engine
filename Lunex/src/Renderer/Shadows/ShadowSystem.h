@@ -9,6 +9,7 @@
  */
 
 #include "ShadowTypes.h"
+#include "Resources/Mesh/Mesh.h"
 #include "CascadedShadowMap.h"
 #include "ShadowTileCache.h"
 #include "Scene/Camera/CameraData.h"
@@ -111,6 +112,8 @@ namespace Lunex {
 			uint32_t Entity = 0xFFFFFFFFu;
 			const std::vector<glm::mat4>* Bones = nullptr;   // animated pose (skinned meshes)
 			bool Skinned = false;
+			const std::vector<glm::mat4>* Wind = nullptr;    // the record of a plant that sways (MeshComponent::Wind)
+			Mesh* Source = nullptr;
 			glm::vec3 Tint{ 0.0f };               // color a transmissive caster lets through (zero = opaque)
 			uint64_t Identity = 0, Signature = 0; // ShadowTileCache
 			// The material of what has holes (null: solid), and what the entity changes in it (null: nothing)
@@ -119,6 +122,7 @@ namespace Lunex {
 		};
 		void GatherCasters(Scene* scene);
 		std::vector<Caster> m_Casters;
+		LodView m_Lod;   // of the map being drawn
 
 		// Render helpers
 		// Draws every gathered caster whose world AABB intersects the light frustum.

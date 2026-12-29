@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstring>
@@ -21,6 +22,7 @@ namespace Lunex::VulkanScene {
 
 	namespace {
 		constexpr int kLodUploadsPerFrame = 4;
+		constexpr uint64_t kMostKept = 2ull << 30, kTrimEvery = 128ull << 20;   // bytes of those files, and written until they are counted again
 		constexpr double kWorthKeeping = 0.25;   // seconds: clusters that took longer are kept in a file
 
 		// The clusters of a mesh, from the project's cache if they are there (in a job)
@@ -33,12 +35,24 @@ namespace Lunex::VulkanScene {
 				const size_t bricks = clusters.Bricks.empty() ? clusters.Indices.size() : clusters.Bricks.size() <= clusters.Indices.size() / 6 ? clusters.Indices.size() - clusters.Bricks.size() * 6 : 0;
 				const bool fits = std::all_of(clusters.Indices.begin(), clusters.Indices.begin() + static_cast<std::ptrdiff_t>(bricks), [&](uint32_t i) { return i < vertices; })
 					&& std::all_of(clusters.Indices.begin() + static_cast<std::ptrdiff_t>(bricks), clusters.Indices.end(), [&](uint32_t i) { return i < clusters.Bricks.size() * 4; });
-				if (fits) return clusters;
+				if (fits) {
+					std::error_code ec;
+					std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now(), ec);   // (the ones not used go first)
+					return clusters;
+				}
 			}
 			const auto start = std::chrono::steady_clock::now();
 			clusters = build();
 			const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-			if (!clusters.Empty() && seconds > kWorthKeeping && !file.empty() && !SaveMeshClusters(file, clusters)) LNX_LOG_WARN("Clusters: could not write {0}", file.string());
+			if (clusters.Empty() || seconds <= kWorthKeeping || file.empty()) return clusters;
+			if (!SaveMeshClusters(file, clusters)) { LNX_LOG_WARN("Clusters: could not write {0}", file.string()); return clusters; }
+			// Editing a plant leaves a file for each of its shapes
+			static std::atomic<uint64_t> s_Written{ kTrimEvery };
+			std::error_code ec;
+			if (const uint64_t size = std::filesystem::file_size(file, ec); !ec && s_Written.fetch_add(size) + size >= kTrimEvery) {
+				s_Written = 0;
+				if (const size_t gone = TrimMeshClusters(file.parent_path(), kMostKept)) LNX_LOG_INFO("Clusters: {0} files not used for long deleted from the cache", gone);
+			}
 			return clusters;
 		}
 
@@ -100,8 +114,8 @@ namespace Lunex::VulkanScene {
 	}
 
 	namespace {
-		bool AsVoxels(const Mesh& mesh) {
-			return mesh.GetFoliage() && !mesh.IsSkinned() && mesh.GetIndices().size() / 3 >= kMinClusterMeshTriangles;
+		bool AsVoxels(const Mesh& mesh, size_t least) {
+			return mesh.GetFoliage() && !mesh.IsSkinned() && mesh.GetIndices().size() / 3 >= least;
 		}
 	}
 
@@ -118,6 +132,7 @@ namespace Lunex::VulkanScene {
 				DestroyBuffer(it->second.Clusters);
 				DestroyBuffer(it->second.ClusterIndices);
 				DestroyBuffer(it->second.Voxels);
+				m_Freed.push_back(it->second.Key);
 				m_Shared.erase(it);
 			}
 			g.Vertices = {}; g.Indices = {}; g.Bones = {}; g.CoarseIndices = {};
@@ -127,6 +142,7 @@ namespace Lunex::VulkanScene {
 			g.Share = 0;
 			return;
 		}
+		m_Freed.push_back(g.Key);
 		bool dynamic = false;
 		for (Buffer& b : g.Dynamic) { dynamic |= b.Handle != VK_NULL_HANDLE; DestroyBuffer(b); }
 		if (!dynamic) DestroyBuffer(g.Vertices);   // (dynamic meshes: alias of one of the buffers above)
@@ -150,11 +166,11 @@ namespace Lunex::VulkanScene {
 		if (!JobSystem::IsInitialized() || mesh.GetIndices().size() / 3 < kMinLodTriangles) return;
 		auto source = std::make_shared<LodSource>(LodSourceOf(mesh));
 		std::filesystem::path file;
-		const bool clusters = m_WithClusters && !mesh.IsSkinned() && source->Indices.size() / 3 >= kMinClusterMeshTriangles;
+		const bool clusters = m_WithClusters && !mesh.IsSkinned() && source->Indices.size() / 3 >= m_LeastTriangles;
 		if (clusters && Project::GetActive()) file = Project::GetActiveProjectDirectory() / "Cache" / "Geometry" / std::format("{:016x}.lcl", share);
-		JobSystem::Get().ScheduleIdle([inbox = m_LodInbox, source, share, key, clusters, file] {
+		JobSystem::Get().ScheduleIdle([inbox = m_LodInbox, source, share, key, clusters, file, least = m_LeastTriangles] {
 			LodResult result{ share, key };
-			if (clusters) result.Clusters = ClustersOf(source->Positions.size(), file, [&] { return BuildMeshClusters(*source); });
+			if (clusters) result.Clusters = ClustersOf(source->Positions.size(), file, [&] { return BuildMeshClusters(*source, least); });
 			if (!result.Clusters.Empty()) {
 				result.Lods = LodsOfClusters(result.Clusters, source->Indices.size() / 3);
 				result.Runs = std::make_shared<ClusterRuns>(RunsOfClusters(result.Clusters));
@@ -182,9 +198,9 @@ namespace Lunex::VulkanScene {
 		}
 		std::filesystem::path file;
 		if (Project::GetActive()) file = Project::GetActiveProjectDirectory() / "Cache" / "Geometry" / std::format("{:016x}.lcl", share);
-		JobSystem::Get().ScheduleIdle([inbox = m_LodInbox, source, share, key, file, levels = !mesh.GetLods()] {
+		JobSystem::Get().ScheduleIdle([inbox = m_LodInbox, source, share, key, file, levels = !mesh.GetLods(), least = m_LeastTriangles] {
 			LodResult result{ share, key };
-			result.Clusters = ClustersOf(source->Mesh.Positions.size(), file, [&] { return BuildVoxelClusters(*source); });
+			result.Clusters = ClustersOf(source->Mesh.Positions.size(), file, [&] { return BuildVoxelClusters(*source, least); });
 			if (!result.Clusters.Empty()) result.Runs = std::make_shared<ClusterRuns>(RunsOfClusters(result.Clusters));
 			if (levels) result.Lods = BuildMeshLods(source->Mesh);
 			if (result.Lods.Levels.empty() && !result.Runs) return;
@@ -282,8 +298,10 @@ namespace Lunex::VulkanScene {
 		if (mesh.IsDynamic()) return mesh.GetVertices().empty() || mesh.GetIndices().empty() ? nullptr : GetDynamic(mesh, frame);
 		if (it != m_Meshes.end()) { it->second.LastUsed = frame; return &it->second; }
 		if (mesh.GetVertices().empty() || mesh.GetIndices().empty()) return nullptr;
+		m_Added = true;
 		GPUMesh g;
 		g.MeshID = mesh.GetUniqueID();
+		g.Life = mesh.GetLife();
 		g.SkinVersion = mesh.GetSkinVersion();
 		// The same mesh in many entities: one copy (and one BVH)
 		g.Share = ContentHash(mesh);
@@ -319,7 +337,7 @@ namespace Lunex::VulkanScene {
 			std::copy_n(own->Levels.begin(), shared.Lods.Count, shared.Lods.Level);
 			g.Lods = shared.Lods;
 		}
-		if (m_WithClusters && AsVoxels(mesh)) ScheduleFoliage(mesh, g.Share, g.Key);
+		if (m_WithClusters && AsVoxels(mesh, m_LeastTriangles)) ScheduleFoliage(mesh, g.Share, g.Key);
 		else if (!mesh.GetLods()) ScheduleLods(mesh, g.Share, g.Key);
 		return &(m_Meshes[&mesh] = g);
 	}
@@ -329,6 +347,30 @@ namespace Lunex::VulkanScene {
 		if (it == m_Meshes.end() || it->second.MeshID != mesh.GetUniqueID()) return nullptr;
 		it->second.LastUsed = frame;
 		return &it->second;
+	}
+
+	void GpuMeshCache::SetClusters(bool on, size_t least) {
+		m_WithClusters = on;
+		if (least == m_LeastTriangles) return;
+		m_LeastTriangles = least;
+		// (the buffers wait for the frames that use them; what a job still brings is of a key that is gone)
+		for (auto& [mesh, g] : m_Meshes) Destroy(g);
+		m_Meshes.clear();
+	}
+
+	uint32_t GpuMeshCache::CountClustered() const {
+		return static_cast<uint32_t>(std::count_if(m_Shared.begin(), m_Shared.end(), [](const auto& s) { return s.second.Runs != nullptr; }));
+	}
+
+	void GpuMeshCache::EvictGone() {
+		if (!std::exchange(m_Added, false)) return;
+		for (auto it = m_Meshes.begin(); it != m_Meshes.end();) {
+			if (it->second.IndexVersion == 0 && it->second.Life.expired()) {   // (dynamic ones are told apart by GetDynamic)
+				Destroy(it->second);
+				it = m_Meshes.erase(it);
+			}
+			else ++it;
+		}
 	}
 
 	void GpuMeshCache::EvictUnused(uint64_t frame, uint64_t maxAge) {

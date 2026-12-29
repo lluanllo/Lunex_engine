@@ -92,7 +92,7 @@ namespace Lunex::VulkanScene {
 		VkPipeline MaskPipe = VK_NULL_HANDLE, MaskSkinnedPipe = VK_NULL_HANDLE;
 		VkPipeline WirePipes[2][2] = {};   // [skinned][see-through]
 		VkPipeline ClusterWirePipe = VK_NULL_HANDLE, ClusterGroupPipe = VK_NULL_HANDLE, LevelPipes[2] = {};   // meshes by clusters: their wires, a color each; [skinned] a color for the level
-		VkPipeline WeightPipe = VK_NULL_HANDLE;   // weight paint view (skinned meshes)
+		VkPipeline WeightPipe = VK_NULL_HANDLE, WeightStaticPipe = VK_NULL_HANDLE;   // weight paint view: skinned meshes, the others
 		// ---- Post ----
 		VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
 		VkPipeline ToneMapPipe = VK_NULL_HANDLE, FxaaPipe = VK_NULL_HANDLE, TemporalPipe = VK_NULL_HANDLE;   // anti-aliasing

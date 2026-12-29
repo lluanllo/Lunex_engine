@@ -3,10 +3,12 @@
 
 #include "Assets/Materials/MaterialAsset.h"
 #include "Geometry/Conversion/ModelConversion.h"
+#include "Grown.h"
 #include "Looks.h"
 #include "NatureAsset.h"
 #include "Project/Project.h"
 #include "Scan.h"
+#include "Solid.h"
 
 #include <charconv>
 #include <filesystem>
@@ -32,6 +34,13 @@ namespace Lunex::Nature {
 		return ec ? 0 : static_cast<uint64_t>(time.time_since_epoch().count());
 	}
 
+	void OpenModelsOf(const std::string& path) {
+		if (!IsRecipe(path) || !VersionOf(path)) return;
+		const Ref<NatureAsset> asset = NatureAsset::GetOrLoad(Project::ResolveAssetPath(path));
+		if (!asset) return;
+		for (const Part& part : asset->Of.Parts) if (part.Is == Kind::Model && !part.Mesh.empty()) OpenSolid(part.Mesh);
+	}
+
 	std::shared_ptr<const Geo::GeometrySet> GeometryOf(const std::string& path, int variation, float size, float detail) {
 		const uint64_t version = IsRecipe(path) ? VersionOf(path) : 0;
 		if (!version) return nullptr;
@@ -46,7 +55,11 @@ namespace Lunex::Nature {
 		recipe.Seed += static_cast<uint32_t>(variation) * 7919u;   // (as the Garden)
 		recipe.Size *= std::max(size, 0.01f);
 		recipe.Detail *= std::max(detail, 0.05f);
-		for (const Part& part : recipe.Parts) if (!part.Scan.empty()) OpenScan(part.Scan, Project::ResolveAssetPath(part.Scan));
+		bool whole = true;
+		for (const Part& part : recipe.Parts) {
+			if (!part.Scan.empty()) OpenScan(part.Scan, Project::ResolveAssetPath(part.Scan));
+			whole &= part.Is != Kind::Model || part.Mesh.empty() || FindSolid(part.Mesh);
+		}
 		const Shape shape = Build(recipe, {});
 		std::vector<Geo::ModelConversion::Triangles> parts;
 		std::vector<std::string> materials;
@@ -55,10 +68,11 @@ namespace Lunex::Nature {
 			// (without the vertices that are only for its levels from far)
 			parts.push_back({ s.Vertices.data(), s.Near ? s.Near : s.Vertices.size(), &s.Indices, static_cast<uint32_t>(materials.size()) });
 			const Part* part = recipe.Find(s.Part);
-			materials.push_back(part && !part->Material.empty() ? part->Material : path + '#' + std::to_string(s.Part) + (s.Of == Skin::Inside ? "i" : ""));
+			materials.push_back(part && !part->Material.empty() ? part->Material : path + '#' + std::to_string(s.Part) + '/' + std::to_string(static_cast<int>(s.Of)));
 		}
 		auto set = std::make_shared<Geo::GeometrySet>();
 		if (!parts.empty()) set->SetMesh(Geo::ModelConversion::FromTriangles(parts, materials));
+		if (!whole) return set;   // (its models may be open the next time)
 
 		std::lock_guard lock(s_Mutex);
 		if (s_Made.size() >= kKept) s_Made.erase(std::min_element(s_Made.begin(), s_Made.end(), [](const auto& a, const auto& b) { return a.second.Used < b.second.Used; }));
@@ -77,11 +91,14 @@ namespace Lunex::Nature {
 		if (Ref<MaterialAsset> look = s_Looks[key].lock()) return look;
 		std::erase_if(s_Looks, [](const auto& one) { return one.second.expired(); });
 		uint32_t id = 0;
-		std::from_chars(material.data() + at + 1, material.data() + material.size(), id);
+		const char* end = material.data() + material.size();
+		int skin = 0;
+		if (const auto read = std::from_chars(material.data() + at + 1, end, id); read.ptr < end) std::from_chars(read.ptr + 1, end, skin);
+		if (skin < 0 || skin > 255) return nullptr;
 		const Ref<NatureAsset> asset = NatureAsset::GetOrLoad(Project::ResolveAssetPath(path));
 		const Part* part = asset ? asset->Of.Find(id) : nullptr;
 		if (!part) return nullptr;
-		Ref<MaterialAsset> look = MaterialOf(*part, material.back() == 'i' ? Skin::Inside : Skin::Outside);
+		Ref<MaterialAsset> look = MaterialOf(*part, static_cast<Skin>(skin));
 		s_Looks[key] = look;
 		return look;
 	}

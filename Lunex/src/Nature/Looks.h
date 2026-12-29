@@ -14,6 +14,9 @@ namespace Lunex { class MaterialAsset; }
 
 namespace Lunex::Nature {
 
+	// The moss that grows over the photograph of a bark or a stone, whatever the recipe says: a game takes it with any recipe
+	inline constexpr const char* kMossScan = "assets/nature/Moss";
+
 	// Colours and numbers are parameters of the shader: changing them compiles nothing
 	void SetLook(MaterialAsset& material, const Part& part, Skin skin);
 	// The .lumat of the part if it has one, or its look

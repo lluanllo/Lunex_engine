@@ -12,7 +12,8 @@
 
 namespace Lunex::VulkanScene {
 
-	enum class VertexInput { None, Mesh, MeshSkinned, Position, PositionSkinned, Quad, Circle, Line, Text };
+	// MeshWeights: a mesh with one float per vertex in a second buffer (weight paint of meshes without skeleton)
+	enum class VertexInput { None, Mesh, MeshSkinned, Position, PositionSkinned, Quad, Circle, Line, Text, MeshWeights };
 	// HDR alpha = bloom mask. Premultiplied (glass) and Additive keep it, AdditiveAlpha (particles) raises it
 	enum class Blend { None, Alpha, Premultiplied, Additive, AdditiveAlpha };
 

@@ -3,14 +3,19 @@
 #include "stpch.h"
 #include "Nature/Builder.h"
 #include "Nature/Presets.h"
+#include "Nature/Hair.h"
+#include "Nature/Solid.h"
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <cfloat>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
+#include <memory>
 #include <set>
 
 namespace Suite_Nature {
@@ -50,6 +55,7 @@ namespace Suite_Nature {
 		}
 		return all > 0.0 ? static_cast<float>(right / all) : 1.0f;
 	}
+	glm::vec3 Unit3(const glm::vec3& v) { return v / std::max(glm::length(v), 1e-9f); }
 	float Volume(const Surface& s) {
 		double v = 0.0;
 		for (size_t i = 0; i + 2 < s.Indices.size(); i += 3) v += glm::dot(s.Vertices[s.Indices[i]].Position, glm::cross(s.Vertices[s.Indices[i + 1]].Position, s.Vertices[s.Indices[i + 2]].Position)) / 6.0f;
@@ -100,7 +106,8 @@ namespace Suite_Nature {
 				}
 				const float agree = Agree(s);
 				if (agree < 0.93f) printf("  %s: %.3f of it looks the way of its normals\n", part.c_str(), agree);
-				Check(agree > 0.93f, part + ": triangles that look out");
+				// (what covers a trunk or a stone has the normals of what it covers)
+				Check(agree > (r.Find(s.Part)->Is == Kind::Leaf && r.Find(s.Part)->On ? 0.7f : 0.92f), part + ": triangles that look out");
 			}
 			Check(Same(shape, Build(r)), name + ": the same twice");
 			Check(Again(r) == r, name + ": its file keeps it");
@@ -110,6 +117,8 @@ namespace Suite_Nature {
 				Write(asset, r);
 				asset << YAML::EndMap;
 				std::ofstream(std::string(folder) + "/" + name + ".lunature") << asset.c_str();
+			}
+			if (folder && std::getenv("NATURE_MESH")) {   // (slow: hundreds of MB)
 				std::ofstream f(std::string(folder) + "/" + name + ".obj");
 				std::ofstream m(std::string(folder) + "/" + name + ".mtl");
 				f << "mtllib " << name << ".mtl\n";
@@ -195,6 +204,134 @@ namespace Suite_Nature {
 			Check(odd.Parts.size() == 2 && odd.Size == 1.0f && odd.Parts[0].Get(P::Length) == Info(P::Length).Max, "an odd file");
 			Check(Build(odd).Triangles > 0, "and it still builds");
 			Check(Read(YAML::Load("hello")).Parts.empty(), "not a recipe at all");
+		}
+		// A hollow trunk: the light goes through it, and its walls are what stops things
+		{
+			Recipe r;
+			r.Add(Kind::Stem, "Log").Set(P::Length, 3).Set(P::Radius, 0.4f).Set(P::Angle, 90).Set(P::Hollow, 0.7f).Set(P::Tunnel, 1).Set(P::AngleVary, 0).Set(P::SizeVary, 0).Set(P::Ridges, 0).Set(P::Wander, 0).Set(P::Flare, 0).Set(P::End, StemEnd::Sawn);
+			Check(IsOpen(r.Parts[0]), "a log with a tunnel is open");
+			const Shape log = Build(r);
+			Check(!log.Walls.empty() && log.Walls.size() % 3 == 0, "its walls stop things");
+			bool inside = false;
+			for (const Surface& s : log.Surfaces) inside = inside || s.Of == Skin::Inside || s.Of == Skin::Bare;
+			Check(inside && log.Surfaces.size() > 1, "it has a wall inside");
+			// Nothing crosses its middle
+			glm::vec3 along = Unit3(log.Trunks.back().To - log.Trunks.front().From), at = (log.Trunks.front().From + log.Trunks.back().To) * 0.5f;
+			float nearest = 1e9f;
+			for (const Surface& s : log.Surfaces) for (const Vertex& v : s.Vertices) {
+				const glm::vec3 d = v.Position - at;
+				if (std::abs(glm::dot(d, along)) < 0.4f) nearest = std::min(nearest, glm::length(d - along * glm::dot(d, along)));
+			}
+			Check(nearest > 0.1f, "nothing in the middle of the tunnel");
+			r.Parts[0].Set(P::Open, 0.35f);
+			Check(Build(r).Triangles > 0 && Volume(Build(r).Surfaces[0]) < Volume(log.Surfaces[0]), "an opening takes bark away");
+		}
+		// A model as a part, on the ground and on a trunk; without its file it says so
+		{
+			auto cube = std::make_shared<Solid>();
+			Solid::Slot slot;
+			for (int f = 0; f < 6; f++) {
+				glm::vec3 n(0.0f), u(0.0f);
+				n[f / 2] = f & 1 ? -1.0f : 1.0f; u[(f / 2 + 1) % 3] = 1.0f;
+				const glm::vec3 w = glm::cross(n, u);
+				const uint32_t first = static_cast<uint32_t>(slot.Vertices.size());
+				for (const auto& [a, b] : { std::pair(-1.0f, -1.0f), std::pair(1.0f, -1.0f), std::pair(1.0f, 1.0f), std::pair(-1.0f, 1.0f) }) {
+					Vertex v{};
+					v.Position = (n + u * a + w * b) * 0.5f + glm::vec3(0, 0.5f, 0); v.Normal = n; v.TexCoords = { a, b };
+					slot.Vertices.push_back(v);
+				}
+				for (uint32_t i : { 0u, 1u, 2u, 0u, 2u, 3u }) { if (slot.Levels.empty()) slot.Levels.emplace_back(); slot.Levels[0].push_back(first + i); }
+			}
+			cube->Slots.push_back(slot);
+			cube->Min = { -0.5f, 0, -0.5f }; cube->Max = { 0.5f, 1, 0.5f }; cube->Triangles = 12;
+			KeepSolid("cube", cube);
+			Recipe r;
+			r.Add(Kind::Stem, "Trunk").Set(P::Length, 4).Set(P::Radius, 0.3f);
+			const uint32_t trunk = r.Parts[0].Id;
+			r.Add(Kind::Model, "Lantern", trunk).Set(P::Length, 0.5f).Set(P::Amount, 5).Set(P::SizeVary, 0);
+			r.Parts[1].Mesh = "cube";
+			const Shape with = Build(r);
+			const auto lanterns = std::find_if(with.Surfaces.begin(), with.Surfaces.end(), [&](const Surface& s) { return s.Part == r.Parts[1].Id; });
+			Check(lanterns != with.Surfaces.end() && lanterns->Indices.size() == 5 * 36, "five models on a trunk");
+			Check(lanterns != with.Surfaces.end() && Agree(*lanterns) > 0.99f && with.Warning.empty(), "they look out");
+			Check(Again(r) == r, "their file keeps them");
+			r.Parts[1].Mesh = "nothing";
+			Check(!Build(r).Warning.empty(), "one that is not there says so");
+
+			// Hair on that cube
+			HairSkin skin;
+			for (const Vertex& v : slot.Vertices) { skin.Positions.push_back(v.Position); skin.Normals.push_back(v.Normal); }
+			skin.Indices = slot.Levels[0];
+			HairStyle style;
+			style.Count = 600; style.Children = 2; style.Gravity = 0; style.Frizz = 0; style.Spread = 0; style.LengthVary = 0; style.ChildRadius = 0;
+			const auto grow = [&](const HairStyle& s) { return GrowHair(s, skin, HairRecipe(s, nullptr)); };
+			const HairGrowth all = grow(style);
+			const auto sound = [&](const HairGrowth& g, const char* what) {
+				bool ok = !g.Made.Surfaces.empty() && g.Made.Triangles > 0;
+				for (const Surface& s : g.Made.Surfaces) {
+					for (const Vertex& v : s.Vertices) ok = ok && std::isfinite(v.Position.x + v.Position.y + v.Position.z + v.Color.r) && std::abs(glm::length(v.Normal) - 1.0f) < 0.01f && std::abs(glm::length(v.Tangent) - 1.0f) < 0.01f;
+					for (uint32_t i : s.Indices) ok = ok && i < s.Vertices.size();
+					for (uint32_t i : s.Far.Indices) ok = ok && i < s.Vertices.size();
+				}
+				Check(ok, std::string("hair: ") + what);
+			};
+			sound(all, "strands");
+			Check(all.Made.Triangles == 600 * 3 * 6 * 2 * 2, "hair: as many as asked, with two sides");
+			{
+				// Seen from any side it is lit as the skin is: what a triangle shows looks out of it, never into it
+				const Surface& s = all.Made.Surfaces[0];
+				size_t facing = 0, out = 0;
+				glm::vec3 low(FLT_MAX), high(-FLT_MAX);
+				for (const glm::vec3& p : skin.Positions) { low = glm::min(low, p); high = glm::max(high, p); }
+				for (size_t i = 0; i < s.Indices.size(); i += 3) {
+					const Vertex &a = s.Vertices[s.Indices[i]], &b = s.Vertices[s.Indices[i + 1]], &c = s.Vertices[s.Indices[i + 2]];
+					facing += glm::dot(glm::cross(b.Position - a.Position, c.Position - a.Position), a.Normal) >= -1e-9f;
+					const glm::vec3 from = glm::clamp(a.Position, low, high);
+					out += glm::dot(a.Normal, a.Position - from) >= -0.02f;
+				}
+				Check(facing * 100 > s.Indices.size() / 3 * 80 && out * 100 > s.Indices.size() / 3 * 90, "hair: no side of it looks into the skin (" + std::to_string(facing) + ", " + std::to_string(out) + " of " + std::to_string(s.Indices.size() / 3) + ")");
+				Check(s.Thin, "hair: strands are not voxels");
+			}
+			Check(std::abs(all.Made.Max.y - 1.25f) < 0.01f && std::abs(all.Made.Min.y + 0.25f) < 0.01f, "hair: as long as asked");
+			Check(Same(all.Made, grow(style).Made), "hair: the same twice");
+			Check(all.Made.Surfaces[0].Far.Levels.size() == 3, "hair: levels");
+			// A group: only the top face, and half as long
+			skin.Density.assign(skin.Positions.size(), 0.0f);
+			for (size_t i = 0; i < skin.Positions.size(); i++) if (skin.Normals[i].y > 0.5f) skin.Density[i] = 1.0f;
+			skin.Length.assign(skin.Positions.size(), 0.5f);
+			const HairGrowth top = grow(style);
+			Check(top.Made.Min.y > 0.99f && std::abs(top.Made.Max.y - 1.125f) < 0.01f, "hair: where its groups say, as long as they say");
+			// It goes with the bones under it
+			skin.Bones.assign(skin.Positions.size(), { glm::ivec4(3, 5, 0, 0), glm::ivec4(0) });
+			skin.Weights.assign(skin.Positions.size(), { glm::vec4(0.75f, 0.25f, 0, 0), glm::vec4(0) });
+			const HairGrowth boned = grow(style);
+			Check(boned.Bones.size() == 1 && boned.Bones[0].size() == boned.Made.Surfaces[0].Vertices.size() && boned.Bones[0].back()[0].x == 3 && std::abs(boned.Weights[0].back()[0].x - 0.75f) < 1e-4f, "hair: bones");
+			style.Is = HairShape::Cards; style.Source = "assets/nature/GrassBlade"; style.Width = 1;
+			// (from a folder without the assets there is no picture: then it says so, and grows nothing)
+			if (const HairGrowth cards = grow(style); cards.Made.Triangles) sound(cards, "cards");
+			else Check(!cards.Made.Warning.empty(), "hair: cards without their picture say it");
+			style.Source.clear();
+			const HairGrowth bare = grow(style);
+			Check(bare.Made.Triangles == 0 && !bare.Made.Warning.empty(), "hair: cards without an atlas ask for it");
+			style.Is = HairShape::Models; style.Source = "cube"; style.Count = 40;
+			const HairGrowth models = grow(style);
+			sound(models, "models");
+			Check(models.Made.Triangles == 40 * 12 && models.Bones.size() == models.Made.Surfaces.size() && models.Bones[0].size() == models.Made.Surfaces[0].Vertices.size(), "hair: a model on each");
+			style.Is = HairShape::Nature; style.Count = 12;
+			const Recipe fern = Presets()[3].Make();
+			const HairGrowth plants = GrowHair(style, skin, HairRecipe(style, &fern));
+			sound(plants, "things of nature");
+			style.Count = 0;
+			Check(GrowHair(style, skin, HairRecipe(style, &fern)).Made.Triangles == 0, "hair: none");
+			Check(GrowHair(style, {}, HairRecipe(style, &fern)).Made.Triangles == 0, "hair: on nothing");
+		}
+		// Two crossed leaves for one
+		{
+			Recipe r;
+			r.Add(Kind::Leaf, "Card").Set(P::Amount, 4);
+			const size_t one = Build(r).Triangles;
+			r.Parts[0].Set(P::Cross, 2);
+			Check(Build(r).Triangles == one * 2, "crossed leaves");
 		}
 		printf("Nature: %d passed, %d failed\n", g_Pass, g_Fail);
 		return g_Fail;

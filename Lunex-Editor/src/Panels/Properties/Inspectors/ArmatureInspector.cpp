@@ -9,6 +9,7 @@
 #include "Animation/Rig/Metarig.h"
 #include "Animation/Skin/AutoWeights.h"
 #include "Animation/Skin/SkinBinding.h"
+#include "Animation/Skin/VertexGroups.h"
 #include "Editor/Sculpt/SculptSession.h"
 #include "Project/Project.h"
 #include "Resources/Mesh/Mesh.h"
@@ -185,6 +186,7 @@ namespace Lunex::Inspectors {
 					Anim::SkinWeights weights = Anim::ComputeAutomaticWeights(meshes, Anim::DeformSegments(arm.Bones), {}, &report);
 					if (!entity.HasComponent<SkinWeightsComponent>()) entity.AddComponent<SkinWeightsComponent>();
 					auto& skin = entity.GetComponent<SkinWeightsComponent>();
+					Anim::KeepOtherGroups(weights, skin.Weights);
 					skin.Weights = std::move(weights);
 					skin.Locked.assign(skin.Weights.Groups.size(), 0);
 					skin.Changed();
@@ -196,7 +198,7 @@ namespace Lunex::Inspectors {
 					LNX_LOG_INFO("Armature: {0}", s_Message);
 				}
 			}
-			TextWrapped("Adds Skin Weights (paint them in Weight Paint mode) and an Animator (retarget animations onto it there).", TextVariant::Muted);
+			TextWrapped("Adds Vertex Groups (paint them in Weight Paint mode) and an Animator (retarget animations onto it there).", TextVariant::Muted);
 			ComponentDrawer::EndIndent();
 			if (!s_Message.empty()) TextWrapped(s_Message.c_str(), TextVariant::Muted);
 		});

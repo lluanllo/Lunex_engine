@@ -3,12 +3,47 @@
 
 #include "Resources/Mesh/Mesh.h"
 #include "Renderer/Vulkan/GpuVertex.h"
+#include "Renderer/RenderOptions.h"
 
 #include <algorithm>
 
 namespace Lunex::PathTrace::Stages {
 
 	namespace {
+
+		constexpr uint32_t kFreshPlants = 600000;   // triangles that start to bend in one frame
+
+		// The plants that bend in this frame: the nearest ones, until their triangles are the budget
+		std::vector<bool> BentPlants(FrameContext& fc) {
+			const std::vector<PathTraceItem>& items = *fc.In.Items;
+			std::vector<bool> bent(items.size(), false);
+			if (fc.In.View >= kMaxViews) return bent;   // (the light that the rasterizer traces: leaves that tremble change nothing in it)
+			const float budget = RenderOptions::Get().TracedWindBudget * 1e6f;
+			if (!fc.State.Pipelines.WindPipe || !fc.In.Bones || budget <= 0.0f) return bent;
+			// (all the parts of a plant together, or its leaves would leave its branches)
+			struct Plant { size_t First, End; float Distance, Cost; };
+			std::vector<Plant> plants;
+			for (size_t i = 0; i < items.size(); i++) {
+				const PathTraceItem& item = items[i];
+				if (item.Wind < 0 || item.Skinned || item.Dynamic || !item.Source || item.IndexCount < 3) continue;
+				if (plants.empty() || items[plants.back().First].Entity != item.Entity) {
+					const glm::vec3 middle = glm::vec3(item.Model * glm::vec4((item.Source->GetAABBMin() + item.Source->GetAABBMax()) * 0.5f, 1.0f));
+					plants.push_back({ i, i, glm::length(middle - fc.In.CameraPosition), 0.0f });
+				}
+				plants.back().End = i + 1;
+				// (its vertices are all bent, whatever its level)
+				const int lod = item.LodCount > 0 ? item.Lod : -1;
+				plants.back().Cost += static_cast<float>(std::max(item.VertexCount, (lod < 0 ? item.IndexCount : item.Lods[lod].Count) / 3));
+			}
+			std::sort(plants.begin(), plants.end(), [](const Plant& a, const Plant& b) { return a.Distance < b.Distance; });
+			float spent = 0.0f;
+			for (const Plant& plant : plants) {
+				if (spent + plant.Cost > budget) continue;   // (one tree may be more than what is left: the grass behind it still moves)
+				spent += plant.Cost;
+				for (size_t i = plant.First; i < plant.End; i++) bent[i] = items[i].Wind >= 0;
+			}
+			return bent;
+		}
 
 		struct PendingSkin { SkinnedMesh* S; const PathTraceItem* Item; bool Update; };
 
@@ -68,16 +103,24 @@ namespace Lunex::PathTrace::Stages {
 		auto& ctx = VulkanContext::Get();
 		const std::vector<PathTraceItem>& items = *in.Items;
 		const VkDeviceAddress bonesAddress = in.Bones ? AddressOf(in.Bones) : 0;
-		bool skinned = false;
+		VkPipeline bound = VK_NULL_HANDLE;
+		const std::vector<bool> bent = BentPlants(fc);
+		uint32_t freshTriangles = 0;
 
 		// Skinning first: every pose is written before any structure is built
 		std::vector<PendingSkin> skins;
 		std::vector<SkinnedMesh*> itemSkin(items.size(), nullptr);
 		for (size_t i = 0; i < items.size(); i++) {
 			const PathTraceItem& item = items[i];
-			if (!item.Skinned || !item.Bones || !bonesAddress) continue;
+			if (!bonesAddress || (!bent[i] && (!item.Skinned || !item.Bones))) continue;
+			const uint32_t boneOffset = bent[i] ? static_cast<uint32_t>(item.Wind) : item.BoneOffset, boneCount = bent[i] ? 1u : item.BoneCount;
 			const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(item.Entity)) << 32) ^ (static_cast<uint64_t>(item.SubKey) * 0x9E3779B1u) ^ (item.MeshKey << 8);
 			SkinnedMesh& s = r.Structures.Skin(key);
+			// (plants start to move over some frames, still ones until then)
+			if (bent[i] && !s.Bvh.AS) {
+				if (freshTriangles > 0 && freshTriangles + item.IndexCount / 3 > kFreshPlants) continue;
+				freshTriangles += item.IndexCount / 3;
+			}
 			itemSkin[i] = &s;
 			s.Bvh.LastUsed = r.Tick;
 			if (s.VertexCount != item.VertexCount || s.MeshKey != item.MeshKey) {
@@ -96,10 +139,10 @@ namespace Lunex::PathTrace::Stages {
 				s.LastFrame = 0;
 			}
 			if (s.LastFrame == ctx.GetFrameNumber()) continue;   // another view did it
-			const bool bonesThere = in.BonesData && (item.BoneOffset + item.BoneCount) * sizeof(glm::mat4) <= in.BonesSize;
-			const uint8_t* boneBytes = bonesThere ? static_cast<const uint8_t*>(in.BonesData) + item.BoneOffset * sizeof(glm::mat4) : nullptr;
+			const bool bonesThere = in.BonesData && (boneOffset + boneCount) * sizeof(glm::mat4) <= in.BonesSize;
+			const uint8_t* boneBytes = bonesThere ? static_cast<const uint8_t*>(in.BonesData) + boneOffset * sizeof(glm::mat4) : nullptr;
 			uint64_t pose = 1;
-			if (bonesThere) pose = Hash(pose, boneBytes, item.BoneCount * sizeof(glm::mat4));
+			if (bonesThere) pose = Hash(pose, boneBytes, bent[i] ? sizeof(glm::vec4) : boneCount * sizeof(glm::mat4));
 			const bool changed = pose != s.PoseHash, level = ChangeLevel(s, item);
 			if (!changed && !level) { s.HasPrevious = false; continue; }   // nothing moved since the last frame
 			// A pose that waits is still a change for the next frame. Each entity has its turn, all its parts together
@@ -111,22 +154,33 @@ namespace Lunex::PathTrace::Stages {
 			s.LastFrame = ctx.GetFrameNumber();
 			s.HasPrevious = s.Bvh.AS != VK_NULL_HANDLE;
 			s.Current = 1 - s.Current;
-			struct SkinPush { VkDeviceAddress Src, Dst, BoneVertices, Bones; uint32_t Count, Pad; } push{
-				AddressOf(item.Vertices), s.Vertices[s.Current].Address, AddressOf(item.Bones), bonesAddress + item.BoneOffset * sizeof(glm::mat4), item.VertexCount, 0 };
-			if (!skinned) {
+			if (bound == VK_NULL_HANDLE) {
 				// The buffers were read by the previous frame
 				MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_MEMORY_READ_BIT,
 					VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
-				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, r.Pipelines.SkinPipe);
-				skinned = true;
 			}
+			if (const VkPipeline wanted = bent[i] ? r.Pipelines.WindPipe : r.Pipelines.SkinPipe; bound != wanted) {
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, wanted);
+				bound = wanted;
+			}
+			if (bent[i]) {
+				struct WindPush { VkDeviceAddress Src, Dst, Wind; uint32_t Count, Pad; glm::mat4 Model; } push{
+					AddressOf(item.Vertices), s.Vertices[s.Current].Address, bonesAddress + boneOffset * sizeof(glm::mat4), item.VertexCount, 0, item.Model };
+				static_assert(sizeof(push) == 96);
+				vkCmdPushConstants(cmd, r.Pipelines.SkinLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+				vkCmdDispatch(cmd, (item.VertexCount + 63) / 64, 1, 1);
+				skins.push_back({ &s, &item, s.Bvh.AS != VK_NULL_HANDLE && !level });
+				continue;
+			}
+			struct SkinPush { VkDeviceAddress Src, Dst, BoneVertices, Bones; uint32_t Count, Pad; } push{
+				AddressOf(item.Vertices), s.Vertices[s.Current].Address, AddressOf(item.Bones), bonesAddress + item.BoneOffset * sizeof(glm::mat4), item.VertexCount, 0 };
 			vkCmdPushConstants(cmd, r.Pipelines.SkinLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 40, &push);
 			vkCmdDispatch(cmd, (item.VertexCount + 63) / 64, 1, 1);
 			if (cfg.RefitLimit < 0 && item.Source && bonesThere && item.BoneCount > 0)
 				AddTraversalDebt(s, item, reinterpret_cast<const glm::mat4*>(boneBytes));
 			skins.push_back({ &s, &item, s.Bvh.AS != VK_NULL_HANDLE && !level });
 		}
-		if (skinned)
+		if (bound != VK_NULL_HANDLE)
 			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
 				VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
 		// Refits write structures the previous frame traced
@@ -143,7 +197,7 @@ namespace Lunex::PathTrace::Stages {
 			}
 			if (worst) worst->Update = false;
 		}
-		else for (PendingSkin& p : skins) if (p.S->Bvh.Updates >= static_cast<uint32_t>(cfg.RefitLimit)) p.Update = false;
+		else for (PendingSkin& p : skins) if (p.S->Bvh.Updates >= static_cast<uint32_t>(cfg.RefitLimit) && p.Item->Wind < 0) p.Update = false;
 		for (const PendingSkin& p : skins) {
 			if (!p.Update) fc.Stats.Rebuilds++;
 			p.S->Bvh.LastUsed = r.Tick;

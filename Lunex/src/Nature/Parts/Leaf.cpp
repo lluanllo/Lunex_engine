@@ -211,6 +211,24 @@ namespace Lunex::Nature {
 			}
 		}
 		Normals(s, first, piece.FirstIndex);
+		// What covers a trunk or a stone gets the light that they get, on both sides: each one is a sheet of its own then
+		if (const Part* host = part.On ? w.Of.Find(part.On) : nullptr; host && (part.As<Place>(P::Place) == Place::Surface || host->Is == Kind::Rock || host->Is == Kind::Model) && glm::dot(leaf.Y, site.Normal) > 0.35f) {
+			const size_t vertices = s.Vertices.size() - first, indices = s.Indices.size() - piece.FirstIndex;
+			const float apart = leaf.Length * 0.004f;
+			for (size_t i = 0; i < vertices; i++) {
+				Vertex back = s.Vertices[first + i];
+				const glm::vec3 n = back.Normal;
+				s.Vertices[first + i].Normal = Unit(site.Normal + n * 0.4f, n);
+				s.Vertices[first + i].Position += n * apart;
+				back.Normal = Unit(site.Normal - n * 0.4f, n);
+				back.Position -= n * apart;
+				s.Vertices.push_back(back);
+			}
+			for (size_t i = 0; i < indices; i += 3) {
+				const uint32_t a = s.Indices[piece.FirstIndex + i], b = s.Indices[piece.FirstIndex + i + 1], c = s.Indices[piece.FirstIndex + i + 2], over = static_cast<uint32_t>(vertices);
+				Triangle(s, a + over, c + over, b + over);
+			}
+		}
 		piece.IndexCount = s.Indices.size() - piece.FirstIndex;
 		for (int i = 0; i <= rows; i++) {
 			const float u = static_cast<float>(i) / rows;

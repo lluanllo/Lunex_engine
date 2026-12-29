@@ -265,9 +265,9 @@ namespace Lunex::VulkanScene {
 			hasBones = true;
 		}
 
-		// (what the rays see is still: the outline of what is selected must be where they see it)
+		// (rays see still plants while the scene is edited: the picture could never settle)
 		int wind = -1;
-		if (mc.Wind && !hasBones && m_Targets.Raster) {
+		if (mc.Wind && !hasBones && (m_Targets.Raster || (RenderOptions::Get().TracedWind && scene.GetMode() != SceneMode::Edit))) {
 			if (mc.Wind.get() != m_LastWind) {   // (without force fields all the plants have the same)
 				m_LastWind = mc.Wind.get();
 				m_WindAt = static_cast<int>(m_Data.Bones.size());

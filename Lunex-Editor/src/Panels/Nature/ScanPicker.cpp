@@ -88,6 +88,8 @@ namespace Lunex {
 				ImGui::PopID();
 			}
 			ImGui::PopStyleVar();
+			ImGui::Separator();
+			if (OnNew && ImGui::Selectable("New From Texture...")) { OnNew(skins); ImGui::CloseCurrentPopup(); }
 			ImGui::EndPopup();
 		}
 		UI::EndPropertyRow();

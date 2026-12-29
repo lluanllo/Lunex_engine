@@ -9,6 +9,7 @@
 #ifdef VERTEX
 
 layout(location = 0) in vec3 a_Position;
+layout(location = 9) in vec4 a_Color;        // how the wind moves a plant
 layout(location = 6) in ivec4 a_BoneIDs;
 layout(location = 7) in vec4  a_BoneWeights;
 layout(location = 10) in ivec4 a_BoneIDs2;   // influences 4-7
@@ -26,9 +27,10 @@ layout(std140, binding = 6) uniform ShadowDepthData {
 	vec4 u_Tint;
 };
 
+#include "../../shared/nature_wind.glsl"
 #include "../lib/dualquat.glsl"
 mat4 GetSkinMatrix() {
-	if (u_Skinned == 0) return mat4(1.0);
+	if (u_Skinned != 1) return mat4(1.0);   // 2: a plant in the wind, whose record is u_Bones[0]
 	if (dot(a_BoneWeights, vec4(1.0)) + dot(a_BoneWeights2, vec4(1.0)) <= 0.0) return mat4(1.0);   // unweighted: rigid
 	if (IsDualQuat(u_Bones[a_BoneIDs.x])) {   // Preserve Volume
 		DualBlend o = DualStart();
@@ -43,7 +45,9 @@ mat4 GetSkinMatrix() {
 }
 
 void main() {
-	gl_Position = u_LightVP * u_Model * (GetSkinMatrix() * vec4(a_Position, 1.0));
+	vec4 world = u_Model * (GetSkinMatrix() * vec4(a_Position, 1.0));
+	if (u_Skinned == 2) world.xyz += PlantWind(u_Bones[0][0], world.xyz, u_Model[3].xyz, length(u_Model[1].xyz), a_Color);
+	gl_Position = u_LightVP * world;
 }
 
 #elif defined(FRAGMENT)

@@ -30,6 +30,7 @@ namespace Lunex {
 			glm::vec3 Position{ 0.0f }, Previous{ 0.0f }, Velocity{ 0.0f };
 			float InvMass = 1.0f;
 			glm::vec3 PinLocal{ 0.0f };   // pinned particles: position in the space of the pin target
+			float Hold = 0.0f;            // of a pin group, below 1: how strongly it is drawn to PinLocal
 		};
 		struct Edge { uint32_t A = 0, B = 0; float Rest = 0.0f; bool Broken = false; };
 
@@ -48,7 +49,7 @@ namespace Lunex {
 		bool IndicesDirty = false;
 
 		// What a hand holds of it (ClothSystem::Hold): like pinned ones, to a point of the world
-		struct Held { uint32_t Particle = 0; glm::vec3 Offset{ 0.0f }; float InvMass = 1.0f; };
+		struct Held { uint32_t Particle = 0; glm::vec3 Offset{ 0.0f }; float InvMass = 1.0f; glm::vec3 Pin{ 0.0f }; };
 		std::vector<Held> Hand;
 		glm::vec3 HandAt{ 0.0f }, HandGoal{ 0.0f };
 	};

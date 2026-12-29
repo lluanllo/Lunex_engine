@@ -64,7 +64,7 @@ namespace Lunex::Nature {
 		part.Id = FreeId(*this);
 		part.On = Find(on) ? on : 0;
 		part.Name = name.empty() ? KindName(kind) : name;
-		if (part.On) part.Set(P::Place, Find(on)->Is == Kind::Rock || Find(on)->Is == Kind::Crystal ? Place::Surface : Place::Along);
+		if (part.On) part.Set(P::Place, Find(on)->Is == Kind::Rock || Find(on)->Is == Kind::Crystal || Find(on)->Is == Kind::Model ? Place::Surface : Place::Along);
 		Parts.push_back(std::move(part));
 		return Parts.back();
 	}
@@ -143,6 +143,7 @@ namespace Lunex::Nature {
 			for (const glm::vec3& c : p.Colors) Colour(out, c);
 			out << YAML::EndSeq;
 			if (!p.Scan.empty()) out << YAML::Key << "Scan" << YAML::Value << p.Scan;
+			if (!p.Mesh.empty()) out << YAML::Key << "Mesh" << YAML::Value << p.Mesh;
 			if (!p.Material.empty()) out << YAML::Key << "Material" << YAML::Value << p.Material;
 			out << YAML::EndMap;
 		}
@@ -170,6 +171,7 @@ namespace Lunex::Nature {
 			p.Name = one["Name"].as<std::string>(p.Name);
 			p.Hidden = one["Hidden"].as<bool>(false);
 			p.Scan = one["Scan"].as<std::string>("");
+			p.Mesh = one["Mesh"].as<std::string>("");
 			p.Material = one["Material"].as<std::string>("");
 			if (const YAML::Node values = one["Values"]; values && values.IsMap()) for (const auto& v : values)
 				if (const ParamInfo* info = FindParam(v.first.as<std::string>("")))

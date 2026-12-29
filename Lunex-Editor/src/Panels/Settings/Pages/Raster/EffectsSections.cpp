@@ -97,6 +97,9 @@ namespace Lunex::RasterSections {
 				PropertyCheckbox("Enable Contact Shadows", ppConfig.EnableContactShadows,
 					"Small sun shadows the shadow map is too coarse for: objects resting on the floor, creases, small details");
 				if (ppConfig.EnableContactShadows) {
+					PropertySlider("Strength##ContactShadows", ppConfig.ContactShadowStrength, 0.0f, 1.0f, "%.2f", "How dark they get");
+					PropertyCheckbox("Thin Things Are Thin", ppConfig.ContactShadowThin,
+						"Leaves, grass and wires cast as wide as they are seen. Off: everything is as thick as Thickness says, darker but with patches around thin things");
 					PropertySlider("Length##ContactShadows", ppConfig.ContactShadowLength, 0.02f, 2.0f, "%.2f", "How far towards the sun each point looks for something in front of it (world units)");
 					PropertySlider("Thickness##ContactShadows", ppConfig.ContactShadowThickness, 0.01f, 2.0f, "%.2f", "How thick the surfaces the depth buffer shows are taken to be (world units)");
 				}

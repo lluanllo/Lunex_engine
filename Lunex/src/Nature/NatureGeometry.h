@@ -20,7 +20,9 @@ namespace Lunex::Nature {
 	bool IsRecipe(const std::string& path);
 	// Changes when its file does; 0 without one
 	uint64_t VersionOf(const std::string& path);
-	// Any thread. The last ones made are kept. Null: there is no such file
+	// Opens the 3D models it is made with. Main thread, before a worker asks for its geometry
+	void OpenModelsOf(const std::string& path);
+	// Any thread. The last ones made are kept. Null: there is no such file. Without the models that nobody opened
 	std::shared_ptr<const Geo::GeometrySet> GeometryOf(const std::string& path, int variation, float size, float detail);
 
 	bool IsLook(const std::string& material);

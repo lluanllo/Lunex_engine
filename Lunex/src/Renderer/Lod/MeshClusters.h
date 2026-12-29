@@ -60,7 +60,7 @@ namespace Lunex {
 	};
 
 	// Empty: too small, or its indices are wrong. Seconds for millions of triangles
-	MeshClusters BuildMeshClusters(const LodSource& source);
+	MeshClusters BuildMeshClusters(const LodSource& source, size_t least = kMinClusterMeshTriangles);
 
 	// Whether a view that sees `pixelsPerUnit` pixels in a unit at distance 1 draws the cluster, as the GPU decides it.
 	// `orthographic`: the same size at any distance
@@ -108,5 +108,7 @@ namespace Lunex {
 	// A file of its own: building takes long. False: there is none, or it is of another version
 	bool SaveMeshClusters(const std::filesystem::path& path, const MeshClusters& clusters);
 	bool LoadMeshClusters(const std::filesystem::path& path, MeshClusters& clusters);
+	// Deletes the files of a folder that were written or read the longest ago, until the rest is `most` bytes. How many went
+	size_t TrimMeshClusters(const std::filesystem::path& folder, uint64_t most);
 
 }

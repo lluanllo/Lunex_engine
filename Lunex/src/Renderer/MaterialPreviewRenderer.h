@@ -10,6 +10,9 @@
 #include "Renderer/Texture.h"
 #include <glm/glm.hpp>
 #include <filesystem>
+#include <memory>
+#include <optional>
+#include <vector>
 
 // Forward declarations
 namespace Lunex {
@@ -56,6 +59,15 @@ namespace Lunex {
 		// The caller's own framing: the camera is on +Z at `distance`, looking at the origin
 		void SetView(const glm::mat4& modelTransform, float distance, float nearClip, float farClip);
 		static constexpr float kFieldOfView = 45.0f;
+		// Outdoors (Vulkan): the sky, the sun and the shadows of the scene that is being edited, seen by a camera that goes around
+		struct Stage {
+			glm::mat4 View{ 1.0f };
+			float Near = 0.1f, Far = 1000.0f;
+			Ref<MaterialAsset> Ground;             // null: there is none
+			float GroundHeight = 0.0f, GroundSize = 50.0f;
+			std::shared_ptr<const std::vector<glm::mat4>> Wind;   // as MeshComponent::Wind
+		};
+		void SetStage(std::optional<Stage> stage) { m_Stage = std::move(stage); }
 		// A material for each one the model's submeshes index; empty: the one RenderPreview is given
 		void SetSubmeshMaterials(std::vector<Ref<MaterialAsset>> materials) { m_SubmeshMaterials = std::move(materials); }
 		// The bones of a skinned model (AnimationSampler::SamplePose); empty: as its vertices are
@@ -128,6 +140,8 @@ namespace Lunex {
 		std::vector<Ref<MaterialAsset>> m_SubmeshMaterials;
 		std::vector<glm::mat4> m_Bones;
 		bool m_Wireframe = false;
+		std::optional<Stage> m_Stage;
+		uint32_t m_GroundEntity = 0xFFFFFFFFu;
 
 		// Escena temporal para preview (contiene luces)
 		Ref<Scene> m_PreviewScene;
@@ -136,7 +150,10 @@ namespace Lunex {
 		EditorCamera m_Camera;
 
 		// Iluminación
-		Ref<Light> m_MainLight;
+		static constexpr float kFillLight = 0.5f;
+		Ref<Light> m_MainLight, m_FillLight;
+		Ref<Model> m_StageGround;
+		float m_StageGroundSize = 0.0f;
 		glm::vec3 m_LightColor = glm::vec3(1.0f);
 		float m_LightIntensity = 1.0f;
 

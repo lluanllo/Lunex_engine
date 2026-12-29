@@ -2,6 +2,8 @@
 #include "GameExporter.h"
 
 #include "Scripting/ScriptBuild.h"
+#include "Nature/Looks.h"
+#include "Nature/NatureAsset.h"
 #include "Plugins/PluginManager.h"
 #include "Renderer/Textures/TextureDiskCache.h"
 #include "Resources/Mesh/ModelCache.h"
@@ -513,6 +515,9 @@ namespace Lunex::GameExporter {
 				else if (fs::is_regular_file(path / "scan.yaml", ec)) for (const auto& entry : fs::directory_iterator(path, ec)) if (entry.is_regular_file(ec)) files.Add(engineMount, entry.path());
 			}
 		}
+
+		if (std::any_of(files.Files.begin(), files.Files.end(), [](const fs::path& file) { return Lower(file.extension().string()) == Nature::kAssetExtension; }))
+			AddFolder(files, engineMount, engineDir / Nature::kMossScan, engineDir, false);
 
 		if (profile.IncludeCache) AddCache(files, projectMount, projectDir, profile.KeepImages);   // (after the scan: they point nowhere)
 

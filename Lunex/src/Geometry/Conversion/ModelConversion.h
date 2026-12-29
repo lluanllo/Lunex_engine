@@ -21,6 +21,7 @@
 
 namespace Lunex {
 	class Model;
+	namespace Anim { struct SkinWeights; }
 }
 
 namespace Lunex::Geo::ModelConversion {
@@ -52,7 +53,8 @@ namespace Lunex::Geo::ModelConversion {
 
 	// The triangles of a model as a mesh: points welded by position, "uv_map", "smooth" where the
 	// vertex normals were not the face's, one material slot per submesh (`materials`, may be empty)
-	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials = {});
+	// `groups`: the entity's vertex groups; each becomes a float point attribute with its name
+	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials = {}, const Anim::SkinWeights* groups = nullptr);
 	// The same from triangles that are not a model yet
 	struct Triangles { const Vertex* Vertices = nullptr; size_t VertexCount = 0; const std::vector<uint32_t>* Indices = nullptr; uint32_t Slot = 0; };
 	GeoMesh FromTriangles(const std::vector<Triangles>& parts, const std::vector<std::string>& materials);

@@ -24,6 +24,8 @@ namespace Lunex {
 		static void BeginScene(const OrthographicCamera& camera);
 		static void BeginScene(const Camera& camera, const glm::mat4& transform);
 		static void BeginScene(const EditorCamera& camera);
+		// Until the next BeginScene, no levels of detail (previews)
+		static void DrawWholeMeshes();
 		static void EndScene();
 
 		static void UpdateLights(Scene* scene);
