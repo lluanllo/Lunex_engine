@@ -164,7 +164,8 @@ namespace Lunex::VulkanScene {
 			ClusterView v;
 			v.Orthographic = true;
 			v.MaxPixels = options.ShadowError * sun->Texel[c];
-			SetPlanes(v, sun->ViewProj[c], 4);
+			if ((v.PlaneCount = sun->ReachPlanes[c]) > 0) std::copy_n(sun->Reach[c], v.PlaneCount, v.Planes);
+			else SetPlanes(v, sun->ViewProj[c], 4);
 			const uint32_t view = AddView(v, false);
 			v.MaxPixels = options.FoliageShadowError * sun->Texel[c];
 			AddJobs(lists.Sun[c], data.Casters, lists, view, AddView(v, false));

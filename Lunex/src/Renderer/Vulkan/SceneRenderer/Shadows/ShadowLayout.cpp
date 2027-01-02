@@ -16,6 +16,7 @@ namespace Lunex::VulkanScene {
 
 	namespace {
 		constexpr float kBackDistance = 200.0f;      // casters between the sun and a box
+		constexpr float kFilterTexels = 32.0f;       // as far as raster/lib/sun_shadow.glsl looks around a point (kSunMaxPenumbraTexels, and what it moves it)
 
 		// Box of the light around `corners`, snapped to whole texels of a tile
 		void FitBox(SunShadowFit& fit, int i, const glm::vec3* corners, int count, const glm::vec3& dir) {
@@ -42,12 +43,17 @@ namespace Lunex::VulkanScene {
 			fit.Radius[i] = radius;
 			fit.Texel[i] = 2.0f * radius / size;
 			fit.Depth[i] = depth;
+			if (count != 8) return;
+			glm::vec3 seen[8];
+			std::copy(corners, corners + 8, seen);
+			fit.ReachPlanes[i] = ReachOfShadows(seen, -glm::normalize(dir), kFilterTexels * fit.Texel[i], fit.Reach[i]);
 		}
 
 	}
 
-	bool SunShadowFit::Touches(int i, const glm::vec3& center, float radius) const {
+	bool SunShadowFit::Touches(int i, const glm::vec3& center, float radius, bool sure) const {
 		const glm::vec3 c = glm::vec3(View[i] * glm::vec4(center, 1.0f));
+		for (int p = 0; p < ReachPlanes[i] && sure; p++) if (glm::dot(glm::vec3(Reach[i][p]), center) + Reach[i][p].w < -radius) return false;
 		// Anything along the light's axis can block it (the box reaches back towards the sun)
 		return std::abs(c.x) - radius <= Radius[i] && std::abs(c.y) - radius <= Radius[i] && -c.z - radius <= 2.0f * Radius[i] + kBackDistance;
 	}
@@ -79,6 +85,7 @@ namespace Lunex::VulkanScene {
 				corners[2 * k + 1] = nearP[k] + (farP[k] - nearP[k]) * std::clamp((focus + range) / len, 0.0f, 1.0f);
 			}
 			FitBox(fit, 0, corners, 8, dir);
+			fit.ReachPlanes[0] = 0;   // (what is seen does not end where the slab does)
 			fit.Count = 1;
 			fit.Far = glm::vec4(1e30f);
 			return fit;

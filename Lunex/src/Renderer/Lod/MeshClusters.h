@@ -80,7 +80,8 @@ namespace Lunex {
 		glm::vec3 Eye{ 0.0f };
 		float PixelsPerUnit = 1.0f, MaxPixels = 1.0f;   // at distance 1; the error it may show
 		bool Orthographic = false;
-		glm::vec4 Planes[6]{};                          // inside: dot(xyz, p) + w >= 0
+		static constexpr int kMostPlanes = 12;
+		glm::vec4 Planes[kMostPlanes]{};                // inside: dot(xyz, p) + w >= 0
 		int PlaneCount = 0;
 	};
 

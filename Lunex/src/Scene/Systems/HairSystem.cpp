@@ -3,6 +3,8 @@
 
 #include "Animation/Skin/VertexGroups.h"
 #include "Core/JobSystem/JobSystem.h"
+#include "Physics/BodyOwner.h"
+#include "Physics/Physics.h"
 #include "Nature/Chance.h"
 #include "Nature/Grown.h"
 #include "Nature/NatureAsset.h"
@@ -12,9 +14,12 @@
 #include "Scene/Components.h"
 #include "Scene/DrawnMesh.h"
 #include "Scene/Scene.h"
+#include "Scene/Systems/Cloth/ClothColliders.h"
 #include "Scene/Systems/ClothSystem.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 
 namespace Lunex {
 
@@ -22,6 +27,7 @@ namespace Lunex {
 		// One growth, on a worker
 		struct Growing {
 			Nature::HairStyle Style;
+			Nature::HairPhysics Physics;
 			Nature::HairSkin Skin;
 			Nature::Recipe Of;
 			Nature::HairGrowth Result;
@@ -34,7 +40,7 @@ namespace Lunex {
 				return job;
 			}
 			void Run() {
-				if (!Stop) Result = Nature::GrowHair(Style, Skin, Of, [this] { return Stop.load(std::memory_order_relaxed); });
+				if (!Stop) Result = Nature::GrowHair(Style, Skin, Of, [this] { return Stop.load(std::memory_order_relaxed); }, Physics);
 				Done.store(true, std::memory_order_release);
 				Done.notify_all();
 			}
@@ -72,6 +78,23 @@ namespace Lunex {
 			}
 			return skin;
 		}
+
+		float MeterOf(const glm::mat4& at) {
+			const float size = (glm::length(glm::vec3(at[0])) + glm::length(glm::vec3(at[1])) + glm::length(glm::vec3(at[2]))) / 3.0f;
+			return size > 1e-6f ? 1.0f / size : 1.0f;
+		}
+
+		glm::vec3 FromBt(const btVector3& v) { return { v.x(), v.y(), v.z() }; }
+		btVector3 ToBt(const glm::vec3& v) { return btVector3(v.x, v.y, v.z); }
+
+		struct Around : public btBroadphaseAabbCallback {
+			std::vector<btCollisionObject*> Objects;
+			bool process(const btBroadphaseProxy* proxy) override {
+				auto* object = static_cast<btCollisionObject*>(proxy->m_clientObject);
+				if (object && object->hasContactResponse() && !BodyOwner::IsLooseFirm(object) && !BodyOwner::IsSoft(object)) Objects.push_back(object);
+				return true;
+			}
+		};
 	}
 
 	struct HairRuntime {
@@ -84,7 +107,11 @@ namespace Lunex {
 		std::shared_ptr<Growing> Job;
 		std::shared_ptr<MeshPieces> Posed;     // on a skinned mesh
 		float Meter = 1.0f;
+		int Palette = 1;                       // matrices of the skin, before those of its strands
 		bool Boned = false, Started = false;
+		Nature::HairPhysics Physics;           // what of it makes it grow again
+		std::unique_ptr<Nature::HairChains> Chains;
+		std::vector<glm::mat4> Roots;
 
 		~HairRuntime() { if (Job) Job->Stop = true; }
 	};
@@ -115,7 +142,10 @@ namespace Lunex {
 
 	void HairSystem::OnRuntimePrepare(SceneMode) { Show(true); }
 
-	void HairSystem::OnUpdate(Timestep, SceneMode) {
+	void HairSystem::OnUpdate(Timestep ts, SceneMode mode) {
+		m_Runs = mode != SceneMode::Edit;
+		m_Step = mode == SceneMode::Paused ? 0.0f : std::min(static_cast<float>(ts), 1.0f / 15.0f);
+		m_Time = std::fmod(m_Time + m_Step, 3600.0f);
 		if (m_First) Show(false);
 		Show(m_First);
 		m_First = false;
@@ -133,6 +163,103 @@ namespace Lunex {
 			if (runtime && mesh.MeshModel == runtime->Render) return runtime->Source;
 		}
 		return mesh.MeshModel;
+	}
+
+	bool HairSystem::SkinFor(Entity entity, Nature::HairSkin& skin) {
+		if (!entity || !entity.HasComponent<HairComponent>()) return false;
+		Entity host = entity.GetScene()->GetParent(entity);
+		const Ref<Model> model = SkinOf(host);
+		if (!model) return false;
+		skin = MakeSkin(*model, entity.GetComponent<HairComponent>().Style, host.HasComponent<SkinWeightsComponent>() ? &host.GetComponent<SkinWeightsComponent>() : nullptr, false);
+		skin.Meter = MeterOf(entity.GetScene()->GetWorldTransform(host));
+		return true;
+	}
+
+	// Where the skin takes it, and where its own weight, the air and what it touches do
+	void HairSystem::Pose(entt::entity e, HairComponent& hair, Entity host, const AnimatorComponent* animator, float dt, bool moves) {
+		HairRuntime& rt = *hair.Runtime;
+		auto& mesh = m_Context->Registry->get<MeshComponent>(e);
+		Scene& scene = *m_Context->OwningScene;
+		const glm::mat4 world = scene.GetWorldTransform(Entity{ e, &scene });
+		const Nature::HairRig& rig = rt.Chains->Rig();
+		if (!rt.Posed) rt.Posed = std::make_shared<MeshPieces>();
+		MeshPieces& posed = *rt.Posed;
+
+		// (not SkinPalette: packed ones do not mix with these)
+		std::vector<glm::mat4> palette;
+		palette.reserve(static_cast<size_t>(rt.Palette) + rig.Matrices());
+		if (animator) palette = animator->BoneMatrices;
+		palette.resize(rt.Palette, glm::mat4(1.0f));
+		rt.Roots.resize(rig.Strands.size());
+		for (size_t s = 0; s < rig.Strands.size(); s++) {
+			glm::mat4 at(0.0f);
+			for (int k = 0; k < 8; k++) if (const float weight = rig.Strands[s].Weights[k / 4][k % 4]; weight > 0.0f) at += palette[std::clamp(rig.Strands[s].Bones[k / 4][k % 4], 0, rt.Palette - 1)] * weight;
+			rt.Roots[s] = world * at;
+		}
+		if (!moves) rt.Chains->Reset();
+		else if (dt <= 0.0f && posed.Shown == mesh.MeshModel && !posed.Palette.empty()) return;   // (paused)
+
+		Nature::HairForces forces;
+		forces.Time = m_Time;
+		if (mesh.Wind) forces.Wind = glm::vec3((*mesh.Wind)[0][0]);
+		std::vector<Cloth::Collider> colliders;
+		const float thickness = 0.01f;
+		if (PhysicsWorld* pw = moves && dt > 0.0f ? PhysicsCore::Get().GetWorld() : nullptr) {
+			btDiscreteDynamicsWorld* bullet = pw->GetDynamicsWorld();
+			forces.Gravity = FromBt(bullet->getGravity());
+			if (hair.Physics.Collide) {
+				glm::vec3 low(FLT_MAX), high(-FLT_MAX);
+				for (const glm::vec3& p : rt.Chains->Points()) { low = glm::min(low, p); high = glm::max(high, p); }
+				const glm::vec3 margin(0.1f + 10.0f * dt);
+				Around around;
+				bullet->getBroadphase()->aabbTest(ToBt(low - margin), ToBt(high + margin), around);
+				// (not with what it grows on, nor with the capsule of who wears it)
+				const auto top = [&](Entity of) { while (Entity up = scene.GetParent(of)) of = up; return of; };
+				const Entity wearer = top(host);
+				std::erase_if(around.Objects, [&](btCollisionObject* o) { const entt::entity owner = BodyOwner::Of(o); return m_Context->Registry->valid(owner) && top(Entity{ owner, &scene }) == wearer; });
+				colliders = Cloth::Gather(around.Objects, low - margin, high + margin, thickness);
+			}
+		}
+		if (!colliders.empty()) forces.Collide = [&](const glm::vec3& before, glm::vec3& p) {
+			for (const Cloth::Collider& collider : colliders) {
+				if (collider.Type != Cloth::Collider::Kind::Primitive) {
+					const glm::vec3 move = p - before;
+					const float length = glm::length(move);
+					const glm::vec3 way = length > 1e-6f ? move / length : glm::vec3(0.0f, -1.0f, 0.0f);
+					glm::vec3 point, normal;
+					if (!Cloth::Sweep(collider, before - way * thickness, p + way * thickness, point, normal)) continue;
+					p = point + (glm::dot(normal, way) > 0.0f ? -normal : normal) * thickness;
+					continue;
+				}
+				float distance;
+				btVector3 normal;
+				if (Cloth::PrimitiveDistance(collider.Shape, collider.Inverse * ToBt(p), distance, normal) && distance < thickness) p += FromBt(collider.Transform.getBasis() * normal) * (thickness - distance);
+			}
+		};
+		rt.Chains->Step(hair.Physics, rt.Roots, forces, moves ? dt : 0.0f);
+		const size_t first = palette.size();
+		rt.Chains->Matrices(palette);
+		const glm::mat4 back = glm::inverse(world);
+		for (size_t i = first; i < palette.size(); i++) palette[i] = back * palette[i];
+
+		glm::vec3 low(FLT_MAX), high(-FLT_MAX);
+		for (const glm::vec3& p : rt.Chains->Points()) { low = glm::min(low, p); high = glm::max(high, p); }
+		// (the hairs between the strands and those that are longer: as at rest. No more, or it would be drawn as if it were nearer)
+		glm::vec3 restLow(FLT_MAX), restHigh(-FLT_MAX);
+		for (const glm::vec3& p : rig.Points) { restLow = glm::min(restLow, p); restHigh = glm::max(restHigh, p); }
+		const glm::vec3 beyond = glm::max(glm::max(restLow - hair.Shown->Min, hair.Shown->Max - restHigh), glm::vec3(0.0f));
+		const glm::vec3 margin(std::max({ beyond.x, beyond.y, beyond.z }) / MeterOf(world));
+		const bool same = posed.Shown == mesh.MeshModel && posed.Transform == world && posed.Palette == palette;
+		if (!same) {
+			posed.Shown = mesh.MeshModel;
+			posed.Materials = mesh.GeneratedMaterials;
+			posed.Transform = world;
+			posed.Palette = std::move(palette);
+			posed.Min = low - margin;
+			posed.Max = high + margin;
+			posed.Version++;
+		}
+		mesh.Pieces = rt.Posed;
 	}
 
 	bool HairSystem::Show(bool wait) {
@@ -168,6 +295,8 @@ namespace Lunex {
 				if (rt.Skin != skin.get()) return;   // (its bones are those of another mesh)
 				auto bones = std::move(job->Result.Bones);
 				auto weights = std::move(job->Result.Weights);
+				rt.Chains = job->Result.Rig ? std::make_unique<Nature::HairChains>(job->Result.Rig) : nullptr;
+				rt.Palette = job->Skin.Palette;
 				std::vector<std::pair<uint32_t, Nature::Skin>> surfaces;
 				for (const Nature::Surface& s : job->Result.Made.Surfaces) surfaces.push_back({ s.Part, s.Of });
 				hair.Shown = Nature::Finish(job->Result.Of, std::move(job->Result.Made), hair.Shown.get());
@@ -202,12 +331,15 @@ namespace Lunex {
 			const uint64_t revision = groups && (grouped || boned) ? groups->Revision : 0;
 			const uint64_t file = hair.Style.Is == Nature::HairShape::Nature && !hair.Style.Source.empty() ? Nature::VersionOf(hair.Style.Source) : 0;
 			const glm::mat4 at = scene.GetWorldTransform(host);
-			const float size = (glm::length(glm::vec3(at[0])) + glm::length(glm::vec3(at[1])) + glm::length(glm::vec3(at[2]))) / 3.0f, meter = size > 1e-6f ? 1.0f / size : 1.0f;
-			const bool same = rt.Started && std::abs(meter / rt.Meter - 1.0f) < 0.02f && rt.Style == hair.Style && rt.Material == hair.Material && rt.Skin == skin.get() && (rt.Version == version || deforming) && rt.Groups == revision && rt.File == file && rt.Boned == boned;
+			const float meter = MeterOf(at);
+			// (only these three make it grow again)
+			Nature::HairPhysics physics;
+			if (hair.Physics.On) { physics.On = true; physics.Strands = hair.Physics.Strands; physics.Joints = hair.Physics.Joints; physics.Collide = hair.Physics.Collide; }
+			const bool same = rt.Started && std::abs(meter / rt.Meter - 1.0f) < 0.02f && rt.Style == hair.Style && rt.Physics == physics && rt.Material == hair.Material && rt.Skin == skin.get() && (rt.Version == version || deforming) && rt.Groups == revision && rt.File == file && rt.Boned == boned;
 			if (!same && (!rt.Job || wait)) {   // (one at a time: while a slider moves, the last ones shown are never far behind)
 				if (rt.Job) rt.Job->Stop = true;
 				rt.Job = nullptr;
-				rt.Style = hair.Style; rt.Material = hair.Material; rt.Skin = skin.get(); rt.Version = version; rt.Groups = revision; rt.File = file; rt.Boned = boned; rt.Meter = meter;
+				rt.Physics = physics; rt.Style = hair.Style; rt.Material = hair.Material; rt.Skin = skin.get(); rt.Version = version; rt.Groups = revision; rt.File = file; rt.Boned = boned; rt.Meter = meter;
 				rt.Started = true;
 				Ref<Nature::NatureAsset> plant;
 				if (hair.Style.Is == Nature::HairShape::Nature) {
@@ -219,6 +351,8 @@ namespace Lunex {
 				job->Style = hair.Style;
 				job->Skin = MakeSkin(*skin, hair.Style, groups, boned);
 				job->Skin.Meter = meter;
+				job->Physics = physics;
+				for (const auto& bones : job->Skin.Bones) for (const glm::ivec4& four : bones) job->Skin.Palette = std::max({ job->Skin.Palette, four.x + 1, four.y + 1, four.z + 1, four.w + 1 });
 				job->Of = Nature::HairRecipe(hair.Style, plant ? &plant->Of : nullptr);
 				if (!hair.Material.empty()) for (Nature::Part& part : job->Of.Parts) part.Material = hair.Material;
 				Nature::OpenAll(job->Of);
@@ -237,6 +371,8 @@ namespace Lunex {
 			}
 			// In the pose of the skin
 			const AnimatorComponent* animator = boned ? &host.GetComponent<AnimatorComponent>() : nullptr;
+			if (animator && animator->BoneMatrices.empty()) animator = nullptr;
+			if (rt.Chains && hair.Shown && hair.Shown->Shown && (m_Runs || animator)) { Pose(e, hair, host, animator, m_Step, m_Runs); continue; }
 			if (!animator || animator->BoneMatrices.empty() || !hair.Shown || !hair.Shown->Shown) { mesh.Pieces.reset(); continue; }
 			if (!rt.Posed) rt.Posed = std::make_shared<MeshPieces>();
 			MeshPieces& posed = *rt.Posed;

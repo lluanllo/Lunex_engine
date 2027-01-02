@@ -5,6 +5,7 @@
 #include "Scene/Systems/SoftBodySystem.h"
 
 #include "Editor/WeightPaint/WeightPaintSession.h"
+#include "Editor/HairComb/HairCombSession.h"
 #include "Editor/Commands/EditorActions.h"
 #include "Plugins/PluginManager.h"
 #include "Editor/Commands/EditorConsoleCommands.h"
@@ -652,6 +653,9 @@ namespace Lunex {
 				m_SculptToolbar.OnImGuiRender(SculptSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize, m_Scenes.IsEditing());
 			else if (SculptSession::Get().IsWeightPainting())
 				m_WeightPaintToolbar.OnImGuiRender(WeightPaintSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
+					m_ViewportPanel.GetModeHeaderBottom(), m_Scenes.IsEditing());
+			else if (SculptSession::Get().IsHairCombing())
+				m_HairCombToolbar.OnImGuiRender(HairCombSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
 					m_ViewportPanel.GetModeHeaderBottom(), m_Scenes.IsEditing());
 			else if (!SculptSession::Get().IsScattering()) m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
 				!m_Scenes.IsPlaying() && m_Scenes.Active(), SculptSession::Get().IsPosing() ? 96.0f : 60.0f);

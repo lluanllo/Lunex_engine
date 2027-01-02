@@ -148,7 +148,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 450 | `SequenceCameraSystem` | Play | Cinematic camera, after everything moved |
 | 470 | `DecalSystem` | all | Materials of the decals, and the marks that the game leaves (`Spawn`: they follow what they are on, grow old and go) |
 | 480 | `NetworkSendSystem` | Play, Paused | Sends changed multiplayer state |
-| 460 | `HairSystem` | all | Grows the hair of each `HairComponent` on the mesh of its parent, on a worker, and again when the mesh, its vertex groups or the style change. On a skinned one it goes with its bones |
+| 460 | `HairSystem` | all | Grows the hair of each `HairComponent` on the mesh of its parent, on a worker, and again when the mesh, its vertex groups or the style change. On a skinned one it goes with its bones. With `Physics` its strands are chains that it steps and puts after the bones in the palette of the mesh (`MeshPieces`) |
 | 500 | `AudioSystem` | Play, Simulate, Paused | Sources, listener, reverb, music, and what is heard of fire, blasts and water without any source (`NatureSounds`) |
 | 1000 | `SceneRenderSystem` | all | Rendering, see [Rendering guide](RENDERING_GUIDE.md) |
 
@@ -165,7 +165,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `MeshComponents.h` | `MeshComponent` (model), `MaterialComponent`, `TextureComponent` (**deprecated**, kept for old scenes) |
 | `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
 | `NatureComponents.h` | `NatureComponent` (`Recipe`, `Variation`, `Wind`: times what the air moves it, 0 still): owns the model of the entity's `MeshComponent`. A `MeshCollider3DComponent` of that entity uses its trunks and rocks, never its leaves |
-| `HairComponent.h` | `HairComponent` (`Style`: strands, cards, models or nature; `Material`, `Wind`): on a child of the entity with the mesh, one for each kind of hair. "Add > Hair" makes the child. Density and length may follow a vertex group |
+| `HairComponent.h` | `HairComponent` (`Style`: strands, cards, models or nature, and its `Groom` when it was combed by hand (`Nature/HairGuides.h`, saved as text); `Material`, `Wind`, `Physics` (`Nature/HairChains.h`: off by default)): on a child of the entity with the mesh, one for each kind of hair. "Add > Hair" makes the child. Density and length may follow a vertex group |
 | `CableComponent.h` | `CableComponent` |
 | `PhysicsComponents.h` | `Rigidbody2DComponent`, `BoxCollider2DComponent`, `CircleCollider2DComponent`, `Rigidbody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, `CylinderCollider3DComponent`, `ConeCollider3DComponent`, `MeshCollider3DComponent`, `CharacterController3DComponent`, `JointComponent`, `ClothComponent`, `RagdollComponent` |
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |

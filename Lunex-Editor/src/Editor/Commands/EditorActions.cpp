@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "Editor/Sculpt/SculptSession.h"
 #include "EditorActions.h"
+#include "Core/Input.h"
 
 #include "Editor/Scene/SceneSession.h"
 #include "Editor/Project/ProjectController.h"
@@ -196,7 +197,11 @@ namespace Lunex::EditorActions {
 				view(("View.Save" + n).c_str(), ("Save this view as number " + n).c_str(), { { key, Ctrl } }, [t, i](Scene&) { t.Views.Save(i, t.Camera); });
 			}
 			view("View.FrameSelected", "Frame the selected entity", { { Key::F }, { Key::KPDecimal } },
-				[t](Scene& scene) { ViewportNavigation::Frame(t.Camera, scene, t.Selection.GetActive()); });
+				[t](Scene& scene) {
+					// (in Hair Comb mode F and the mouse size the brush)
+					if (SculptSession::Get().IsHairCombing() && Input::IsKeyPressed(Key::F)) return;
+					ViewportNavigation::Frame(t.Camera, scene, t.Selection.GetActive());
+				});
 			view("View.Camera", "Look through the selected camera (else the scene's primary camera)", { { Key::KP0 } },
 				[t](Scene& scene) { ViewportNavigation::LookThroughCamera(t.Camera, scene, t.Selection.GetActive()); });
 			view("View.CameraToView", "Move the selected camera (else the primary one) to the view", { { Key::KP0, Ctrl | Alt } },

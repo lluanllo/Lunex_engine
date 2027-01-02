@@ -3,11 +3,15 @@
 
 #include "RHI/RHI.h"
 #include "Core/JobSystem/JobSystem.h"
+#include "Renderer/Lod/ClusterCache.h"
 #include "Renderer/Lod/MeshLodSource.h"
+#include "Renderer/Lod/MeshVoxels.h"
+#include "Renderer/RenderOptions.h"
 #include "Renderer/Shadows/ShadowLod.h"
 #include "Renderer/Quality.h"
 
 #include <atomic>
+#include <numeric>
 
 namespace Lunex {
 
@@ -15,6 +19,22 @@ namespace Lunex {
 		constexpr size_t kMinJobTriangles = 2000;   // smaller ones without their own levels stay whole
 		constexpr int kLodUploadsPerFrame = 4;
 		int s_LodUploads = 0;
+		constexpr size_t kVoxelUploadsPerFrame = 400'000;   // triangles, after the first level
+		size_t s_VoxelUploads = 0;
+
+		BufferLayout VertexLayout() {
+			return {
+				{ ShaderDataType::Float3, "a_Position" },
+				{ ShaderDataType::Float3, "a_Normal" },
+				{ ShaderDataType::Float2, "a_TexCoords" },
+				{ ShaderDataType::Float3, "a_Tangent" },
+				{ ShaderDataType::Float3, "a_Bitangent" },
+				{ ShaderDataType::Int,    "a_EntityID" },
+				// Locations 6 and 7 are the bones (SetBoneData)
+				BufferElement(ShaderDataType::Float2, "a_TexCoords1").At(8),
+				{ ShaderDataType::Float4, "a_Color" }
+			};
+		}
 	}
 
 	struct Mesh::LodJob {
@@ -22,16 +42,27 @@ namespace Lunex {
 		std::atomic<bool> Done = false;
 	};
 
+	// The voxels of foliage as loose triangles (VoxelTriangles). Their levels come after those of triangles: kMaxMeshLods + i
+	struct Mesh::VoxelSet {
+		struct Made { Ref<VertexArray> Array; Ref<VertexBuffer> Vertices; uint32_t Count = 0; };
+		std::vector<VoxelBrick> Bricks;
+		std::vector<MeshVoxel> Voxels;
+		std::vector<VoxelLevel> Levels;
+		std::vector<Made> Triangles;
+		std::atomic<bool> Done = false;
+	};
+
 	LodView LodView::ForCamera(const glm::mat4& projection, const glm::vec3& eye, float height) {
 		const float detail = Quality::Get().Detail;
-		return { eye, std::abs(projection[1][1]) * height * 0.5f, detail > 0.0f && height > 0.0f ? 1.0f / detail : 0.0f, projection[3][3] != 0.0f };
+		return { eye, std::abs(projection[1][1]) * height * 0.5f, detail > 0.0f && height > 0.0f ? 1.0f / detail : 0.0f, projection[3][3] != 0.0f, RenderOptions::Get().VoxelError };
 	}
 
 	LodView LodView::ForShadow(const glm::vec3& eye, float pixelsPerUnit, bool flat) {
-		return { eye, pixelsPerUnit, Quality::Get().Detail > 0.0f ? 1.5f : 0.0f, flat };
+		const RenderOptions& options = RenderOptions::Get();
+		return { eye, pixelsPerUnit, Quality::Get().Detail > 0.0f ? 1.5f : 0.0f, flat, options.FoliageShadowError / 1.5f };
 	}
 
-	void Mesh::NewFrame() { s_LodUploads = 0; }
+	void Mesh::NewFrame() { s_LodUploads = 0; s_VoxelUploads = 0; }
 
 	void Mesh::UploadLevels(const Ref<const MeshLods>& lods) {
 		m_DrawnLods = lods;
@@ -65,14 +96,63 @@ namespace Lunex {
 	}
 
 	int Mesh::LevelFor(const glm::mat4& model, const LodView& view) {
-		if (!(view.MaxPixels > 0.0f) || m_Skinned || m_Dynamic || !m_VertexArray || !MakeLevels()) return -1;
+		if (!(view.MaxPixels > 0.0f) || m_Skinned || m_Dynamic || !m_VertexArray) return -1;
+		const bool levels = MakeLevels();
+		if (!levels && !m_Foliage) return -1;
 		float distance = 1.0f;
 		if (!view.Flat) {
 			glm::vec3 lo, hi;
 			TransformAABB(model, m_AABBMin, m_AABBMax, lo, hi);
 			distance = glm::length((lo + hi) * 0.5f - view.Eye) - glm::length(hi - lo) * 0.5f;
 		}
-		return ChooseLod(m_DrawnLods->Levels.data(), static_cast<int>(m_DrawnLods->Levels.size()), ModelScale(model), distance, view.PixelsPerUnit, view.MaxPixels);
+		const float scale = ModelScale(model);
+		const int level = levels ? ChooseLod(m_DrawnLods->Levels.data(), static_cast<int>(m_DrawnLods->Levels.size()), scale, distance, view.PixelsPerUnit, view.MaxPixels) : -1;
+		if (const RenderOptions& options = RenderOptions::Get(); m_Foliage && options.VirtualGeometry && options.VoxelFoliage) {
+			// (leaves cut out of an image: what they cover of the screen costs more than their triangles, and their levels lose them)
+			const size_t triangles = (level >= 0 ? m_DrawnLods->Levels[level].Count : m_Indices.size()) / 3, most = m_Foliage->Cover < 0.95f ? triangles * 4 : triangles;
+			if (const int voxels = VoxelLevelFor(scale, distance, view.PixelsPerUnit, view.MaxPixels * view.Foliage, most); voxels >= 0) return voxels;
+		}
+		return level;
+	}
+
+	int Mesh::VoxelLevelFor(float scale, float distance, float pixelsPerUnit, float maxPixels, size_t most) {
+		if (!m_Voxels) {
+			if (!JobSystem::IsInitialized()) return -1;
+			m_Voxels = std::make_shared<VoxelSet>();
+			if (m_Indices.size() / 3 < kMinClusterMeshTriangles) return -1;
+			JobSystem::Get().ScheduleIdle([set = m_Voxels, source = std::make_shared<FoliageSource>(FoliageSourceOf(*this)), file = ClusterFile(ContentHash(*this)),
+				least = static_cast<size_t>(RenderOptions::Get().ClusterMinTriangles)] {
+				MeshClusters clusters = LoadOrBuildClusters(source->Mesh.Positions.size(), file, [&] { return BuildVoxelClusters(*source, least); });
+				set->Levels = LevelsOfVoxels(clusters);
+				set->Triangles.resize(set->Levels.size());
+				set->Bricks = std::move(clusters.Bricks);
+				set->Voxels = std::move(clusters.Voxels);
+				set->Done.store(true, std::memory_order_release);
+			});
+			return -1;
+		}
+		if (!m_Voxels->Done.load(std::memory_order_acquire) || !(distance > 0.0f)) return -1;
+		for (size_t i = m_Voxels->Levels.size(); i-- > 0;) {
+			const VoxelLevel& level = m_Voxels->Levels[i];
+			if (level.Error * scale * pixelsPerUnit > maxPixels * distance) continue;
+			if (level.Voxels >= most) return -1;   // (the finer ones have more)
+			VoxelSet::Made& made = m_Voxels->Triangles[i];
+			if (!made.Array) {
+				if (s_VoxelUploads && s_VoxelUploads + level.Voxels > kVoxelUploadsPerFrame) return -1;
+				s_VoxelUploads += level.Voxels;
+				std::vector<Vertex> vertices = VoxelTriangles(m_Voxels->Bricks, m_Voxels->Voxels, level);
+				std::vector<uint32_t> indices(vertices.size());
+				std::iota(indices.begin(), indices.end(), 0u);
+				made.Count = static_cast<uint32_t>(indices.size());
+				made.Vertices = VertexBuffer::Create(reinterpret_cast<float*>(vertices.data()), static_cast<uint32_t>(vertices.size() * sizeof(Vertex)));
+				made.Vertices->SetLayout(VertexLayout());
+				made.Array = VertexArray::Create();
+				made.Array->AddVertexBuffer(made.Vertices);
+				made.Array->SetIndexBuffer(IndexBuffer::Create(indices.data(), made.Count));
+			}
+			return kMaxMeshLods + static_cast<int>(i);
+		}
+		return -1;
 	}
 
 	uint64_t Mesh::NextUniqueID() {
@@ -111,20 +191,7 @@ namespace Lunex {
 		m_VertexArray = VertexArray::Create();
 
 		m_VertexBuffer = VertexBuffer::Create((float*)m_Vertices.data(), (uint32_t)(m_Vertices.size() * sizeof(Vertex)));
-
-		BufferLayout layout = {
-			{ ShaderDataType::Float3, "a_Position" },
-			{ ShaderDataType::Float3, "a_Normal" },
-			{ ShaderDataType::Float2, "a_TexCoords" },
-			{ ShaderDataType::Float3, "a_Tangent" },
-			{ ShaderDataType::Float3, "a_Bitangent" },
-			{ ShaderDataType::Int,    "a_EntityID" },
-			// Locations 6 and 7 are the bones (SetBoneData)
-			BufferElement(ShaderDataType::Float2, "a_TexCoords1").At(8),
-			{ ShaderDataType::Float4, "a_Color" }
-		};
-
-		m_VertexBuffer->SetLayout(layout);
+		m_VertexBuffer->SetLayout(VertexLayout());
 		m_VertexArray->AddVertexBuffer(m_VertexBuffer);
 
 		m_IndexBuffer = IndexBuffer::Create(m_Indices.data(), (uint32_t)m_Indices.size());
@@ -219,7 +286,12 @@ namespace Lunex {
 
 	uint32_t Mesh::DrawGeometry(int level) {
 		uint32_t first = 0, count = static_cast<uint32_t>(m_Indices.size());
-		if (level >= 0 && m_LodArray) {
+		if (level >= kMaxMeshLods && m_Voxels && static_cast<size_t>(level - kMaxMeshLods) < m_Voxels->Triangles.size()) {
+			const VoxelSet::Made& made = m_Voxels->Triangles[level - kMaxMeshLods];
+			count = made.Count;
+			made.Array->Bind();
+		}
+		else if (level >= 0 && level < kMaxMeshLods && m_LodArray) {
 			const MeshLods::Level& l = m_DrawnLods->Levels[level];
 			first = l.First;
 			count = l.Count;

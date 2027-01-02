@@ -71,7 +71,7 @@ namespace Lunex::VulkanScene {
 	private:
 		// = cluster_cull.comp
 		struct Job { VkDeviceAddress Clusters = 0; uint32_t First = 0, Capacity = 0, FirstAgain = 0, View = 0, Pad[2] = {}; };
-		struct View { glm::vec4 Planes[6]; glm::vec4 Eye; glm::ivec4 Info; };
+		struct View { glm::vec4 Planes[ClusterView::kMostPlanes]; glm::vec4 Eye; glm::ivec4 Info; };
 		struct Chunk { uint32_t Slot, First, Count, Job; };
 		struct Look { glm::mat4 View, Proj; glm::ivec4 Size; glm::uvec4 Levels[4]; glm::vec4 Info; };
 

@@ -57,7 +57,7 @@ namespace Lunex::PathTrace::Stages {
 
 		// Structure of a mesh that is not skinned and does not move, built from its refined triangles when that is worth it
 		void BuildStill(VkCommandBuffer cmd, TracerState& r, const PathTracerConfig& cfg, const PathTraceItem& item, Blas& blas, VulkanPathTracer::Statistics& stats) {
-			if (cfg.RefineSlivers && item.Source && !item.Source->IsStrands() && !item.Glows && !blas.Refined) {
+			if (cfg.RefineSlivers && item.Source && !item.Voxels && !item.Source->IsStrands() && !item.Glows && !blas.Refined) {
 				std::vector<Vertex> rv;
 				std::vector<uint32_t> ri;
 				if (RefineSlivers(*item.Source, rv, ri)) {
@@ -104,7 +104,7 @@ namespace Lunex::PathTrace::Stages {
 			builtTriangles += triangles;
 			Blas& blas = r.Structures.MeshBlas(keyOf(item.Lod));
 			blas.FirstUsed = r.Tick;
-			blas.Mesh = item.MeshKey;
+			blas.Mesh = item.Of;
 			if (item.Lod < 0) BuildStill(fc.Cmd, r, fc.Cfg, item, blas, fc.Stats);
 			else r.Structures.BuildMesh(fc.Cmd, blas, item.Vertices, item.LodIndices, item.VertexCount, item.Lods[item.Lod].Count, false, false, item.Lods[item.Lod].First);
 			fresh.push_back(&blas);
@@ -123,7 +123,7 @@ namespace Lunex::PathTrace::Stages {
 			}
 			Blas* blas = &r.Structures.MeshBlas(key);
 			blas->LastUsed = r.Tick;
-			blas->Mesh = item.MeshKey;
+			blas->Mesh = item.Of;
 			if (blas->FirstUsed == 0) blas->FirstUsed = r.Tick;
 			if (item.Dynamic) {
 				if (!blas->AS || blas->Version != item.Version) {
@@ -133,7 +133,7 @@ namespace Lunex::PathTrace::Stages {
 				}
 			}
 			else if (!blas->AS) {
-				if (builtTriangles > kLoadTriangles) return nullptr;
+				if (builtTriangles > kLoadTriangles && !item.Voxels) return nullptr;   // (what they replace was there: few and small, never late)
 				builtTriangles += item.IndexCount / 3;
 				BuildStill(fc.Cmd, r, fc.Cfg, item, *blas, fc.Stats);
 				fresh.push_back(blas);
@@ -244,7 +244,7 @@ namespace Lunex::PathTrace::Stages {
 		if (item.Dynamic || item.Skinned || item.IndexCount < 3 || item.VertexCount < 3) return;
 		Blas& blas = r.Structures.MeshBlas(StructureKey(item));
 		blas.LastUsed = r.Tick;
-		blas.Mesh = item.MeshKey;
+		blas.Mesh = item.Of;
 		if (blas.FirstUsed == 0) blas.FirstUsed = r.Tick;
 		if (blas.AS) return;
 		BuildStill(cmd, r, cfg, item, blas, stats);
@@ -292,7 +292,7 @@ namespace Lunex::PathTrace::Stages {
 			const PathTraceItem& item = items[i];
 			if (item.IndexCount < 3 || item.VertexCount < 3) continue;
 			SkinnedMesh* skin = itemSkin[i];
-			const bool micromap = !skin && cfg.OpacityMicromaps && Ext.CmdBuildMicromaps && item.Graph && item.Graph->AlphaByUV && !item.Graph->Transmissive && !item.Graph->UsesTime && item.Source && !item.Dynamic;
+			const bool micromap = !skin && cfg.OpacityMicromaps && Ext.CmdBuildMicromaps && item.Graph && item.Graph->AlphaByUV && !item.Voxels && !item.Graph->Transmissive && !item.Graph->UsesTime && item.Source && !item.Dynamic;
 			TracedMesh traced{ skin ? &skin->Bvh : nullptr, skin ? skin->Lod : -1 };
 			if (!skin && item.LodCount > 0 && !micromap) traced = LevelStructure(fc, item, builtTriangles, scene.Fresh);
 			else if (!skin) traced.Structure = MeshStructure(fc, item, micromap, builtTriangles, scene.Fresh);
@@ -303,7 +303,7 @@ namespace Lunex::PathTrace::Stages {
 			GPUInstance g{};
 			g.Model = item.Model;
 			g.ModelInv = glm::inverse(item.Model);
-			const uint64_t idBase = (static_cast<uint64_t>(static_cast<uint32_t>(item.Entity)) << 32) ^ (static_cast<uint64_t>(item.SubKey) << 20) ^ item.MeshKey;
+			const uint64_t idBase = (static_cast<uint64_t>(static_cast<uint32_t>(item.Entity)) << 32) ^ (static_cast<uint64_t>(item.SubKey) << 20) ^ item.Of;
 			// (only the particles of a system repeat it)
 			const uint64_t id = idBase * 31 + (item.SubKey >= kParticleSubKey ? repeats[idBase]++ : 0);
 			g.Identity = static_cast<float>(1 + (Hash(kHashSeed, id) % 8000000ull));   // exact in a float
@@ -336,6 +336,8 @@ namespace Lunex::PathTrace::Stages {
 					scene.Bake.Instance = static_cast<uint32_t>(scene.Instances.size());
 				}
 			}
+
+			if (item.Voxels) opaque = !item.Graph || !item.Graph->Transmissive;
 
 			state = Hash(state, item.Model);
 			state = Hash(state, g.Pad);

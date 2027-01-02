@@ -3,10 +3,12 @@
 #include "UI/Controls/ValueSlider.h"
 #include "UI/Controls/ContextMenu.h"
 
+#include "Editor/HairComb/HairCombSession.h"
 #include "Editor/Pose/PoseSession.h"
 #include "Editor/Sculpt/SculptSession.h"
 #include "Editor/WeightPaint/WeightPaintSession.h"
 #include "Viewport/ArmatureEditTool.h"
+#include "Viewport/HairCombToolbar.h"
 #include "Viewport/ScatterTool.h"
 #include "Scene/Components.h"
 
@@ -35,6 +37,7 @@ namespace Lunex {
 			{ "Weight Paint", "", "Select a skinned model to paint its weights", IM_COL32(120, 210, 90, 255) },
 			{ "Edit Armature", "", "Select a model with an Armature (add one in the inspector)", IM_COL32(255, 170, 60, 255) },
 			{ "Scatter Brush", "", "", IM_COL32(120, 230, 170, 255) },
+			{ "Hair Comb", "", "Select hair that grows on a mesh to comb it", IM_COL32(215, 160, 100, 255) },
 		};
 		static_assert(sizeof(kModes) / sizeof(kModes[0]) == static_cast<size_t>(InteractionMode::Count));
 
@@ -121,6 +124,12 @@ namespace Lunex {
 					for (int i = 0; i < 4; i++) dl->AddNgonFilled(ImVec2(c.x + at[i].x * r, c.y + at[i].y * r), size[i] * s, line, 5 + i % 2);
 					break;
 				}
+				case InteractionMode::HairComb: {   // a comb
+					const float r = s * 0.44f;
+					dl->AddRectFilled(ImVec2(c.x - r, c.y - r * 0.6f), ImVec2(c.x + r, c.y - r * 0.15f), line, 2.0f);
+					for (int k = -3; k <= 3; k++) dl->AddLine(ImVec2(c.x + k * r * 0.3f, c.y - r * 0.2f), ImVec2(c.x + k * r * 0.3f, c.y + r * 0.7f), line, 1.3f);
+					break;
+				}
 				default: break;
 			}
 		}
@@ -189,7 +198,7 @@ namespace Lunex {
 		// Row 1: the mode, and what it works on
 		const InteractionMode mode = session.GetMode();
 		if (ModeButton(mode, enabled)) ImGui::OpenPopup("Mode");
-		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models), Weight Paint (skinned models), Edit Armature or Scatter Brush (paints objects)");
+		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models), Weight Paint (skinned models), Edit Armature, Scatter Brush (paints objects) or Hair Comb (hair on a mesh)");
 		ImVec2 end = ImGui::GetItemRectMax();
 
 		ImGui::BeginDisabled(!enabled);
@@ -221,16 +230,24 @@ namespace Lunex {
 			DrawWeightHeader();
 			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
 		}
+		else if (session.IsHairCombing()) {
+			ImGui::SameLine(0.0f, 10.0f);
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(HairCombToolbar::ToolName(HairCombSession::Get()));
+			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
+		}
 
 		// Row 2: the settings of the brush (Sculpt, like Blender's tool header) or what is posed (Pose)
 		ImVec2 settingsMin(0.0f, 0.0f), settingsMax(0.0f, 0.0f);
-		if (session.IsSculpting() || session.IsPosing() || session.IsWeightPainting() || session.IsScattering()) {
+		if (session.IsSculpting() || session.IsPosing() || session.IsWeightPainting() || session.IsScattering() || session.IsHairCombing()) {
 			settingsMin = ImVec2(origin.x, end.y + kPadding + 6.0f);
 			ImGui::SetCursorScreenPos(ImVec2(settingsMin.x + kPadding, settingsMin.y + kPadding));
 			ImGui::BeginGroup();
 			if (session.IsSculpting()) DrawBrushSettings(session);
 			else if (session.IsWeightPainting()) DrawWeightSettings();
 			else if (session.IsScattering()) scatter.DrawSettings();
+			else if (session.IsHairCombing()) { if (HairCombToolbar::DrawSettings(HairCombSession::Get(), m_WrapX)) session.SetMode(InteractionMode::Object, active); }
 			else DrawPoseInfo(active);
 			ImGui::EndGroup();
 			settingsMax = ImVec2(ImGui::GetItemRectMax().x + kPadding, ImGui::GetItemRectMax().y + kPadding);

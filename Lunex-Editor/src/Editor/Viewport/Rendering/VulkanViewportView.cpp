@@ -1,5 +1,7 @@
 #include "stpch.h"
+#include "Editor/HairComb/HairCombSession.h"
 #include "Editor/Pose/PoseSession.h"
+#include "Editor/Sculpt/SculptSession.h"
 #include "Editor/WeightPaint/WeightPaintSession.h"
 #include "VulkanViewportView.h"
 
@@ -46,11 +48,12 @@ namespace Lunex {
 
 		void CollectOutlined(VulkanRenderView& view, Scene& scene, const EntitySelection& selection) {
 			// The model being posed shows its bones, not an outline (Blender's pose mode)
-			// (and the one being weight painted shows its weights)
+			// (and the one being weight painted shows its weights, and the hair being combed itself)
 			const Entity posed = PoseSession::Get().GetEntity();
 			const Entity painted = WeightPaintSession::Get().GetEntity();
+			const Entity combed = SculptSession::Get().IsHairCombing() ? HairCombSession::Get().GetEntity() : Entity{};
 			for (Entity entity : SelectedWithDescendants(scene, selection, kMaxOutlined))
-				if (entity != posed && entity != painted)
+				if (entity != posed && entity != painted && entity != combed)
 					view.Selected.push_back(static_cast<int>(static_cast<uint32_t>(entity)));
 		}
 	}

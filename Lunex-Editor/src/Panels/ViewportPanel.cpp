@@ -23,6 +23,7 @@
 #include "../Editor/Sculpt/SculptSession.h"
 #include "../Editor/Pose/PoseSession.h"
 #include "../Editor/WeightPaint/WeightPaintSession.h"
+#include "../Editor/HairComb/HairCombSession.h"
 #include "../Viewport/CameraPreviewOverlay.h"
 #include "../UI/UICore.h"
 #include "../UI/UIComponents.h"
@@ -116,6 +117,12 @@ namespace Lunex {
 				m_WeightPaint.Update(weights, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
 			}
 			else m_WeightPaint.Cancel(WeightPaintSession::Get());
+			if (sculpt.IsHairCombing()) {
+				HairCombSession& comb = HairCombSession::Get();
+				comb.Update();
+				m_HairComb.Update(comb, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
+			}
+			else m_HairComb.Cancel(HairCombSession::Get());
 			if (sculpt.GetMode() == InteractionMode::EditArmature)
 				m_ArmatureEdit.Update(m_Selection.GetActive(), m_Projection, editing && m_ViewportHovered && !modalThisFrame && !IsOverUI());
 			else m_ArmatureEdit.Cancel();
@@ -207,7 +214,7 @@ namespace Lunex {
 	// ============================================================================
 
 	bool ViewportPanel::IsTransforming() const {
-		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_Scatter.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging() || m_AudioReach.IsDragging() || m_JointTool.IsDragging() || m_CableTool.IsDragging() || m_DecalTool.IsDragging();
+		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_Scatter.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_HairComb.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging() || m_AudioReach.IsDragging() || m_JointTool.IsDragging() || m_CableTool.IsDragging() || m_DecalTool.IsDragging();
 	}
 
 	bool ViewportPanel::IsOverUI() const {

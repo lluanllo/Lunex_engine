@@ -122,7 +122,7 @@ namespace Lunex {
 		if (!g) return;
 		PathTraceItem item;
 		item.Source = &mesh;
-		item.MeshKey = g->Key;
+		item.MeshKey = item.Of = g->Key;
 		item.Vertices = g->Vertices.Handle;
 		item.Indices = g->Indices.Handle;
 		item.VertexCount = static_cast<uint32_t>(g->VertexCount);
@@ -219,6 +219,9 @@ namespace Lunex {
 		SunShadowFit sun;
 		if (sunShadow) {
 			sun = FitSunShadow(view, viewProj, glm::normalize(glm::vec3(data.Lights[data.SunIndex].DirType)), shadows);
+			// (smoke keeps the light of its cells, those out of view too, and a lit particle takes that of its center)
+			const bool lit = std::any_of(data.Emitters.begin(), data.Emitters.end(), [](const ParticleEmitter& e) { return (e.Data.Flags.x & GPUEmitter::kLit) != 0; });
+			if (lit || !data.Gas.empty()) std::fill(std::begin(sun.ReachPlanes), std::end(sun.ReachPlanes), 0);
 			r.EnsureSunShadow(sun.CascadeSize);
 		}
 		r.ReleaseIdleShadows();

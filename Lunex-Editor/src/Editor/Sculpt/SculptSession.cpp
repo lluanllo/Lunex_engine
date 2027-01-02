@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "SculptSession.h"
 
+#include "Editor/HairComb/HairCombSession.h"
 #include "Editor/Pose/PoseSession.h"
 #include "Editor/WeightPaint/WeightPaintSession.h"
 #include "Scene/Components.h"
@@ -84,6 +85,7 @@ namespace Lunex {
 			case InteractionMode::Sculpt: return CanSculpt(entity);
 			case InteractionMode::Pose: return PoseSession::CanPose(entity);
 			case InteractionMode::WeightPaint: return WeightPaintSession::CanPaint(entity);
+			case InteractionMode::HairComb: return HairCombSession::CanComb(entity);
 			case InteractionMode::EditArmature: return entity && entity.HasComponent<ArmatureComponent>() && !entity.GetComponent<ArmatureComponent>().Bones.empty();
 			default: return true;
 		}
@@ -97,6 +99,9 @@ namespace Lunex {
 		WeightPaintSession& weights = WeightPaintSession::Get();
 		if (mode == InteractionMode::WeightPaint) { if (weights.GetEntity() != active) weights.Begin(active); }
 		else if (weights.IsActive()) weights.End();
+		HairCombSession& comb = HairCombSession::Get();
+		if (mode == InteractionMode::HairComb) { if (comb.GetEntity() != active) comb.Begin(active); }
+		else if (comb.IsActive()) comb.End();
 		if (mode == InteractionMode::Sculpt && !StoredShape(active)) KeepShape(active);
 		m_Mode = mode;
 	}
@@ -108,6 +113,7 @@ namespace Lunex {
 		// Pose mode follows the active entity (another rigged model picked in the hierarchy)
 		if (m_Mode == InteractionMode::Pose && PoseSession::Get().GetEntity() != active) PoseSession::Get().Begin(active);
 		if (m_Mode == InteractionMode::WeightPaint && WeightPaintSession::Get().GetEntity() != active) WeightPaintSession::Get().Begin(active);
+		if (m_Mode == InteractionMode::HairComb && HairCombSession::Get().GetEntity() != active) HairCombSession::Get().Begin(active);
 	}
 
 }

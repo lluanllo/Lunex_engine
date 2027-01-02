@@ -8,11 +8,14 @@
  */
 
 #include "Builder.h"
+#include "HairChains.h"
+#include "HairGuides.h"
 
 #include <glm/glm.hpp>
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -49,6 +52,8 @@ namespace Lunex::Nature {
 		float Roughness = 0.45f, Translucent = 0.25f;
 		float Soft = 0.6f;                     // shaded as the skin under it
 		float Sway = 0.25f;                    // how far a wind of 12 m/s takes a tip, in lengths
+		// Combed by hand: in place of Comb and Gravity. Never changed, another one takes its place
+		std::shared_ptr<const HairGroom> Groom;
 		bool operator==(const HairStyle&) const = default;
 	};
 
@@ -61,6 +66,7 @@ namespace Lunex::Nature {
 		// Of a skinned one: its hair goes with its bones
 		std::vector<std::array<glm::ivec4, 2>> Bones;
 		std::vector<std::array<glm::vec4, 2>> Weights;
+		int Palette = 1;                       // how many bones it has: those of the hair come after them
 	};
 
 	struct HairGrowth {
@@ -69,10 +75,17 @@ namespace Lunex::Nature {
 		// By surface and vertex, when the skin has bones
 		std::vector<std::vector<std::array<glm::ivec4, 2>>> Bones;
 		std::vector<std::vector<std::array<glm::vec4, 2>>> Weights;
+		std::shared_ptr<HairRig> Rig;          // null: it does not move on its own
 	};
 
 	// The recipe its materials are made from: that of `plant` for HairShape::Nature. Its scans and models must be open (OpenAll)
 	Recipe HairRecipe(const HairStyle& style, const Recipe* plant);
-	HairGrowth GrowHair(const HairStyle& style, const HairSkin& skin, const Recipe& recipe, const std::function<bool()>& stop = {});
+	// `physics`: with chains that move it (HairChains.h), if it is on
+	HairGrowth GrowHair(const HairStyle& style, const HairSkin& skin, const Recipe& recipe, const std::function<bool()>& stop = {}, const HairPhysics& physics = {});
+
+	// Guides over the skin that say what the style does now, ready to be combed
+	HairGroom MakeGroom(const HairStyle& style, const HairSkin& skin, int guides = 300);
+	// How long the hair of each guide would be if its Length were 1, in the space of the mesh
+	std::vector<float> LengthsOf(const HairGroom& groom, const HairStyle& style, const HairSkin& skin);
 
 }

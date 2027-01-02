@@ -22,14 +22,15 @@ namespace Lunex {
 		Nature::HairStyle Style;
 		std::string Material;        // a .lumat instead of the look above
 		float Wind = 1.0f;           // times what the air moves it (0: still)
+		Nature::HairPhysics Physics; // while the scene runs
 
 		Ref<Nature::Grown> Shown;    // runtime, not saved
 		std::shared_ptr<HairRuntime> Runtime;
 		std::string Trouble;         // runtime: why there is none
 
 		HairComponent() = default;
-		HairComponent(const HairComponent& o) : Style(o.Style), Material(o.Material), Wind(o.Wind) {}
-		HairComponent& operator=(const HairComponent& o) { Style = o.Style; Material = o.Material; Wind = o.Wind; return *this; }
+		HairComponent(const HairComponent& o) : Style(o.Style), Material(o.Material), Wind(o.Wind), Physics(o.Physics) {}
+		HairComponent& operator=(const HairComponent& o) { Style = o.Style; Material = o.Material; Wind = o.Wind; Physics = o.Physics; return *this; }
 	};
 
 // The fields of Style that are saved with their names

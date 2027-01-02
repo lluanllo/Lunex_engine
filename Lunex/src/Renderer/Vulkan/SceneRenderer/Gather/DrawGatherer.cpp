@@ -66,6 +66,9 @@ namespace Lunex::VulkanScene {
 		m_Clusters = m_LodPixels > 0.0f && view.Wireframe != 2 && view.ViewID < kPreviewFirstView && m_Resources.Clusters.IsAvailable();
 	}
 
+	// Hair that moves has fewer hairs and wider ones, that cover the same: a pixel at least
+	static constexpr float kLooseStrands = 2.5f;
+
 	int8_t DrawGatherer::LodOf(const DrawItem& d) const {
 		if (d.Mesh->Lods.Count == 0) return -1;
 		// (orthographic: the same size at any distance)
@@ -74,7 +77,7 @@ namespace Lunex::VulkanScene {
 		// and what turns and flies hides twice the error)
 		if (d.Crowd >= 0 && m_View.Projection[3][3] == 0.0f)
 			distance = std::max(glm::length(glm::vec3(d.Model[3]) - m_View.CameraPosition), 0.5f);
-		return static_cast<int8_t>(ChooseLod(d.Mesh->Lods.Level, d.Mesh->Lods.Count, ModelScale(d.Model), distance, m_PixelsPerUnit, m_LodPixels));
+		return static_cast<int8_t>(ChooseLod(d.Mesh->Lods.Level, d.Mesh->Lods.Count, ModelScale(d.Model), distance, m_PixelsPerUnit, m_LodPixels * (d.LooseStrands ? kLooseStrands : 1.0f)));
 	}
 
 	void DrawGatherer::NoteTextures(const Ref<MaterialAsset>& asset, const GPUMesh& g, const DrawItem& d, const glm::vec3& mn, const glm::vec3& mx) {
@@ -199,7 +202,15 @@ namespace Lunex::VulkanScene {
 
 	void DrawGatherer::AddTraced(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount, const GraphBinding& gb, int material) {
 		auto it = m_ClassicTextures.find(material);
-		m_Data.Traced.push_back(MakeTraceItem(mesh, g, d, subKey, boneCount, gb, material, m_Data, it != m_ClassicTextures.end() ? &it->second : nullptr));
+		// Foliage that is far: its voxels, when they are less work than its levels
+		const RayVoxels::Made* voxels = nullptr;
+		if (const RenderOptions& options = RenderOptions::Get(); g.Rays && options.VirtualGeometry && options.VoxelFoliage && !d.Skinned) {
+			const float distance = m_View.Projection[3][3] != 0.0f ? 1.0f : glm::length(d.BoundsCenter - m_View.CameraPosition) - d.BoundsRadius;
+			const bool holes = gb.Compiled && gb.Compiled->AlphaByUV;   // (each hit of those asks the material; and they have no levels)
+			const size_t most = holes ? size_t{ g.IndexCount } / 3 * 6 : (d.Lod >= 0 ? g.Lods.Level[d.Lod].Count : g.IndexCount) / 3;
+			voxels = m_Resources.Meshes.RayLevel(g, ModelScale(d.Model), distance, m_PixelsPerUnit, m_LodPixels * options.VoxelError, most);
+		}
+		m_Data.Traced.push_back(MakeTraceItem(mesh, g, d, subKey, boneCount, gb, material, m_Data, it != m_ClassicTextures.end() ? &it->second : nullptr, voxels));
 	}
 
 	void DrawGatherer::AddCasterWithHoles(DrawItem d, const GraphBinding& gb) {
@@ -309,6 +320,8 @@ namespace Lunex::VulkanScene {
 			d.Clusters = DrawsClusters(*g) && !d.Skinned;
 			glm::vec3 mn, mx;
 			Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+			d.LooseStrands = drawn.Pieces && mesh->IsStrands();
+			d.BoundsAtRest = d.Skinned && !drawn.Pieces;
 			if (drawn.Pieces) { mn = drawn.Pieces->Min; mx = drawn.Pieces->Max; d.PoseVersion = drawn.Pieces->Version; }
 			d.BoundsCenter = (mn + mx) * 0.5f;
 			d.BoundsRadius = glm::length(mx - mn) * 0.5f;

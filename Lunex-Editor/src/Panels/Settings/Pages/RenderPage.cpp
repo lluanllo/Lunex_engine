@@ -56,7 +56,7 @@ namespace Lunex {
 			if (!vulkan) TextWrapped("Only the Vulkan rasterizer draws with these.", TextVariant::Muted);
 
 			const struct { const char* Name; float Detail, Voxel, Shadow, Foliage; } presets[] = {
-				{ "Performance", 2.0f, 2.0f, 3.0f, 8.0f }, { "Balanced", 1.0f, 1.0f, 1.5f, 4.0f }, { "Quality", 0.5f, 0.7f, 1.0f, 2.0f } };
+				{ "Performance", 2.0f, 1.25f, 3.0f, 8.0f }, { "Balanced", 1.0f, 1.0f, 1.5f, 4.0f }, { "Quality", 0.5f, 0.7f, 1.0f, 2.0f } };
 			std::vector<std::string> names;
 			int preset = 3;
 			for (int i = 0; i < 3; i++) {
