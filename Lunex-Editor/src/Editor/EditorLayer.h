@@ -75,6 +75,7 @@
 #include "Panels/OutlinePreferencesPanel.h"
 #include "Viewport/SculptToolbar.h"
 #include "Viewport/WeightPaintToolbar.h"
+#include "Viewport/HairCombToolbar.h"
 
 #include <optional>
 
@@ -181,6 +182,7 @@ namespace Lunex {
 		PluginManagerPanel m_PluginManagerPanel;
 		SculptToolbar m_SculptToolbar;   // Sculpt mode: the brushes where the gizmo settings are
 		WeightPaintToolbar m_WeightPaintToolbar;   // Weight Paint mode: its tools there
+		HairCombToolbar m_HairCombToolbar;         // Hair Comb mode: its tools there
 		AnimationEditorPanel m_AnimationEditorPanel;
 		TimelinePanel m_TimelinePanel;
 		AudioMixerPanel m_AudioMixerPanel;

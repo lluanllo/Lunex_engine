@@ -191,7 +191,7 @@ namespace Lunex {
 		const glm::vec3 middle = glm::vec3(model * glm::vec4(glm::vec3(runs.Bounds), 1.0f));
 		const float reach = runs.Bounds.w * scale, k = v.PixelsPerUnit * scale;
 		int planes = 0;   // that cut the mesh: those its parts are looked at against
-		int cut[6];
+		int cut[ClusterView::kMostPlanes];
 		for (int i = 0; i < v.PlaneCount; i++) {
 			const float side = glm::dot(glm::vec3(v.Planes[i]), middle) + v.Planes[i].w;
 			if (side < -reach) return 0;

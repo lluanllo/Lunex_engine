@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "Editor/HairComb/HairCombSession.h"
+#include "Editor/Sculpt/SculptSession.h"
 #include "Nature/Grown.h"
 #include "Nature/NatureAsset.h"
 #include "Panels/Nature/ScanPicker.h"
@@ -97,13 +99,26 @@ namespace Lunex::Inspectors {
 			ComponentDrawer::DrawSectionHeader("", "Shape");
 			ComponentDrawer::BeginIndent();
 			PropertySlider("Spread", s.Spread, 0.0f, 90.0f, "%.0f deg", "How far from the normal of the skin they start, by chance");
+			// (a combing by hand is in place of these two)
+			const bool byHand = s.Groom != nullptr;
+			ImGui::BeginDisabled(byHand);
 			PropertyVec3("Comb", s.Comb, 0.01f, "Direction it is combed to, in the space of the mesh. Its length is how much");
+			ImGui::EndDisabled();
 			if (s.Is == HairShape::Strands || s.Is == HairShape::Cards) {
+				ImGui::BeginDisabled(byHand);
 				PropertySlider("Gravity", s.Gravity, -1.0f, 2.0f);
+				ImGui::EndDisabled();
 				PropertySlider("Frizz", s.Frizz, 0.0f, 1.0f);
 				PropertySlider("Curl", s.Curl, 0.0f, 0.4f, "%.2f", "Radius of its curls, in lengths");
 				if (s.Curl > 0.0f) PropertySlider("Turns", s.CurlTurns, 0.0f, 20.0f, "%.1f");
 			}
+			if (byHand) ImGui::TextDisabled("Combed by hand");
+			SculptSession& session = SculptSession::Get();
+			if (session.IsHairCombing() && HairCombSession::Get().GetEntity() == entity) {
+				if (ButtonBlock("Back to Object Mode")) session.SetMode(InteractionMode::Object, entity);
+			}
+			else if (HairCombSession::CanComb(entity) && ButtonBlock("Comb", ButtonVariant::Primary)) session.SetMode(InteractionMode::HairComb, entity);
+			if (byHand && ButtonBlock("Forget Combing")) s.Groom.reset();
 			ComponentDrawer::EndIndent();
 
 			if (s.Is == HairShape::Strands || s.Is == HairShape::Cards) {
@@ -116,6 +131,21 @@ namespace Lunex::Inspectors {
 				}
 				ComponentDrawer::EndIndent();
 			}
+
+			ComponentDrawer::DrawSectionHeader("", "Physics");
+			ComponentDrawer::BeginIndent();
+			Nature::HairPhysics& p = c.Physics;
+			PropertyCheckbox("Moves", p.On, "While the scene runs (Play, Simulate) it falls, swings, goes with the wind and stays out of what it touches");
+			if (p.On) {
+				PropertySlider("Stiffness", p.Stiffness, 0.0f, 1.0f, "%.2f", "How much it goes back to the shape it grew or was combed with");
+				PropertySlider("Damping", p.Damping, 0.0f, 1.0f, "%.2f", "How soon it stops swinging");
+				PropertySlider("Weight", p.Gravity, 0.0f, 3.0f, "%.2f", "Times the gravity of the scene. Its shape is already how it hangs: this is what it does when the head turns");
+				PropertySlider("Air", p.Wind, 0.0f, 3.0f, "%.2f", "How much the wind takes it");
+				PropertyCheckbox("Collides", p.Collide, "With the skin it grows on and with the bodies of the scene");
+				PropertyInt("Strands", p.Strands, 0.5f, 1, Nature::kMostHairStrands, "How many are simulated: the rest goes with the nearest ones");
+				PropertyInt("Joints", p.Joints, 0.05f, 2, Nature::kMostHairJoints, "Parts of each one: more bend better");
+			}
+			ComponentDrawer::EndIndent();
 
 			ComponentDrawer::DrawSectionHeader("", "Look");
 			ComponentDrawer::BeginIndent();

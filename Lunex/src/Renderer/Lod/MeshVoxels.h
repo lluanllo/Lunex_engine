@@ -10,6 +10,7 @@
  */
 
 #include "Renderer/Lod/MeshClusters.h"
+#include "Resources/Mesh/VertexData.h"
 
 #include <glm/glm.hpp>
 
@@ -39,5 +40,17 @@ namespace Lunex {
 
 	// Empty: too small, or its indices are wrong. MeshClusters::TriangleClusters says where the bricks begin
 	MeshClusters BuildVoxelClusters(const FoliageSource& source, size_t least = kMinClusterMeshTriangles);
+
+	// ---- The voxels of one size, for what draws the whole mesh at one level: rays, OpenGL ----
+
+	struct VoxelLevel {
+		uint32_t FirstBrick = 0, Bricks = 0;     // MeshClusters::Bricks; their corners are the indices 6 * brick... from FirstIndex
+		uint32_t FirstIndex = 0, Voxels = 0;
+		float Size = 0.0f, Error = 0.0f;         // mesh units
+	};
+	std::vector<VoxelLevel> LevelsOfVoxels(const MeshClusters& clusters);
+	// A level as loose triangles, one for each voxel, turned as the leaf that is in it: as many rays meet them. Three
+	// vertices each, in order. For rays, that want triangles and no holes in them
+	std::vector<Vertex> VoxelTriangles(const std::vector<VoxelBrick>& bricks, const std::vector<MeshVoxel>& voxels, const VoxelLevel& level);
 
 }

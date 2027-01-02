@@ -8,7 +8,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
-#include "Renderer/Lod/MeshClusters.h"
+#include "Renderer/Lod/MeshVoxels.h"
 
 #include <deque>
 #include <memory>
@@ -28,6 +28,15 @@ namespace Lunex::VulkanScene {
 	struct LodLevels {
 		MeshLods::Level Level[kMaxMeshLods];
 		int Count = 0;
+	};
+
+	// The voxels of foliage as rays take them (VoxelTriangles): each level is made when something asks for it
+	struct RayVoxels {
+		struct Made { Buffer Vertices, Indices; uint32_t Count = 0; uint64_t Key = 0; };
+		std::vector<VoxelBrick> Bricks;
+		std::vector<MeshVoxel> Voxels;
+		std::vector<VoxelLevel> Levels;
+		std::vector<Made> Triangles;          // of each level
 	};
 
 	struct GPUMesh {
@@ -58,6 +67,7 @@ namespace Lunex::VulkanScene {
 		VkDeviceAddress ClusterAddress = 0;
 		Buffer Voxels;                                    // foliage: the bricks its coarser clusters are made of, then their voxels
 		VkDeviceAddress BrickAddress = 0, VoxelAddress = 0;
+		std::shared_ptr<RayVoxels> Rays;
 	};
 
 	class GpuMeshCache {
@@ -78,13 +88,16 @@ namespace Lunex::VulkanScene {
 		void SetClusters(bool on, size_t least);
 		// Meshes (by contents) drawn by groups
 		uint32_t CountClustered() const;
+		// The level of its voxels a view may trace, that shows `maxPixels` of error at `distance`; it has to be made of fewer than
+		// `most` triangles. Null: none, or its turn has not come yet (some are made in each frame)
+		const RayVoxels::Made* RayLevel(const GPUMesh& g, float scale, float distance, float pixelsPerUnit, float maxPixels, size_t most);
 		// Uploads a few of the levels of detail the jobs have finished
 		void UploadLods();
 
 	private:
 		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f, UvSize = 0.0f; uint64_t Key = 0; uint32_t Users = 0; Buffer LodIndices; LodLevels Lods;
 			std::shared_ptr<const ClusterRuns> Runs; Buffer Clusters, ClusterIndices; VkDeviceAddress ClusterAddress = 0;
-			Buffer Voxels; VkDeviceAddress BrickAddress = 0, VoxelAddress = 0; };
+			Buffer Voxels; VkDeviceAddress BrickAddress = 0, VoxelAddress = 0; std::shared_ptr<RayVoxels> Rays; };
 		// What the jobs leave for the main thread (theirs too: it outlives the cache while one runs)
 		struct LodResult { uint64_t Share = 0, Key = 0; MeshLods Lods; MeshClusters Clusters; std::shared_ptr<const ClusterRuns> Runs; };
 		struct LodInbox { std::mutex Mutex; std::deque<LodResult> Results; };
@@ -100,6 +113,7 @@ namespace Lunex::VulkanScene {
 		std::shared_ptr<LodInbox> m_LodInbox = std::make_shared<LodInbox>();
 		std::vector<uint64_t> m_Freed;
 		bool m_Added = false;
+		uint32_t m_RayTriangles = 0;          // made for the rays since the last UploadLods
 		bool m_WithClusters = false;
 		size_t m_LeastTriangles = kMinClusterMeshTriangles;
 	};

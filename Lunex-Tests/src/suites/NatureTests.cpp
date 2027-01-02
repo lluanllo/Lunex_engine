@@ -295,6 +295,137 @@ namespace Suite_Nature {
 			Check(std::abs(all.Made.Max.y - 1.25f) < 0.01f && std::abs(all.Made.Min.y + 0.25f) < 0.01f, "hair: as long as asked");
 			Check(Same(all.Made, grow(style).Made), "hair: the same twice");
 			Check(all.Made.Surfaces[0].Far.Levels.size() == 3, "hair: levels");
+			// Combed by hand
+			{
+				HairStyle fine = style;
+				fine.Children = 0; fine.Gravity = 0.4f;
+				auto groom = std::make_shared<HairGroom>(MakeGroom(fine, skin, 200));
+				Check(groom->Guides.size() == 200, "comb: guides");
+				HairGroom back;
+				Check(HairGroom::Decode(groom->Encoded(), back) && back.Guides.size() == 200 && glm::distance(back.Guides[7].Ways[5], groom->Guides[7].Ways[5]) < 1e-3f && std::abs(back.Guides[7].Length - groom->Guides[7].Length) < 1e-3f, "comb: its text");
+				Check(!HairGroom::Decode("12", back) && !HairGroom::Decode(std::string(groom->Encoded()).replace(3, 1, "x"), back) && HairGroom::Decode("", back) && back.Guides.empty(), "comb: a wrong text");
+				const auto tips = [&](const HairStyle& s) {
+					std::vector<glm::vec3> out;
+					const HairGrowth g = grow(s);
+					for (const Vertex& v : g.Made.Surfaces[0].Vertices) if (v.TexCoords1.y == 1.0f && &v - g.Made.Surfaces[0].Vertices.data() < static_cast<ptrdiff_t>(g.Made.Surfaces[0].Near)) out.push_back(v.Position);
+					return out;
+				};
+				const auto apart = [](const std::vector<glm::vec3>& a, const std::vector<glm::vec3>& b) { float sum = 0.0f; for (size_t i = 0; i < std::min(a.size(), b.size()); i++) sum += glm::distance(a[i], b[i]); return a.size() == b.size() && !a.empty() ? sum / a.size() : 99.0f; };
+				const auto before = tips(fine);
+				fine.Groom = groom;
+				const auto taken = tips(fine);
+				Check(apart(before, taken) < 0.03f, "comb: before any brush it is as it was (" + std::to_string(apart(before, taken)) + ")");
+				// Brushed towards x
+				HairStroke stroke;
+				stroke.Lengths = LengthsOf(*groom, fine, skin);
+				stroke.Strength = 1.0f;
+				stroke.Reaches = [](const glm::vec3& p) { return p.y > 1.0f ? 1.0f : 0.0f; };
+				stroke.Moves = [](const glm::vec3&) { return glm::vec3(0.2f, 0.0f, 0.0f); };
+				auto combed = std::make_shared<HairGroom>(*groom);
+				Check(stroke.Lengths.size() == 200 && Brush(*combed, stroke) && Brush(*combed, stroke) && Brush(*combed, stroke), "comb: a stroke");
+				fine.Groom = combed;
+				const auto after = tips(fine);
+				float moved = 0.0f; int top = 0, below = 0;
+				for (size_t i = 0; i < after.size() && i < taken.size(); i++) { if (taken[i].y > 1.1f) { moved += after[i].x - taken[i].x; top++; } below += after[i].y < -0.3f; }
+				Check(after.size() == taken.size() && top > 50 && moved / top > 0.08f, "comb: the hair goes with it (" + std::to_string(top ? moved / top : 0.0f) + ")");
+				stroke.Tool = Comb::Shorten;
+				const float was = combed->Guides[0].Length;
+				stroke.Reaches = [](const glm::vec3&) { return 1.0f; };
+				for (int i = 0; i < 10; i++) Brush(*combed, stroke);
+				Check(combed->Guides[0].Length < was * 0.4f, "comb: cut");
+				for (const Comb tool : { Comb::Smooth, Comb::Puff, Comb::Flatten, Comb::Lengthen }) { stroke.Tool = tool; Brush(*combed, stroke); }
+				bool good = true;
+				for (const HairGuide& g : combed->Guides) for (const glm::vec3& way : g.Ways) good = good && std::abs(glm::length(way) - 1.0f) < 1e-3f && std::isfinite(way.x);
+				Check(good, "comb: all the brushes leave it sound");
+				stroke.Reaches = [](const glm::vec3&) { return 0.0f; };
+				Check(!Brush(*combed, stroke), "comb: a stroke that touches nothing");
+			}
+			// And its physics
+			{
+				HairStyle fine = style;
+				fine.Children = 0; fine.Length = 0.4f; fine.Gravity = 0.5f;
+				HairPhysics physics;
+				physics.On = true; physics.Strands = 40; physics.Joints = 5;
+				const HairGrowth hung = GrowHair(fine, skin, HairRecipe(fine, nullptr), {}, physics);
+				Check(hung.Rig && hung.Rig->Strands.size() == 40 && hung.Rig->Points.size() == 240 && hung.Rig->Skin.size() > 1000, "hair that moves: its strands");
+				const Surface& s = hung.Made.Surfaces[0];
+				bool tied = hung.Bones.size() == 1 && hung.Bones[0].size() == s.Vertices.size() && hung.Weights[0].size() == s.Vertices.size();
+				for (size_t v = 0; tied && v < s.Vertices.size(); v++) {
+					float sum = 0.0f;
+					for (int k = 0; k < 8; k++) { sum += hung.Weights[0][v][k / 4][k % 4]; tied = tied && hung.Bones[0][v][k / 4][k % 4] >= 0 && hung.Bones[0][v][k / 4][k % 4] < 1 + hung.Rig->Matrices(); }
+					tied = tied && std::abs(sum - 1.0f) < 1e-3f;
+				}
+				Check(tied, "hair that moves: all of it goes with something");
+				HairChains chains(hung.Rig);
+				HairForces forces;
+				const auto run = [&](const glm::mat4& at, float seconds) { for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) { forces.Time += 1.0f / 60.0f; chains.Step(physics, std::vector<glm::mat4>(40, at), forces, 1.0f / 60.0f); } };
+				const auto far = [&](const glm::mat4& at) { float most = 0.0f; for (size_t i = 0; i < chains.Points().size(); i++) most = std::max(most, glm::distance(chains.Points()[i], glm::vec3(at * glm::vec4(hung.Rig->Points[i], 1.0f)))); return most; };
+				run(glm::mat4(1.0f), 2.0f);
+				Check(far(glm::mat4(1.0f)) < 0.02f, "hair that moves: still, it is as it grew (" + std::to_string(far(glm::mat4(1.0f))) + ")");
+				std::vector<glm::mat4> matrices;
+				chains.Matrices(matrices);
+				float turned = 0.0f;
+				for (const glm::mat4& m : matrices) for (int c = 0; c < 4; c++) turned = std::max(turned, glm::length(m[c] - glm::mat4(1.0f)[c]));
+				Check(matrices.size() == 200 && turned < 0.15f, "hair that moves: at rest its matrices do nothing (" + std::to_string(turned) + ")");
+				// Whatever happens to it, each part is as long as it was
+				const auto lengths = [&] { float worst = 0.0f; for (size_t i = 0; i + 1 < chains.Points().size(); i++) if (i % 6 != 5) worst = std::max(worst, std::abs(glm::distance(chains.Points()[i], chains.Points()[i + 1]) / glm::distance(hung.Rig->Points[i], hung.Rig->Points[i + 1]) - 1.0f)); return worst; };
+				forces.Wind = { 14.0f, 0.0f, 0.0f };
+				run(glm::mat4(1.0f), 1.5f);
+				float blown = 0.0f;
+				for (size_t i = 5; i < chains.Points().size(); i += 6) blown += (chains.Points()[i].x - hung.Rig->Points[i].x) / 40.0f;
+				Check(blown > 0.04f && lengths() < 1e-3f, "hair that moves: the wind takes it (" + std::to_string(blown) + ")");
+				size_t inside = 0;
+				for (const glm::vec3& p : chains.Points()) inside += std::abs(p.x) < 0.47f && p.y > 0.03f && p.y < 0.97f && std::abs(p.z) < 0.47f;
+				Check(inside < 6, "hair that moves: not through the skin (" + std::to_string(inside) + ")");
+				forces.Wind = glm::vec3(0.0f);
+				// Upside down, a little each frame, it falls to the other side
+				glm::mat4 at(1.0f);
+				for (int i = 0; i < 90; i++) { at = glm::rotate(glm::mat4(1.0f), glm::radians(2.0f * (i + 1)), glm::vec3(0, 0, 1)); run(at, 1.0f / 61.0f); }
+				run(at, 2.0f);
+				Check(far(at) > 0.05f && lengths() < 1e-3f, "hair that moves: upside down it falls (" + std::to_string(far(at)) + ")");
+				// Left alone it gets still, however long each frame takes: what trembles is never sharp
+				const auto trembles = [&](const glm::mat4& tilted, const glm::vec3& gravity, bool even) {
+					HairChains alone(hung.Rig);
+					HairForces quiet;
+					quiet.Gravity = gravity;
+					double changed = 0.0;
+					std::vector<glm::vec3> speeds(hung.Rig->Points.size(), glm::vec3(0.0f));
+					for (int i = 0; i < 480; i++) {
+						const float dt = even ? 1.0f / 120.0f : 0.005f + 0.007f * ((i * 7919) % 97) / 96.0f;
+						const std::vector<glm::vec3> was = alone.Points();
+						alone.Step(physics, std::vector<glm::mat4>(40, tilted), quiet, dt);
+						for (size_t k = 0; k < was.size(); k++) {
+							const glm::vec3 speed = (alone.Points()[k] - was[k]) / dt;
+							if (i >= 360) changed += glm::distance(speed, speeds[k]) / (was.size() * 120.0);
+							speeds[k] = speed;
+						}
+					}
+					return static_cast<float>(changed);   // m/s from one frame to the next
+				};
+				for (const float degrees : { 0.0f, 90.0f, 180.0f }) {
+					const glm::mat4 tilted = glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(0, 0, 1));
+					const float even = trembles(tilted, glm::vec3(0, -9.81f, 0), true), uneven = trembles(tilted, glm::vec3(0, -9.81f, 0), false);
+					printf("  turned %.0f: %.4f m/s, with uneven frames %.4f m/s\n", degrees, even, uneven);
+					Check(even < 0.02f && uneven < 0.02f, "hair that moves: it gets still");
+				}
+				// A host of any size, or its mirror: at rest it is where it grew, and so is what is tied to it
+				HairForces none;
+				none.Gravity = glm::vec3(0.0f);
+				for (const glm::vec3& size : { glm::vec3(10.0f, 0.1f, 10.0f), glm::vec3(-1.0f, 1.0f, 1.0f), glm::vec3(2.0f) }) {
+					const glm::mat4 host = glm::scale(glm::rotate(glm::translate(glm::mat4(1.0f), glm::vec3(3, 1, 2)), 0.7f, glm::vec3(0.6f, 0.8f, 0.0f)), size);
+					HairChains sized(hung.Rig);
+					for (int i = 0; i < 120; i++) sized.Step(physics, std::vector<glm::mat4>(40, host), none, 1.0f / 90.0f);
+					float off = 0.0f, tied_ = 0.0f;
+					for (size_t i = 0; i < sized.Points().size(); i++) off = std::max(off, glm::distance(sized.Points()[i], glm::vec3(host * glm::vec4(hung.Rig->Points[i], 1.0f))));
+					std::vector<glm::mat4> all;
+					sized.Matrices(all);
+					for (const glm::mat4& m : all) tied_ = std::max(tied_, glm::distance(glm::vec3(m * glm::vec4(0.3f, 1.2f, -0.4f, 1.0f)), glm::vec3(host * glm::vec4(0.3f, 1.2f, -0.4f, 1.0f))));
+					Check(off < 0.03f * std::abs(size.x) && tied_ < 0.03f * std::abs(size.x), "hair that moves: on a host of another size (" + std::to_string(off) + ", " + std::to_string(tied_) + ")");
+				}
+				// Taken far away at once it does not cross the scene
+				run(glm::translate(glm::mat4(1.0f), glm::vec3(500.0f)), 1.0f / 61.0f);
+				Check(far(glm::translate(glm::mat4(1.0f), glm::vec3(500.0f))) < 0.01f, "hair that moves: a jump");
+			}
 			// A group: only the top face, and half as long
 			skin.Density.assign(skin.Positions.size(), 0.0f);
 			for (size_t i = 0; i < skin.Positions.size(); i++) if (skin.Normals[i].y > 0.5f) skin.Density[i] = 1.0f;

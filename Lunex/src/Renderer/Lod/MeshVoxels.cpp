@@ -173,6 +173,59 @@ namespace Lunex {
 			}
 			close();
 		}
+
+		glm::vec3 UnpackNormal(uint32_t packed) {
+			const glm::vec2 e = glm::unpackSnorm2x16(packed);
+			glm::vec3 n(e, 1.0f - std::abs(e.x) - std::abs(e.y));
+			if (n.z < 0.0f) { const glm::vec2 turned = (1.0f - glm::abs(glm::vec2(n.y, n.x))) * glm::vec2(n.x >= 0.0f ? 1.0f : -1.0f, n.y >= 0.0f ? 1.0f : -1.0f); n.x = turned.x; n.y = turned.y; }
+			return glm::normalize(n);
+		}
+	}
+
+	std::vector<VoxelLevel> LevelsOfVoxels(const MeshClusters& m) {
+		std::vector<VoxelLevel> levels;
+		for (size_t i = m.TriangleClusters; i < m.Clusters.size(); i++) {
+			const MeshCluster& c = m.Clusters[i];
+			const uint32_t brick = m.Indices[c.FirstIndex] / 4;
+			if (levels.empty() || levels.back().Size != m.Bricks[brick].Size) levels.push_back({ brick, 0, c.FirstIndex, 0, m.Bricks[brick].Size, c.OwnError });
+			levels.back().Bricks += c.IndexCount / 6;
+		}
+		for (VoxelLevel& level : levels) {
+			const size_t end = size_t{ level.FirstBrick } + level.Bricks;
+			level.Voxels = (end < m.Bricks.size() ? m.Bricks[end].First : static_cast<uint32_t>(m.Voxels.size())) - m.Bricks[level.FirstBrick].First;
+		}
+		return levels;
+	}
+
+	std::vector<Vertex> VoxelTriangles(const std::vector<VoxelBrick>& bricks, const std::vector<MeshVoxel>& voxels, const VoxelLevel& level) {
+		// A cube covers 1.5 of its sides on average, a triangle half of its area
+		const float reach = level.Size * std::sqrt(4.0f / std::sqrt(3.0f));   // from its middle to a corner: an area of 3
+		std::vector<Vertex> out;
+		out.reserve(size_t{ level.Voxels } * 3);
+		for (size_t b = level.FirstBrick; b < size_t{ level.FirstBrick } + level.Bricks; b++) {
+			const VoxelBrick& brick = bricks[b];
+			uint32_t at = brick.First;
+			for (int bit = 0; bit < 64; bit++) {
+				if (!(brick.Mask[bit >> 5] >> (bit & 31) & 1)) continue;
+				const MeshVoxel& voxel = voxels[at];
+				const glm::vec3 middle = brick.Min + (glm::vec3(bit & 3, bit >> 2 & 3, bit >> 4) + 0.5f) * brick.Size;
+				Vertex v;
+				v.Normal = UnpackNormal(voxel.Normal);
+				const glm::vec3 side = glm::normalize(glm::cross(v.Normal, std::abs(v.Normal.y) < 0.95f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0))), other = glm::cross(v.Normal, side);
+				v.Tangent = side; v.Bitangent = other;
+				v.TexCoords = glm::unpackHalf2x16(voxel.UV);
+				v.TexCoords1 = glm::unpackHalf2x16(voxel.UV1);
+				v.Color = glm::vec4(glm::unpackHalf2x16(voxel.Color[0]), glm::unpackHalf2x16(voxel.Color[1]));
+				const float turn = Chance(at) * 2.0943951f;
+				for (int k = 0; k < 3; k++) {
+					const float angle = turn + static_cast<float>(k) * 2.0943951f;
+					v.Position = middle + (side * std::cos(angle) + other * std::sin(angle)) * reach;
+					out.push_back(v);
+				}
+				at++;
+			}
+		}
+		return out;
 	}
 
 	MeshClusters BuildVoxelClusters(const FoliageSource& source, size_t least) {

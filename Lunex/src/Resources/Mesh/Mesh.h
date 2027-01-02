@@ -39,6 +39,7 @@ namespace Lunex {
 		glm::vec3 Eye{ 0.0f };
 		float PixelsPerUnit = 0.0f, MaxPixels = 0.0f;   // pixels of a unit at distance 1
 		bool Flat = false;                              // parallel rays: the same at any distance
+		float Foliage = 1.0f;                           // times MaxPixels, for its voxels
 		// A camera of a view `height` pixels high
 		static LodView ForCamera(const glm::mat4& projection, const glm::vec3& eye, float height);
 		// A shadow map, `pixelsPerUnit` in its texels
@@ -142,7 +143,9 @@ namespace Lunex {
 		void SetupMesh();
 		bool MakeLevels();
 		void UploadLevels(const Ref<const MeshLods>& lods);
-		void DropLevels() { m_LodArray.reset(); m_DrawnLods.reset(); m_LodJob.reset(); }
+		void DropLevels() { m_LodArray.reset(); m_DrawnLods.reset(); m_LodJob.reset(); m_Voxels.reset(); }
+		// OpenGL: the level of its voxels for that error, if it has fewer than `most` triangles and it is there. -1: none
+		int VoxelLevelFor(float scale, float distance, float pixelsPerUnit, float maxPixels, size_t most);
 
 	private:
 		static uint64_t NextUniqueID();
@@ -158,6 +161,8 @@ namespace Lunex {
 		// OpenGL: the same vertices with the indices of the levels
 		struct LodJob;
 		std::shared_ptr<LodJob> m_LodJob;
+		struct VoxelSet;
+		std::shared_ptr<VoxelSet> m_Voxels;   // foliage: made by a job, its levels when something draws them
 		Ref<const MeshLods> m_DrawnLods;
 		Ref<VertexArray> m_LodArray;
 

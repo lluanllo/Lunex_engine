@@ -21,6 +21,21 @@ namespace Lunex::Nature {
 			uint64_t Key = 0;
 		};
 
+		// The combing of a style, if it has one
+		struct Combed {
+			std::shared_ptr<const HairGroom> Of;
+			Nearest Guides;
+			explicit Combed(const HairStyle& style) {
+				if (!style.Groom || style.Groom->Guides.empty()) return;
+				Of = style.Groom;
+				std::vector<glm::vec3> places, normals;
+				for (const HairGuide& guide : Of->Guides) { places.push_back(guide.Root); normals.push_back(guide.Normal); }
+				Guides = Nearest(std::move(places), std::move(normals));
+			}
+			explicit operator bool() const { return Of != nullptr; }
+			HairGuide At(const Root& root) const { return Blend(*Of, Guides, root.Position, root.Normal); }
+		};
+
 		std::vector<Root> Roots(const HairStyle& style, const HairSkin& skin) {
 			const auto density = [&](uint32_t v) { return v < skin.Density.size() ? glm::clamp(skin.Density[v], 0.0f, 1.0f) : 1.0f; };
 			const auto length = [&](uint32_t v) { return v < skin.Length.size() ? glm::clamp(skin.Length[v], 0.0f, 1.0f) : 1.0f; };
@@ -80,19 +95,27 @@ namespace Lunex::Nature {
 
 		struct Line { std::vector<glm::vec3> Points; };
 
-		Line Grown(const HairStyle& style, const Root& root, float length, int segments) {
+		Line Grown(const HairStyle& style, const Root& root, float length, int segments, const HairGuide* guide = nullptr) {
 			Line line;
 			line.Points.reserve(segments + 1);
 			glm::vec3 p = root.Position, d = Direction(style, root);
 			const float step = length / segments;
 			const uint32_t chance = static_cast<uint32_t>(root.Key);
+			// (combed: along the guide, each one a little on its own)
+			glm::vec3 apart(0.0f);
+			if (guide) apart = Turned(Across(guide->Ways[0]), guide->Ways[0], Chance(root.Key, Heading) * kTau) * std::sin(glm::radians(style.Spread) * Chance(root.Key, Tilt)) * 0.5f;
 			for (int i = 0; i <= segments; i++) {
 				line.Points.push_back(p);
 				const float t = static_cast<float>(i + 1) / segments;
-				d += glm::vec3(0, -1, 0) * (style.Gravity * 1.6f * t / segments * 2.0f);
+				if (!guide) d += glm::vec3(0, -1, 0) * (style.Gravity * 1.6f * t / segments * 2.0f);
 				if (style.Frizz > 0.0f) {
 					const float at = t * 4.0f;
-					d += glm::vec3(Noise({ at, 0.5f, 0.0f }, chance), Noise({ at, 7.5f, 0.0f }, chance), Noise({ at, 13.5f, 0.0f }, chance)) * (style.Frizz * 2.5f / std::sqrt(static_cast<float>(segments)));
+					(guide ? apart : d) += glm::vec3(Noise({ at, 0.5f, 0.0f }, chance), Noise({ at, 7.5f, 0.0f }, chance), Noise({ at, 13.5f, 0.0f }, chance)) * (style.Frizz * 2.5f / std::sqrt(static_cast<float>(segments)));
+				}
+				if (guide) {
+					const float at = std::clamp((i + 0.5f) / segments * kGuideSteps - 0.5f, 0.0f, kGuideSteps - 1.0f);
+					const int k = std::min(static_cast<int>(at), kGuideSteps - 2);
+					d = glm::mix(guide->Ways[k], guide->Ways[k + 1], at - k) + apart;
 				}
 				d = Unit(d);
 				// (it lies on the skin: it does not go through it at once)
@@ -136,6 +159,7 @@ namespace Lunex::Nature {
 				else all[many++] = { bone, weight };
 			}
 			std::sort(all.begin(), all.begin() + many, [](const auto& a, const auto& b) { return a.second > b.second; });
+			if (many == 0) all[many++] = { 0, 1.0f };   // (a part that no bone moves)
 			many = std::min(many, 8);
 			float sum = 0.0f;
 			for (int k = 0; k < many; k++) sum += all[k].second;
@@ -149,8 +173,11 @@ namespace Lunex::Nature {
 			const HairSkin& Skin;
 			HairGrowth& Out;
 			bool Boned;
+			Nearest Strands;                   // of the rig
 
-			void Tie(size_t surface, const Root& root) {
+			// `length`: of a hair whose vertices say in UV1 how far along it they are. 0: how far they are from the root
+			void Tie(size_t surface, const Root& root, float length = 0.0f) {
+				if (Out.Rig) { Hang(surface, root, length); return; }
 				if (!Boned) return;
 				std::array<glm::ivec4, 2> ids;
 				std::array<glm::vec4, 2> weights;
@@ -158,6 +185,45 @@ namespace Lunex::Nature {
 				const size_t many = Out.Made.Surfaces[surface].Vertices.size();
 				Out.Bones[surface].resize(many, ids);
 				Out.Weights[surface].resize(many, weights);
+			}
+
+			// What was added goes with the bones of the skin at its root, and with the nearest strands from there on
+			void Hang(size_t surface, const Root& root, float length) {
+				const std::vector<Vertex>& vertices = Out.Made.Surfaces[surface].Vertices;
+				auto& bones = Out.Bones[surface];
+				auto& weights = Out.Weights[surface];
+				if (bones.size() == vertices.size()) return;
+				const HairRig& rig = *Out.Rig;
+				std::array<glm::ivec4, 2> skinBones{};
+				std::array<glm::vec4, 2> skinWeights{ glm::vec4(1, 0, 0, 0), glm::vec4(0.0f) };
+				if (Boned) BonesAt(Skin, root, skinBones, skinWeights);
+				const float two = std::max(skinWeights[0].x + skinWeights[0].y, 1e-6f);
+				uint32_t ids[3];
+				float shares[3];
+				const int many = Strands.Find(root.Position, root.Normal, 3, ids, shares);
+				float part[3];
+				for (int k = 0; k < many; k++) {
+					const glm::vec3* points = &rig.Points[ids[k] * static_cast<size_t>(rig.Joints + 1)];
+					part[k] = std::max(glm::distance(points[0], points[1]), 1e-9f);
+				}
+				for (size_t v = bones.size(); v < vertices.size(); v++) {
+					const float along = length > 0.0f ? vertices[v].TexCoords1.y * length : glm::distance(vertices[v].Position, root.Position);
+					int id[8] = { skinBones[0].x, skinBones[0].y };
+					float weight[8] = {}, held = 0.0f;
+					for (int k = 0; k < many; k++) {
+						// Between two points of the strand. The first one is of the skin
+						const float at = std::min(along / part[k], static_cast<float>(rig.Joints));
+						const int low = std::min(static_cast<int>(at), rig.Joints - 1);
+						const int first = Skin.Palette + static_cast<int>(ids[k]) * rig.Joints;
+						if (low == 0) held += shares[k] * (1.0f - at);
+						id[2 + k * 2] = first + std::max(low - 1, 0); id[3 + k * 2] = first + low;
+						weight[2 + k * 2] = low == 0 ? 0.0f : shares[k] * (1.0f - (at - low));
+						weight[3 + k * 2] = shares[k] * (at - low);
+					}
+					weight[0] = held * skinWeights[0].x / two; weight[1] = held * skinWeights[0].y / two;
+					bones.push_back({ glm::ivec4(id[0], id[1], id[2], id[3]), glm::ivec4(id[4], id[5], id[6], id[7]) });
+					weights.push_back({ glm::vec4(weight[0], weight[1], weight[2], weight[3]), glm::vec4(weight[4], weight[5], weight[6], weight[7]) });
+				}
 			}
 
 			// What was added from `vertex` and `index` on gets the light of the skin on both of its sides: a sheet for each
@@ -254,7 +320,8 @@ namespace Lunex::Nature {
 			Shape& out = maker.Out.Made;
 			const Part& part = maker.Out.Of.Parts.front();
 			out.Surfaces.push_back({ part.Id, Skin::Outside });
-			if (maker.Boned) { maker.Out.Bones.emplace_back(); maker.Out.Weights.emplace_back(); }
+			if (maker.Boned || maker.Out.Rig) { maker.Out.Bones.emplace_back(); maker.Out.Weights.emplace_back(); }
+			const Combed combed(style);
 			const std::shared_ptr<const Scan> scan = style.Is == HairShape::Cards ? FindScan(style.Source) : nullptr;
 			const bool cards = scan && !scan->Cuts.empty();
 			if (style.Is == HairShape::Cards && !cards) { out.Warning = style.Source.empty() ? "Choose the atlas of its cards" : "That atlas has no cuts for its cards"; return; }
@@ -274,12 +341,14 @@ namespace Lunex::Nature {
 					if ((r & 255) == 0 && stop && stop()) { out.Stopped = true; return; }
 					if (indices.size() / 3 > kMostTriangles) { out.Warning = "Too many triangles: some of it did not grow. Less hair, or fewer segments"; break; }
 					const Root& first = roots[r];
+					HairGuide guide;
+					if (combed) guide = combed.At(first);
 					for (int c = 0; c <= around; c++, number++) {
 						if (number % kFar[level].Every) continue;
 						Root root = first;
 						if (c) root.Key = Mix(first.Key, 77u + c);
-						const float length = style.Length * first.Length * std::max(0.05f, 1.0f + Either(first.Key, Long) * style.LengthVary);
-						Line line = Grown(style, first, length, segments);
+						const float length = style.Length * first.Length * (combed ? guide.Length : 1.0f) * std::max(0.05f, 1.0f + Either(first.Key, Long) * style.LengthVary);
+						Line line = Grown(style, first, length, segments, combed ? &guide : nullptr);
 						if (c) {
 							const glm::vec3 side = Turned(Across(first.Normal), first.Normal, Chance(root.Key, Heading) * kTau);
 							Follow(style, line, first, side * (style.ChildRadius * std::sqrt(Chance(root.Key, Out))), 1.0f + Either(root.Key, Long) * style.LengthVary * 0.5f);
@@ -292,7 +361,7 @@ namespace Lunex::Nature {
 						if (cut && !scan->Mask && level < 3) maker.Outlined(line, root, size, *cut, level, indices, length);
 						else maker.Ribbon(line, root, cut ? size : across, cut, indices, length);
 						maker.BothSides(vertex, indices, index, root, (cut ? length * 0.01f : across * 0.1f));
-						maker.Tie(0, first);
+						maker.Tie(0, first, length);
 					}
 				}
 				s.Thin = !cards;
@@ -305,6 +374,7 @@ namespace Lunex::Nature {
 		void Copies(Maker& maker, const std::vector<Root>& roots, const std::function<bool()>& stop) {
 			const HairStyle& style = maker.Style;
 			Shape& out = maker.Out.Made;
+			const Combed combed(style);
 			constexpr uint32_t kKinds = 4;
 			std::vector<Shape> kinds;
 			for (uint32_t k = 0; k < kKinds; k++) {
@@ -319,7 +389,7 @@ namespace Lunex::Nature {
 			for (const Shape& kind : kinds) for (const Surface& s : kind.Surfaces)
 				if (std::none_of(out.Surfaces.begin(), out.Surfaces.end(), [&](const Surface& o) { return o.Part == s.Part && o.Of == s.Of; })) {
 					out.Surfaces.push_back({ s.Part, s.Of });
-					if (maker.Boned) { maker.Out.Bones.emplace_back(); maker.Out.Weights.emplace_back(); }
+					if (maker.Boned || maker.Out.Rig) { maker.Out.Bones.emplace_back(); maker.Out.Weights.emplace_back(); }
 				}
 			struct Copy { const Shape* Of; const Root* At; glm::mat3 Turn; float Size; };
 			std::vector<Copy> copies;
@@ -328,9 +398,18 @@ namespace Lunex::Nature {
 				const Shape& kind = kinds[static_cast<size_t>(Chance(root.Key, Kind_) * 0.9999f * kinds.size())];
 				triangles += kind.Triangles;
 				if (triangles > kMostTriangles) { out.Warning = "Too many triangles: some of it did not grow. Fewer copies, or a lighter model"; break; }
-				const glm::vec3 up = Direction(style, root), side = Turned(Across(up), up, Chance(root.Key, Heading) * kTau);
+				glm::vec3 up = Direction(style, root);
+				float longer = 1.0f;
+				if (combed) {
+					const HairGuide guide = combed.At(root);
+					up = glm::vec3(0.0f);
+					for (const glm::vec3& way : guide.Ways) up += way;
+					up = Unit(up, root.Normal);
+					longer = guide.Length;
+				}
+				const glm::vec3 side = Turned(Across(up), up, Chance(root.Key, Heading) * kTau);
 				const float height = std::max(kind.Max.y - std::min(kind.Min.y, 0.0f), 1e-4f);
-				copies.push_back({ &kind, &root, glm::mat3(side, up, glm::cross(side, up)), style.Length * root.Length * std::max(0.05f, 1.0f + Either(root.Key, Long) * style.LengthVary) / height });
+				copies.push_back({ &kind, &root, glm::mat3(side, up, glm::cross(side, up)), style.Length * longer * root.Length * std::max(0.05f, 1.0f + Either(root.Key, Long) * style.LengthVary) / height });
 			}
 			for (size_t o = 0; o < out.Surfaces.size(); o++) {
 				Surface& s = out.Surfaces[o];
@@ -387,6 +466,100 @@ namespace Lunex::Nature {
 		}
 	}
 
+	namespace {
+		// As many of the roots as asked, as far from each other as they can be
+		std::vector<Root> Apart(const std::vector<Root>& roots, size_t many) {
+			std::vector<Root> out;
+			if (roots.empty()) return out;
+			std::vector<float> near_(roots.size(), FLT_MAX);
+			size_t next = 0;
+			while (out.size() < std::min(many, roots.size())) {
+				out.push_back(roots[next]);
+				float most = -1.0f;
+				for (size_t i = 0; i < roots.size(); i++) {
+					const glm::vec3 d = roots[i].Position - out.back().Position;
+					// (both sides of something thin have their own)
+					near_[i] = std::min(near_[i], glm::dot(d, d) * (1.0f + 4.0f * (1.0f - glm::dot(roots[i].Normal, out.back().Normal))));
+					if (near_[i] > most) { most = near_[i]; next = i; }
+				}
+				if (most <= 0.0f) break;
+			}
+			return out;
+		}
+
+		HairStyle InMesh(const HairStyle& inMeters, float meter) {
+			HairStyle style = inMeters;
+			style.Length *= meter;
+			style.ChildRadius *= meter;
+			if (style.Is == HairShape::Strands) style.Width *= meter;   // (that of cards is in their own)
+			return style;
+		}
+
+		std::shared_ptr<HairRig> MakeRig(const HairStyle& asIs, const HairSkin& skin, const HairPhysics& physics, bool boned) {
+			HairStyle style = asIs;
+			const int strands = std::clamp(physics.Strands, 1, kMostHairStrands);
+			style.Count = strands * 12;
+			style.Spread = style.Frizz = style.Curl = 0.0f;
+			auto rig = std::make_shared<HairRig>();
+			rig->Joints = std::clamp(physics.Joints, 2, kMostHairJoints);
+			const Combed combed(style);
+			for (const Root& root : Apart(Roots(style, skin), strands)) {
+				HairGuide guide;
+				if (combed) guide = combed.At(root);
+				HairRig::Strand strand;
+				strand.Normal = root.Normal;
+				strand.Weights[0].x = 1.0f;
+				if (boned) BonesAt(skin, root, strand.Bones, strand.Weights);
+				rig->Strands.push_back(strand);
+				const Line line = Grown(style, root, style.Length * root.Length * (combed ? guide.Length : 1.0f), rig->Joints, combed ? &guide : nullptr);
+				rig->Points.insert(rig->Points.end(), line.Points.begin(), line.Points.end());
+			}
+			if (rig->Strands.empty()) return nullptr;
+			if (physics.Collide) {
+				HairSkin whole;
+				whole.Positions = skin.Positions; whole.Normals = skin.Normals; whole.Indices = skin.Indices;
+				style.Count = 6000;
+				for (const Root& root : Roots(style, whole)) { rig->Skin.push_back(root.Position); rig->SkinNormals.push_back(root.Normal); }
+			}
+			return rig;
+		}
+	}
+
+	HairGroom MakeGroom(const HairStyle& inMeters, const HairSkin& skin, int guides) {
+		HairGroom groom;
+		if (skin.Positions.empty() || skin.Normals.size() != skin.Positions.size() || guides <= 0) return groom;
+		HairStyle style = InMesh(inMeters, skin.Meter);
+		style.Count = guides * 8;
+		style.Spread = style.Frizz = style.Curl = 0.0f;
+		const Combed combed(style);
+		for (const Root& root : Apart(Roots(style, skin), static_cast<size_t>(guides))) {
+			HairGuide guide;
+			if (combed) guide = combed.At(root);
+			else {
+				const Line line = Grown(style, root, 1.0f, kGuideSteps);
+				for (int i = 0; i < kGuideSteps; i++) guide.Ways[i] = Unit(line.Points[i + 1] - line.Points[i], root.Normal);
+			}
+			guide.Root = root.Position;
+			guide.Normal = root.Normal;
+			groom.Guides.push_back(guide);
+		}
+		return groom;
+	}
+
+	std::vector<float> LengthsOf(const HairGroom& groom, const HairStyle& style, const HairSkin& skin) {
+		std::vector<float> lengths(groom.Guides.size(), style.Length * skin.Meter);
+		if (skin.Length.size() != skin.Positions.size() || skin.Length.empty()) return lengths;
+		const Nearest around(skin.Positions, skin.Normals);
+		for (size_t g = 0; g < lengths.size(); g++) {
+			uint32_t ids[3];
+			float shares[3], length = 0.0f;
+			const int many = around.Find(groom.Guides[g].Root, groom.Guides[g].Normal, 3, ids, shares);
+			for (int k = 0; k < many; k++) length += glm::clamp(skin.Length[ids[k]], 0.0f, 1.0f) * shares[k];
+			lengths[g] *= std::max(length, 0.02f);
+		}
+		return lengths;
+	}
+
 	Recipe HairRecipe(const HairStyle& style, const Recipe* plant) {
 		if (style.Is == HairShape::Nature && plant) return *plant;
 		Recipe recipe;
@@ -403,17 +576,20 @@ namespace Lunex::Nature {
 		return recipe;
 	}
 
-	HairGrowth GrowHair(const HairStyle& inMeters, const HairSkin& skin, const Recipe& recipe, const std::function<bool()>& stop) {
+	HairGrowth GrowHair(const HairStyle& inMeters, const HairSkin& skin, const Recipe& recipe, const std::function<bool()>& stop, const HairPhysics& physics) {
 		HairGrowth growth;
 		growth.Of = recipe;
 		Shape& out = growth.Made;
 		if (recipe.Parts.empty() || skin.Positions.empty() || skin.Normals.size() != skin.Positions.size()) return growth;
-		HairStyle style = inMeters;
-		style.Length *= skin.Meter;
-		style.ChildRadius *= skin.Meter;
-		if (style.Is == HairShape::Strands) style.Width *= skin.Meter;   // (that of cards is in their own)
+		const HairStyle style = InMesh(inMeters, skin.Meter);
 		const std::vector<Root> roots = Roots(style, skin);
 		Maker maker{ style, skin, growth, skin.Bones.size() == skin.Positions.size() && skin.Weights.size() == skin.Positions.size() };
+		if (physics.On && !roots.empty()) growth.Rig = MakeRig(style, skin, physics, maker.Boned);
+		if (growth.Rig) {
+			std::vector<glm::vec3> places, normals;
+			for (size_t s = 0; s < growth.Rig->Strands.size(); s++) { places.push_back(growth.Rig->Points[s * (growth.Rig->Joints + 1)]); normals.push_back(growth.Rig->Strands[s].Normal); }
+			maker.Strands = Nearest(std::move(places), std::move(normals));
+		}
 		if (style.Is == HairShape::Strands || style.Is == HairShape::Cards) Hairs(maker, roots, stop);
 		else Copies(maker, roots, stop);
 		out.Min = glm::vec3(FLT_MAX);

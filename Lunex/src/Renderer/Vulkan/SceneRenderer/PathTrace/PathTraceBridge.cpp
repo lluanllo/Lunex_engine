@@ -38,10 +38,10 @@ namespace Lunex::VulkanScene {
 	}
 
 	PathTraceItem MakeTraceItem(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount,
-		const GraphBinding& gb, int material, const SceneFrameData& data, const std::vector<VulkanTexture2D*>* classicTextures) {
+		const GraphBinding& gb, int material, const SceneFrameData& data, const std::vector<VulkanTexture2D*>* classicTextures, const RayVoxels::Made* voxels) {
 		PathTraceItem t;
 		t.Source = &mesh;
-		t.MeshKey = g.Key;
+		t.MeshKey = t.Of = g.Key;
 		t.Vertices = g.Vertices.Handle;
 		t.Indices = g.Indices.Handle;
 		t.VertexCount = static_cast<uint32_t>(g.VertexCount);
@@ -81,6 +81,15 @@ namespace Lunex::VulkanScene {
 			t.LodCount = g.Lods.Count;
 			t.LodIndices = g.LodIndices.Handle;
 			t.Lod = d.Lod;
+		}
+		if (voxels && !glows) {
+			t.Voxels = true;
+			t.MeshKey = voxels->Key;
+			t.Vertices = voxels->Vertices.Handle;
+			t.Indices = voxels->Indices.Handle;
+			t.VertexCount = t.IndexCount = voxels->Count;
+			t.LodCount = 0;
+			t.Lod = -1;
 		}
 		return t;
 	}

@@ -2,6 +2,7 @@
 #include "../Suite.h"
 #include "stpch.h"
 #include "Renderer/Lod/MeshClusters.h"
+#include "Renderer/Shadows/ShadowReach.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -13,6 +14,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <random>
 
 namespace Suite_MeshCluster {
 
@@ -72,7 +74,42 @@ namespace Suite_MeshCluster {
 		return static_cast<size_t>(std::count_if(edges.begin(), edges.end(), [](const auto& e) { return e.second != 0; }));
 	}
 
+	// What throws a shadow into what a camera sees is inside the planes, whatever way both look
+	static bool ShadowsReach(int& outside) {
+		std::mt19937 random(5);
+		std::uniform_real_distribution<float> u(-1.0f, 1.0f);
+		const auto way = [&] { glm::vec3 p; do p = { u(random), u(random), u(random) }; while (glm::dot(p, p) > 1.0f || glm::dot(p, p) < 0.05f); return glm::normalize(p); };
+		bool all = true;
+		// (the first ones with the light along an axis, an edge or a side of the volume, and nearly so)
+		const glm::vec3 axes[] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 }, { -1, 0, 0 } };
+		for (int t = 0; t < 400; t++) {
+			const glm::vec3 eye = glm::vec3(u(random), u(random), u(random)) * (t < 200 ? 100.0f : 20.0f), forward = t < 200 ? axes[t % 6] : way();
+			const glm::vec3 light = t < 200 ? glm::normalize(axes[(t / 6) % 6] + way() * (t % 3 ? t % 3 == 1 ? 1e-7f : 1e-4f : 0.0f)) : way();
+			const glm::mat4 seen = glm::perspective(1.0f, 1.8f, 0.5f, 30.0f) * glm::lookAt(eye, eye + forward, std::abs(forward.y) < 0.95f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0));
+			const glm::mat4 back = glm::inverse(seen);
+			const auto at = [&](float x, float y, float z) { const glm::vec4 p = back * glm::vec4(x, y, z, 1.0f); return glm::vec3(p) / p.w; };
+			glm::vec3 corners[8];
+			for (int k = 0; k < 4; k++) { corners[2 * k] = at(k & 1 ? 1.0f : -1.0f, k & 2 ? 1.0f : -1.0f, -1.0f); corners[2 * k + 1] = at(k & 1 ? 1.0f : -1.0f, k & 2 ? 1.0f : -1.0f, 1.0f); }
+			glm::vec4 planes[kMostReachPlanes];
+			const int count = ReachOfShadows(corners, light, 0.01f, planes);
+			all &= count >= 4;
+			const auto inside = [&](const glm::vec3& p) { for (int i = 0; i < count; i++) if (glm::dot(glm::vec3(planes[i]), p) + planes[i].w < 0.0f) return false; return true; };
+			for (int k = 0; k < 50; k++) {
+				const glm::vec3 p = at(u(random), u(random), u(random));
+				all &= inside(p) && inside(p + light * (50.0f + 50.0f * u(random)));
+				// (and most of what is around the eye is not)
+				outside += !inside(eye + way() * 25.0f);
+			}
+		}
+		return all;
+	}
+
 	static int Run() {
+		{
+			int outside = 0;
+			Check(ShadowsReach(outside), "what throws a shadow into what is seen is not left out");
+			Check(outside > 20000 / 2, "most of what is around the eye is");
+		}
 		{
 			const LodSource rock = Rock(64, 0.08f);
 			const MeshClusters m = BuildMeshClusters(rock);

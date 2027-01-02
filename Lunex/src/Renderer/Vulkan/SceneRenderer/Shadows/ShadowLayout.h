@@ -9,6 +9,7 @@
  * light nothing in view get none.
  */
 
+#include "Renderer/Shadows/ShadowReach.h"
 #include "Renderer/Shadows/ShadowTypes.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
 
@@ -30,9 +31,11 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Far{ 0.0f };                       // view depth where each cascade ends
 		glm::vec4 Texel{ 0.0f };                     // world size of a texel of each
 		glm::vec4 Depth{ 0.0f };                     // world depth of each box (shadow map 0..1)
+		glm::vec4 Reach[kSunCascades][kMostReachPlanes]{};   // where what throws a shadow into what is seen of each one is
+		int ReachPlanes[kSunCascades]{};             // 0: anywhere in its box
 
-		// Whether a bounding sphere can throw a shadow into cascade i
-		bool Touches(int i, const glm::vec3& center, float radius) const;
+		// Whether a bounding sphere can throw a shadow into cascade i. `sure`: what it bounds is inside it (not one of another pose)
+		bool Touches(int i, const glm::vec3& center, float radius, bool sure = true) const;
 	};
 
 	// `shadows`: as they are drawn (Quality::Shadows)

@@ -9,6 +9,9 @@
 
 namespace Lunex::SkinningBuffer {
 
+	// What hair and pieces move with has more matrices than a skeleton (HairChains.h: the most it makes, and a skeleton)
+	static constexpr size_t kMostMatrices = 256 * 12 + MAX_BONES;
+
 	static int s_DebugBone = -1;
 	void SetDebugBone(int bone) { s_DebugBone = bone; }
 	int GetDebugBone() { return s_DebugBone; }
@@ -18,10 +21,10 @@ namespace Lunex::SkinningBuffer {
 
 		static Ref<StorageBuffer> s_Buffer;
 		if (!s_Buffer) {
-			s_Buffer = StorageBuffer::Create(static_cast<uint32_t>(MAX_BONES * sizeof(glm::mat4)), Binding);
+			s_Buffer = StorageBuffer::Create(static_cast<uint32_t>(kMostMatrices * sizeof(glm::mat4)), Binding);
 		}
 
-		size_t count = std::min<size_t>(bones->size(), MAX_BONES);
+		size_t count = std::min<size_t>(bones->size(), kMostMatrices);
 		s_Buffer->SetData(bones->data(), static_cast<uint32_t>(count * sizeof(glm::mat4)));
 		s_Buffer->BindForRead(Binding);
 		return 1;

@@ -49,6 +49,8 @@ namespace Lunex {
 	struct PathTraceItem {
 		const Mesh* Source = nullptr;
 		uint64_t MeshKey = 0;                 // unique per GPU mesh
+		uint64_t Of = 0;                      // that of the whole mesh, when this is a level of its voxels (else the same)
+		bool Voxels = false;                  // loose triangles for the voxels of foliage: no holes in them, and still
 		VkBuffer Vertices = VK_NULL_HANDLE, Indices = VK_NULL_HANDLE, Bones = VK_NULL_HANDLE;
 		VkBuffer PrevVertices = VK_NULL_HANDLE;   // meshes rewritten on the CPU: last frame
 		uint32_t VertexCount = 0, IndexCount = 0;

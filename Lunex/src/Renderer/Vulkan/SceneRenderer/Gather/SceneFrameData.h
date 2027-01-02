@@ -46,8 +46,10 @@ namespace Lunex::VulkanScene {
 		float Distance = 0.0f;                  // transparent sorting
 		glm::vec3 BoundsCenter{ 0.0f };         // world bounding sphere (local shadow culling)
 		float BoundsRadius = 0.0f;
+		bool BoundsAtRest = false;              // skinned: they are of its bind pose, it may be elsewhere
 		int8_t Lod = -1;                        // level of detail the camera draws (-1 = the full mesh)
 		bool Clusters = false;                  // drawn by clusters (Lod: for the editor's overlays)
+		bool LooseStrands = false;              // hair that moves: no frame has what another one rebuilt of what is thinner than a pixel
 		int Crowd = -1;                         // many of them, that the GPU places: which of SceneFrameData::Crowds (Model, Entity: not theirs)
 	};
 

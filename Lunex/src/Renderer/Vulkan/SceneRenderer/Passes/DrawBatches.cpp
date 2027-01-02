@@ -98,7 +98,7 @@ namespace Lunex::VulkanScene {
 				entries.clear();
 				for (uint32_t i = 0; i < data.Casters.size(); i++) {
 					const DrawItem& d = data.Casters[i];
-					if (sun->Touches(c, d.BoundsCenter, d.BoundsRadius)) entries.push_back({ KeyOfCaster(d, sun->Texel[c]), i });
+					if (sun->Touches(c, d.BoundsCenter, d.BoundsRadius, !d.BoundsAtRest)) entries.push_back({ KeyOfCaster(d, sun->Texel[c]), i });
 				}
 				Batch(entries, data.Casters, casters, casterLod, data, lists, lists.Sun[c]);
 			}

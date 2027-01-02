@@ -7,6 +7,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
+#include "Renderer/Vulkan/SceneRenderer/Resources/GpuMeshCache.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 
 #include <vector>
@@ -17,7 +18,6 @@ namespace Lunex {
 
 namespace Lunex::VulkanScene {
 
-	struct GPUMesh;
 	struct FrameResources;
 	class EnvironmentTexture;
 
@@ -25,7 +25,7 @@ namespace Lunex::VulkanScene {
 	// Its shaders, parameters and images
 	void SetTraceMaterial(PathTraceItem& item, const GraphBinding& gb, int material, const std::vector<VulkanTexture2D*>* classicTextures);
 	PathTraceItem MakeTraceItem(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount,
-		const GraphBinding& gb, int material, const SceneFrameData& data, const std::vector<VulkanTexture2D*>* classicTextures);
+		const GraphBinding& gb, int material, const SceneFrameData& data, const std::vector<VulkanTexture2D*>* classicTextures, const RayVoxels::Made* voxels = nullptr);
 
 	// The view's scene as the path tracer takes it (data.Traced filled: GatherTargets::Traced)
 	PathTraceInput MakeTraceInput(const VulkanRenderView& view, const SceneFrameData& data, uint32_t lightCount, const FrameResources& frame,

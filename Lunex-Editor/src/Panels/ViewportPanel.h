@@ -33,6 +33,7 @@
 #include "../Viewport/ScatterTool.h"
 #include "../Viewport/TerrainSculptTool.h"
 #include "../Viewport/WeightPaintTool.h"
+#include "../Viewport/HairCombTool.h"
 #include "../Viewport/ArmatureEditTool.h"
 #include "../Viewport/SculptTextureBar.h"
 #include "../Viewport/AudioReachTool.h"
@@ -156,6 +157,7 @@ namespace Lunex {
 		TerrainSculptTool m_Sculpt;
 		ScatterTool m_Scatter;                  // Scatter mode: objects painted on the surfaces
 		WeightPaintTool m_WeightPaint;          // Weight Paint mode: the brush and the bones
+		HairCombTool m_HairComb;                // Hair Comb mode: the brush and the guides
 		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
 		AudioReachTool m_AudioReach;            // Object mode: how far the selected sound is heard
 		DecalTool m_DecalTool;                  // Object mode: the pins of the decals

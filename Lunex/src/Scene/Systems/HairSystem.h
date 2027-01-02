@@ -16,6 +16,9 @@
 namespace Lunex {
 
 	class Model;
+	struct AnimatorComponent;
+	struct HairComponent;
+	namespace Nature { struct HairSkin; }
 
 	class HairSystem : public ISceneSystem {
 	public:
@@ -31,13 +34,18 @@ namespace Lunex {
 
 		// The mesh hair grows on: that of the entity, not what a modifier or a simulation shows in its place
 		static Ref<Model> SkinOf(Entity host);
+		// That mesh as the hair of an entity grows on it, with its vertex groups. False: it has none
+		static bool SkinFor(Entity hair, Nature::HairSkin& skin);
 
 	private:
 		bool Show(bool wait);   // true while something grows
+		void Pose(entt::entity e, HairComponent& hair, Entity host, const AnimatorComponent* animator, float dt, bool moves);
 		void OnRemoved(entt::registry& registry, entt::entity e);
 
 		SceneContext* m_Context = nullptr;
 		bool m_First = true;
+		float m_Time = 0.0f, m_Step = 0.0f;
+		bool m_Runs = false;
 		static inline std::string s_Name = "HairSystem";
 	};
 

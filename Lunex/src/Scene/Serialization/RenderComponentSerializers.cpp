@@ -229,6 +229,13 @@ namespace Lunex::ComponentSerializers::Entries {
 				LNX_HAIR_FIELDS(LNX_YAML_WRITE_FIELD)
 				if (!component.Material.empty()) out << YAML::Key << "Material" << YAML::Value << Project::StoredAssetPath(component.Material);
 				if (component.Wind != 1.0f) out << YAML::Key << "Wind" << YAML::Value << component.Wind;
+				if (c.Groom && !c.Groom->Guides.empty()) out << YAML::Key << "Groom" << YAML::Value << c.Groom->Encoded();
+				if (const Nature::HairPhysics& p = component.Physics; p != Nature::HairPhysics()) {
+					out << YAML::Key << "Physics" << YAML::Value << YAML::BeginMap;
+					out << YAML::Key << "On" << YAML::Value << p.On << YAML::Key << "Strands" << YAML::Value << p.Strands << YAML::Key << "Joints" << YAML::Value << p.Joints;
+					out << YAML::Key << "Stiffness" << YAML::Value << p.Stiffness << YAML::Key << "Damping" << YAML::Value << p.Damping << YAML::Key << "Gravity" << YAML::Value << p.Gravity;
+					out << YAML::Key << "Wind" << YAML::Value << p.Wind << YAML::Key << "Collide" << YAML::Value << p.Collide << YAML::EndMap;
+				}
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "HairComponent";
@@ -238,6 +245,22 @@ namespace Lunex::ComponentSerializers::Entries {
 				LNX_HAIR_FIELDS(LNX_YAML_READ_FIELD)
 				YamlFields::Read(node, "Material", component.Material, kName);
 				YamlFields::Read(node, "Wind", component.Wind, kName);
+				if (const YAML::Node groom = node["Groom"]; groom && groom.IsScalar()) {
+					auto combed = std::make_shared<Nature::HairGroom>();
+					if (Nature::HairGroom::Decode(groom.Scalar(), *combed)) c.Groom = std::move(combed);
+					else LNX_LOG_WARN("HairComponent: its combing cannot be read, it grows as its settings say");
+				}
+				if (const YAML::Node physics = node["Physics"]; physics && physics.IsMap()) {
+					Nature::HairPhysics& p = component.Physics;
+					YamlFields::Read(physics, "On", p.On, kName);
+					YamlFields::Read(physics, "Strands", p.Strands, kName);
+					YamlFields::Read(physics, "Joints", p.Joints, kName);
+					YamlFields::Read(physics, "Stiffness", p.Stiffness, kName);
+					YamlFields::Read(physics, "Damping", p.Damping, kName);
+					YamlFields::Read(physics, "Gravity", p.Gravity, kName);
+					YamlFields::Read(physics, "Wind", p.Wind, kName);
+					YamlFields::Read(physics, "Collide", p.Collide, kName);
+				}
 			});
 	}
 
