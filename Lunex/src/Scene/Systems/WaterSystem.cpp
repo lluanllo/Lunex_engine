@@ -901,7 +901,10 @@ namespace Lunex {
 			if (!rt || !rt->Ready || !IsSheet(c) || !rt->Under(center, at, under, depth) || std::abs(under) > radius) continue;
 			// A hole that closes: what is left of it on the surface
 			const float reach = std::sqrt(radius * radius - under * under) * 0.6f;
-			rt->Field.Splash(at, reach, -std::min(depth * 0.8f, force * 0.002f * (1.0f - std::abs(under) / radius) + 0.1f), 1.0f);
+			const float hole = std::min(depth * 0.8f, force * 0.002f * (1.0f - std::abs(under) / radius) + 0.1f);
+			// (the water of the hole goes to its edge, which is the ring that leaves; and what falls back whitens more than the hole)
+			rt->Field.Splash(at, reach * 1.5f, hole * 0.4f, 1.5f);
+			rt->Field.Splash(at, reach, -hole * 1.4f, 1.0f);
 		}
 	}
 

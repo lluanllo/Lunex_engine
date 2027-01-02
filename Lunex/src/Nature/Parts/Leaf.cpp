@@ -18,6 +18,7 @@ namespace Lunex::Nature {
 			switch (part.As<Outline>(P::Outline)) {
 				case Outline::Strip: return (0.55f + 0.45f * Smooth(0.0f, 0.3f, u)) * std::sqrt(std::max(0.0f, 1.0f - u * u * u));
 				case Outline::Oval: return std::pow(arch(u), 0.75f);
+				case Outline::Elliptic: return std::pow(arch(u), 0.55f);
 				case Outline::Lance: return arch(std::pow(u, 0.62f)) * (1.0f - 0.35f * u) * 1.18f;
 				case Outline::Drop: return std::pow(arch(std::pow(u, 0.5f)), 0.9f);
 				case Outline::Heart: return std::sqrt(std::min(1.0f, u * 9.0f)) * std::pow(1.0f - u, 0.72f) * (1.0f + 0.25f * u) * 1.05f;
@@ -160,6 +161,9 @@ namespace Lunex::Nature {
 		if (waved) rows = std::max(rows, part.Int(P::Ruffles) * 5);
 		if (outline != Outline::Needle) rows = std::max(detail < 0.25f ? 2 : 3, static_cast<int>(std::round(rows * std::sqrt(detail))));
 		rows = std::min(rows, 96);
+		// (an elliptic one with little detail is a hexagon: four triangles, none of them wasted)
+		const bool hexagon = outline == Outline::Elliptic && detail < 0.25f && leaf.Thick <= 0.0f, diamond = hexagon && detail < 0.1f;   // (or two)
+		if (hexagon) rows = diamond ? 2 : 3;
 		// (a slight fold of a leaf with little detail is not worth twice its triangles)
 		const bool across = std::abs(part.Get(P::Fold)) * std::min(detail, 1.0f) > 4.0f || part.Get(P::Cup) != 0.0f || waved || leaf.Thick > 0.0f;
 		const int half = outline == Outline::Needle && leaf.Thick <= 0.0f ? 0 : !across ? 0 : std::abs(part.Get(P::Cup)) > 0.15f || waved || leaf.Thick > 0.0f ? std::max(1, static_cast<int>(std::round(2 * std::sqrt(detail)))) : 1;
@@ -187,6 +191,21 @@ namespace Lunex::Nature {
 		leaf.Bow(rows);
 		if (cut) Photographed(s, leaf, *cut, part.Get(P::Width) / scan->Wide, detail, piece, uv1, color);
 		else if (outline == Outline::Hand) Hand(s, leaf, detail, uv1, color);
+		else if (hexagon) {
+			// (in a crown kept in a shape it is pointed, wider below its middle: two equal shoulders read as a square)
+			const bool pointed = !diamond && static_cast<bool>(w.Envelope);
+			const auto add = [&](int row, float x) {
+				const float u = pointed && row > 0 && row < rows ? (row == 1 ? 0.28f : 0.64f) : static_cast<float>(row) / rows;
+				const float wide = x == 0.0f ? 0.0f : leaf.Half * (pointed ? (row == 1 ? 0.92f : 0.68f) : HalfWidth(part, u));
+				return AddVertex(s, pointed ? leaf.Point(u, x, wide) : leaf.Point(row, rows, x, wide), leaf.Z, { 0.5f + 0.5f * x * (wide / std::max(leaf.Half, 1e-6f)), u }, { uv1.x, u }, { piece.SwayAt(u), color.g, color.b * u * u, color.a });
+			};
+			const uint32_t base = add(0, 0.0f), a = add(1, -1.0f), b = add(1, 1.0f);
+			if (diamond) { const uint32_t tip = add(2, 0.0f); Triangle(s, base, b, a); Triangle(s, a, b, tip); }
+			else {
+				const uint32_t c = add(2, -1.0f), d = add(2, 1.0f), tip = add(3, 0.0f);
+				Triangle(s, base, b, a); Triangle(s, a, b, d); Triangle(s, a, d, c); Triangle(s, c, d, tip);
+			}
+		}
 		else {
 			const float stalk = part.Get(P::Stalk);
 			const int columns = half == 0 ? 2 : half * 2 + 1, sheets = leaf.Thick > 0.0f ? 2 : 1;

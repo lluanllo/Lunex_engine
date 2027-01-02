@@ -11,6 +11,11 @@ struct LnxNature { vec3 Color; float Height; float Roughness; float Alpha; float
 LnxNature lnx_nature(vec3 color, float roughness, vec4 data) {
 	return LnxNature(color, 0.0, roughness, 1.0, 0.0, 0.0, mix(0.3, 1.0, clamp(data.w, 0.0, 1.0)));
 }
+// How much of a detail of that size (metres) is worth drawing here: by the distance (a pixel of a screen is about a
+// thousandth of it), so that it does not shimmer and nothing changes far away
+float lnx_nature_near(float metres) {
+	return 1.0 - smoothstep(metres * 0.3, metres * 1.1, length(LNX_VIEWPOS - LNX_POS) * 0.001);
+}
 // Around a stem without a seam: the circle it goes around, and along it
 vec3 lnx_nature_round(vec2 uv, vec2 uv1) {
 	float a = uv.x * 6.2831853;
@@ -199,14 +204,61 @@ LnxNature lnx_nature_ore(vec3 position, vec2 uv1, vec4 data, vec3 color, vec3 in
 
 // From three sides, in meters: up in the picture is up in the stone. `tile`: pictures in a meter
 vec3 lnx_nature_sides(vec3 o) { vec3 w = o * o; w *= w; return w / max(w.x + w.y + w.z, 1e-5); }
-vec4 lnx_nature_box(sampler2D t, vec3 p, vec3 o, vec2 tile) {
+vec4 lnx_nature_box(sampler2D t, vec3 p, vec3 o, vec2 tile, vec2 off) {
 	vec3 w = lnx_nature_sides(o);
-	return LNX_TEXTURE(t, p.zy * tile) * w.x + LNX_TEXTURE(t, p.xz * tile) * w.y + LNX_TEXTURE(t, p.xy * tile) * w.z;
+	return LNX_TEXTURE(t, p.zy * tile + off) * w.x + LNX_TEXTURE(t, p.xz * tile + off) * w.y + LNX_TEXTURE(t, p.xy * tile + off) * w.z;
 }
-vec3 lnx_nature_box_normal(sampler2D t, vec3 p, vec3 o, vec2 tile, float relief) {
+// Each side bends its own normal with that of the object ("whiteout" blend): flat pictures leave it as it was, and the
+// slopes of both add up instead of washing each other out
+vec3 lnx_nature_box_normal(sampler2D t, vec3 p, vec3 o, vec2 tile, vec2 off, float relief) {
 	vec3 w = lnx_nature_sides(o);
-	vec2 a = LNX_TEXTURE(t, p.zy * tile).xy * 2.0 - 1.0, b = LNX_TEXTURE(t, p.xz * tile).xy * 2.0 - 1.0, c = LNX_TEXTURE(t, p.xy * tile).xy * 2.0 - 1.0;
-	return normalize(o + relief * (vec3(0.0, a.y, a.x) * w.x + vec3(b.x, 0.0, b.y) * w.y + vec3(c.x, c.y, 0.0) * w.z));
+	vec2 a = (LNX_TEXTURE(t, p.zy * tile + off).xy * 2.0 - 1.0), b = (LNX_TEXTURE(t, p.xz * tile + off).xy * 2.0 - 1.0), c = (LNX_TEXTURE(t, p.xy * tile + off).xy * 2.0 - 1.0);
+	vec3 za = sqrt(max(1.0 - vec3(dot(a, a), dot(b, b), dot(c, c)), 0.05));
+	a *= relief; b *= relief; c *= relief;
+	vec3 nx = vec3(za.x * o.x, a.y + o.y, a.x + o.z), ny = vec3(b.x + o.x, za.y * o.y, b.y + o.z), nz = vec3(c.x + o.x, c.y + o.y, za.z * o.z);
+	return normalize(nx * w.x + ny * w.y + nz * w.z);
+}
+
+// A picture that tiles is not seen to: at each place one of several copies of it, moved (never turned: grain keeps its
+// way), passes into the next one where a noise of the space says (Quilez). What stands higher wins the border, as plates
+// of bark over their cracks. p: the place, in pictures
+struct LnxCopies { vec2 A; vec2 B; float T; };
+LnxCopies lnx_nature_copies(vec3 p) {
+	float k = clamp(0.5 + 0.85 * lnx_gnoise(p * 1.4), 0.0, 0.999) * 7.0, i = floor(k);
+	return LnxCopies(fract(sin(vec2(3.1, 7.3) * i) * 17.13), fract(sin(vec2(3.1, 7.3) * (i + 1.0)) * 17.13), fract(k));
+}
+float lnx_nature_higher(float t, float a, float b) { return smoothstep(0.3, 0.7, t + (b - a) * t * (1.0 - t) * 3.0); }
+
+struct LnxPhoto { vec3 Color; vec3 Surface; vec3 Normal; };
+// Around a stem (Normal: as in the picture). Up close the same picture, smaller, gives it a finer grain
+LnxPhoto lnx_nature_photo(sampler2D color, sampler2D surface, sampler2D normal, vec2 uv, vec3 p, float mean) {
+	LnxCopies c = lnx_nature_copies(p);
+	vec3 a = LNX_TEXTURE(surface, uv + c.A).rgb, b = LNX_TEXTURE(surface, uv + c.B).rgb;
+	float t = lnx_nature_higher(c.T, a.z, b.z), near = lnx_nature_near(0.006);
+	LnxPhoto m;
+	m.Surface = mix(a, b, t);
+	m.Color = mix(LNX_TEXTURE(color, uv + c.A).rgb, LNX_TEXTURE(color, uv + c.B).rgb, t);
+	vec2 n = mix(LNX_TEXTURE(normal, uv + c.A).xy, LNX_TEXTURE(normal, uv + c.B).xy, t) * 2.0 - 1.0;
+	vec2 fine = uv * 5.3 + 0.37;
+	float grain = dot(LNX_TEXTURE(color, fine).rgb, vec3(0.2126, 0.7152, 0.0722)) / max(mean, 1e-3);
+	m.Color *= mix(1.0, clamp(grain, 0.4, 1.7), 0.45 * near);
+	n = n * (1.0 + 0.25 * near) + (LNX_TEXTURE(normal, fine).xy * 2.0 - 1.0) * 0.7 * near;
+	m.Normal = normalize(vec3(n, sqrt(max(1.0 - dot(n, n), 0.15)))) * 0.5 + 0.5;
+	return m;
+}
+// From three sides (Normal: of the object)
+LnxPhoto lnx_nature_photo_sides(sampler2D color, sampler2D surface, sampler2D normal, vec3 p, vec3 o, vec2 tile, float mean, float relief) {
+	LnxCopies c = lnx_nature_copies(p * tile.x);
+	vec3 a = lnx_nature_box(surface, p, o, tile, c.A).rgb, b = lnx_nature_box(surface, p, o, tile, c.B).rgb;
+	float t = lnx_nature_higher(c.T, a.z, b.z), near = lnx_nature_near(0.006);
+	LnxPhoto m;
+	m.Surface = mix(a, b, t);
+	m.Color = mix(lnx_nature_box(color, p, o, tile, c.A).rgb, lnx_nature_box(color, p, o, tile, c.B).rgb, t);
+	vec3 bent = normalize(mix(lnx_nature_box_normal(normal, p, o, tile, c.A, relief), lnx_nature_box_normal(normal, p, o, tile, c.B, relief), t));
+	float grain = dot(lnx_nature_box(color, p, o, tile * 5.3, vec2(0.37)).rgb, vec3(0.2126, 0.7152, 0.0722)) / max(mean, 1e-3);
+	m.Color *= mix(1.0, clamp(grain, 0.4, 1.7), 0.45 * near);
+	m.Normal = normalize(bent + (lnx_nature_box_normal(normal, p, o, tile * 5.3, vec2(0.37), relief) - o) * 0.6 * near);
+	return m;
 }
 LnxNature lnx_nature_scan(vec3 photo, vec3 s, vec3 position, vec2 uv1, vec4 data, vec3 color, vec3 second, vec3 vein, float mean, float tint, float roughness, float deep, bool stone, bool holes) {
 	LnxNature n = lnx_nature(color, clamp(s.y * roughness, 0.03, 1.0), data);
@@ -223,14 +275,18 @@ LnxNature lnx_nature_scan(vec3 photo, vec3 s, vec3 position, vec2 uv1, vec4 data
 		n.Roughness = clamp(n.Roughness - n.Marks * 0.35, 0.05, 1.0);
 	}
 	else n.Color *= 0.84 + 0.32 * own;
+	// (up close what is deep in it is darker: less light gets there)
+	if (!holes) n.Color *= mix(1.0, 0.55 + 0.6 * smoothstep(0.1, 0.65, s.z), 0.8 * lnx_nature_near(0.012));
 	n.Height = holes ? 0.0 : (s.z - 0.5) * deep;
 	n.Alpha = holes ? smoothstep(0.3, 0.6, s.z) : 1.0;
 	return n;
 }
 
 // Moss, lichen or snow where it looks at the sky and in the hollows. `amount` 0..1
-vec4 lnx_nature_growth(vec3 position, vec3 normal, float hollow, float amount, float size) {
+// under: the height of what it covers, metres. It fills what is low before what stands out
+vec4 lnx_nature_growth(vec3 position, vec3 normal, float under, float amount, float size) {
 	vec3 p = position / size;
+	float hollow = 0.5 + clamp(under / (0.014 * size), -0.5, 0.5) * mix(0.35, 1.0, lnx_nature_near(0.012));
 	float large = lnx_gnoise(p * 2.6) * 0.65 + lnx_gnoise(p * 8.0) * 0.35, small = lnx_gnoise(p * 70.0);
 	float there = smoothstep(0.0, 0.22, normal.y * 0.75 + (0.5 - hollow) * 0.7 + large * 0.9 + small * 0.2 - 1.35 + amount * 2.1) * step(1e-4, amount);
 	return vec4(there, 0.62 + 0.55 * (small * 0.5 + 0.5) + large * 0.3, there * (0.006 + 0.005 * small) * size, 0.0);
@@ -245,4 +301,38 @@ float lnx_nature_glow(int where, vec3 position, float along, float marks, float 
 	else if (where == 4) there = edge;
 	// (a wave that goes from the base to the tip)
 	return there * mix(1.0, 0.36 + 0.64 * pow(0.5 + 0.5 * sin(along * 7.0 - time * 2.6 * pulse + random * 6.2831853), 2.0), step(1e-3, pulse));
+}
+
+// Lichens (Parts/Lichen.cpp). uv.x says which face: 0 a lobe or a strap, 1 under its raised edge, 2 a cup or disc,
+// 3 a crust, cracked in small plates. uv.y: 0 at the middle of the colony, 1 at its edge
+LnxNature lnx_nature_lichen(vec3 position, vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 second, vec3 under, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	vec3 p = position / size + uv1.x * 7.0;
+	int face = int(uv.x * 0.5);
+	float tone = lnx_gnoise(p * 140.0), grain = lnx_gnoise(p * 420.0), margin = smoothstep(0.75, 1.0, uv.y);
+	// (the old middle is darker, the growing edge pale)
+	s.Color = color * (0.85 + 0.3 * fract(uv1.x * 7.31)) * (1.0 + 0.25 * tone) * mix(0.58, 1.0, smoothstep(0.0, 0.6, uv.y));
+	s.Color = mix(s.Color, color * 1.45 + 0.035, margin * 0.75);
+	// (each colony has its own cast, and is blotched)
+	float cast_ = fract(uv1.x * 13.7) - 0.5, blotch = lnx_gnoise(p * 45.0);
+	s.Color *= vec3(1.0 + 0.24 * cast_, 1.0, 1.0 - 0.28 * cast_) * (1.0 + 0.3 * blotch);
+	s.Height = grain * 0.0003 * size;
+	if (face == 1) s.Color = under * (1.0 + 0.2 * grain);
+	else if (face == 2) s.Color = second * (1.0 + 0.2 * grain);
+	else if (face == 3) {
+		float crack = 1.0 - smoothstep(0.0, 0.09, abs(lnx_gnoise(p * 230.0)));
+		s.Color *= 1.0 - 0.45 * crack;
+		s.Height -= crack * 0.0004 * size;
+		s.Marks = crack;
+	}
+	// Up close it is a crust with a body: small swollen fields with creases between them, and a rim that stands up
+	float near = lnx_nature_near(0.007 * size);
+	if (near > 0.0 && face != 1) {
+		float crease = 1.0 - smoothstep(0.0, 0.22, abs(lnx_gnoise(p * 105.0 + lnx_gnoise(p * 55.0) * 1.7))), swell = lnx_gnoise(p * 60.0 + 4.0);
+		s.Height += (swell * 0.0013 - crease * 0.001 + margin * 0.0008) * size * near;
+		s.Color *= mix(1.0, (1.18 - 0.4 * crease) * (1.0 + 0.3 * swell), near);
+		s.Light *= 1.0 - 0.35 * crease * near;
+	}
+	s.Edge = margin;
+	return s;
 }

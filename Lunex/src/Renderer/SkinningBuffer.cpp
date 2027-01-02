@@ -32,4 +32,9 @@ namespace Lunex::SkinningBuffer {
 
 	int UploadWind(const MeshComponent& mesh) { return mesh.Wind && mesh.DrawnModel()->Sways() && Upload(mesh.Wind.get()) ? 2 : 0; }
 
+	int UploadFor(const MeshComponent& mesh, const std::vector<glm::mat4>* bones) {
+		// (hair and pieces have bones, but no skeleton)
+		return mesh.Pieces || mesh.DrawnModel()->IsSkinned() ? Upload(bones) : UploadWind(mesh);
+	}
+
 } // namespace Lunex::SkinningBuffer

@@ -1,9 +1,11 @@
 #include "stpch.h"
 #include "Builder.h"
 #include "Parts/Pieces.h"
+#include "Parts/Lichen.h"
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 namespace Lunex::Nature {
 
@@ -37,7 +39,7 @@ namespace Lunex::Nature {
 	}
 
 	namespace {
-		enum Question : uint32_t { Where = 1000, Around, Open, Size, Face, Height, Spin };
+		enum Question : uint32_t { Where = 1000, Around, Open, Size, Face, Height, Spin, Died, Browsed };
 
 		float SizeOf(const Part& part, uint64_t key, float along) {
 			return part.Sizes.At(along) * std::max(0.05f, 1.0f + Either(key, Size) * part.Get(P::SizeVary));
@@ -105,6 +107,11 @@ namespace Lunex::Nature {
 				const float skin = tip ? (part.Get(P::Area) > 0.0f ? part.Get(P::Area) * std::sqrt((i + 0.5f) / amount) : at.Radius * 0.6f * (amount > 1 ? 1.0f : 0.0f)) : at.Radius * (part.Is == Kind::Stem ? 0.35f : 0.97f);
 				s.Position = at.Position + away * skin;
 				s.HostRadius = at.Radius;
+				if (!tip) { s.HostAt = at.Position; s.HostAlong = at.Along; }
+				if (!tip && host.Of->Is == Kind::Stem && host.Of->As<StemEnd>(P::End) == StemEnd::Round) s.HostLeft = std::max(host.Line.back().Distance - at.Distance, 0.0f);
+				// (this one, those over it and the tip of what carries them share its section)
+				if (const float pipe = part.Get(P::Pipe); pipe > 0.0f) s.Share = std::pow(1.0f / (amount - i + 1.0f), 1.0f / pipe);
+				s.Dead = part.Is == Kind::Stem && Chance(key, Died) < part.Get(P::Dead);
 				s.HostLength = host.Length;
 				s.Scale = SizeOf(part, key, spread) * host.Scale;
 				s.Sway = host.SwayAt(t);
@@ -222,6 +229,85 @@ namespace Lunex::Nature {
 			});
 		}
 
+		// Deep in a crown there is no light: what would be born there mostly does not, what is born near its edge turns out
+		void KeepInCrown(const Crown& crown, const Part& part, bool last, uint64_t seed, std::vector<Site>& sites) {
+			const bool leaf = part.Is == Kind::Leaf;
+			std::erase_if(sites, [&](Site& s) {
+				const float length = leaf ? part.Get(P::Length) * s.Scale : 0.0f;
+				// (a limb comes out of the trunk under the crown)
+				const float reach = leaf ? crown.Reach(s.Position + s.Direction * (length * 0.5f)) : crown.ReachOfWood(s.Position, s.Position.y);
+				if (reach > 1.0f) return true;
+				if (!leaf && !last) return false;   // (what carries others stays)
+				const float inside = leaf ? crown.Fill : std::sqrt(crown.Fill);
+				if (Chance(Mix(seed, s.Key), 1200) > glm::mix(inside, 1.0f, Smooth(0.45f, 0.8f, reach))) return true;
+				if (!leaf) {
+					s.Direction = Unit(glm::mix(s.Direction, crown.Outward(s.Position), 0.6f * (1.0f - Smooth(0.6f, 1.0f, reach))), s.Direction);
+					s.Face = Unit(s.Face - s.Direction * glm::dot(s.Face, s.Direction), Across(s.Direction));
+				}
+				return false;
+			});
+		}
+
+		// Each shoot darkens a pyramid of cells under it (Palubicki and others, 2009): the next ones turn to where there is
+		// light, and those that find none die. The upper ones go first
+		void SeekLight(const Part& part, std::vector<Site>& sites) {
+			const float seek = part.Get(P::LightSeek);
+			if (seek <= 0.0f || sites.size() < 8) return;
+			const auto lengthOf = [&](const Site& s) { return part.Get(P::Length) * s.HostLength * s.Scale; };
+			float cell = 0.0f;
+			for (const Site& s : sites) cell += lengthOf(s) * 0.35f / sites.size();
+			if (cell < 1e-4f) return;
+			std::unordered_map<uint64_t, float> shade;
+			const auto key = [](const glm::ivec3& c) { return Mix(Mix(static_cast<uint32_t>(c.x), static_cast<uint32_t>(c.y)), static_cast<uint32_t>(c.z)); };
+			const auto light = [&](const glm::vec3& p) {
+				const auto found = shade.find(key(glm::ivec3(glm::floor(p / cell))));
+				return std::max(0.0f, 1.0f - (found == shade.end() ? 0.0f : found->second));
+			};
+			std::vector<size_t> order(sites.size());
+			for (size_t i = 0; i < order.size(); i++) order[i] = i;
+			std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return sites[a].Position.y > sites[b].Position.y; });
+			std::vector<bool> lost(sites.size(), false);
+			for (size_t i : order) {
+				Site& s = sites[i];
+				const float length = lengthOf(s) * 0.7f;
+				const glm::vec3 side = Across(s.Direction), other = glm::cross(s.Direction, side);
+				glm::vec3 best = s.Direction;
+				float found = light(s.Position + best * length), score = found + 0.15f;
+				for (int k = 0; k < 6; k++) {
+					const float a = k * kTau / 6.0f;
+					const glm::vec3 way = Unit(s.Direction * 0.82f + (side * std::cos(a) + other * std::sin(a)) * 0.57f);
+					const float there = light(s.Position + way * length), value = there + 0.15f * glm::dot(way, s.Direction);
+					if (value > score) { score = value; found = there; best = way; }
+				}
+				if (found < seek * 0.35f) { lost[i] = true; continue; }
+				s.Direction = Unit(glm::mix(s.Direction, best, seek), s.Direction);
+				s.Face = Unit(s.Face - s.Direction * glm::dot(s.Face, s.Direction), Across(s.Direction));
+				const glm::ivec3 tip(glm::floor((s.Position + s.Direction * length) / cell));
+				float dark = 0.16f;
+				for (int q = 0; q <= 3; q++, dark /= 1.7f)
+					for (int z = -q; z <= q; z++) for (int x = -q; x <= q; x++) shade[key(tip + glm::ivec3(x, -q - 1, z))] += dark;
+			}
+			size_t kept = 0;
+			for (size_t i = 0; i < sites.size(); i++) if (!lost[i]) sites[kept++] = sites[i];
+			sites.resize(kept);
+		}
+
+		// What a lichen grows on: the part it is on and, as far as `Reach` says, the stems that come out of it
+		std::vector<const Piece*> CarriersOf(const Recipe& recipe, size_t lichen, const std::vector<std::vector<Piece>>& pieces) {
+			const Part& part = recipe.Parts[lichen];
+			std::vector<const Piece*> carriers;
+			for (size_t q = 0; q < lichen; q++) {
+				const Part* one = &recipe.Parts[q];
+				for (int steps = 0; one && steps <= part.Int(P::Reach); steps++, one = recipe.Find(one->On)) {
+					if (one->Id != part.On) continue;
+					if (steps == 0 || recipe.Parts[q].Is == Kind::Stem)
+						for (const Piece& piece : pieces[q]) if (!piece.Dead && piece.IndexCount > 0) carriers.push_back(&piece);
+					break;
+				}
+			}
+			return carriers;
+		}
+
 		void Tangents(Surface& s) {
 			std::vector<glm::vec3> along(s.Vertices.size(), glm::vec3(0.0f));
 			for (const std::vector<uint32_t>* list : { &s.Indices, &s.Far.Indices }) for (size_t i = 0; i + 2 < list->size(); i += 3) {
@@ -250,6 +336,14 @@ namespace Lunex::Nature {
 		for (size_t p = 0; p < recipe.Parts.size() && !w.Enough(); p++) {
 			const Part& part = recipe.Parts[p];
 			const uint64_t chance = Mix(Mix(recipe.Seed, 0x5EED), part.Id);
+			if (part.Is == Kind::Lichen) {
+				for (const Part* one = &part; one; one = recipe.Find(one->On)) hidden[p] = hidden[p] || one->Hidden;
+				const size_t before = out.Colonies.size();
+				// (nothing grows on a lichen, so a hidden one is not made at all)
+				if (!hidden[p] && part.On) MakeLichens(w, part, CarriersOf(recipe, p, pieces));
+				out.Pieces.push_back({ part.Id, static_cast<uint32_t>(out.Colonies.size() - before) });
+				continue;
+			}
 			std::vector<Site> sites;
 			if (part.On == 0) OnGround(part, chance, sites);
 			else {
@@ -260,11 +354,36 @@ namespace Lunex::Nature {
 				float longest = 0.0f;
 				for (const Piece& one : pieces[host]) longest = std::max(longest, one.Length);
 				for (const Piece& one : pieces[host]) {
+					if (one.Dead) continue;
 					if (surface) OnSurface(w, part, one, Mix(chance, one.Key), sites);
 					else OnStem(part, one, Mix(chance, one.Key), longest, sites);
 				}
 			}
+			// The crown of the stem of the ground it comes from, if that one keeps it in a shape
+			w.Envelope = {};
+			w.Level = 0;
+			if (part.On && (part.Is == Kind::Stem || part.Is == Kind::Leaf)) {
+				const Part* root = &part;
+				for (const Part* one; root->On && (one = recipe.Find(root->On)); root = one) w.Level++;
+				const size_t at = static_cast<size_t>(root - recipe.Parts.data());
+				if (!root->On && root->Is == Kind::Stem && root->As<CrownShape>(P::Crown) != CrownShape::None && !pieces[at].empty()) {
+					glm::vec3 foot(0.0f);
+					for (const Piece& one : pieces[at]) foot += one.Line.front().Position / static_cast<float>(pieces[at].size());
+					w.Envelope = Crown::Of(*root, foot, 1.0f, static_cast<uint32_t>(Mix(recipe.Seed, root->Id)));
+				}
+			}
+			if (w.Envelope) {
+				const bool last = std::none_of(recipe.Parts.begin(), recipe.Parts.end(), [&](const Part& one) { return one.On == part.Id && one.Is == Kind::Stem; });
+				KeepInCrown(w.Envelope, part, last, chance, sites);
+			}
 			if (part.On && (part.Is == Kind::Stem || part.Is == Kind::Leaf)) FightForLight(part, chance, sites);
+			if (part.On && part.Is == Kind::Stem) SeekLight(part, sites);
+			// (the line is not a ruler: each mouth reaches a little higher or lower)
+			if (const float browse = part.On && (part.Is == Kind::Stem || part.Is == Kind::Leaf) ? part.Get(P::Browse) : 0.0f; browse > 0.0f)
+				std::erase_if(sites, [&](const Site& s) {
+					const float reach = part.Is == Kind::Stem ? s.Direction.y * part.Get(P::Length) * s.HostLength * s.Scale * (s.Direction.y < 0.0f ? 1.3f : 0.6f) : 0.0f;
+					return s.Position.y + reach < browse + Either(s.Key, Browsed) * 0.12f;
+				});
 			hidden[p] = hidden[p] || part.Hidden;
 			const size_t surfaces = out.Surfaces.size();
 			size_t made = 0;
@@ -337,6 +456,7 @@ namespace Lunex::Nature {
 			out.Triangles += s.Indices.size() / 3;
 		}
 		for (glm::vec3& p : out.Walls) p *= recipe.Size;
+		for (LichenColony& c : out.Colonies) { c.At *= recipe.Size; c.Radius *= recipe.Size; }
 		if (out.Surfaces.empty()) out.Min = out.Max = glm::vec3(0.0f);
 		return out;
 	}

@@ -87,6 +87,19 @@ namespace Lunex {
 		else Report("Nature", "Failed to load " + path.filename().string(), true);
 	}
 
+	void AssetPlacement::DropHair(const std::filesystem::path& path, Entity host) {
+		if (!CanPlace()) return;
+		if (!host || !host.HasComponent<MeshComponent>()) { Report("Hair", "Hair grows on a mesh: drop it on one, or select one first", true); return; }
+		if (Entity entity = m_Entities.CreateHairEntity(host, path)) Report("Scene", "Hair put on " + host.GetName() + ": " + entity.GetName());
+		else Report("Hair", "Failed to load " + path.filename().string(), true);
+	}
+
+	void AssetPlacement::DropSimulation(const std::filesystem::path& path, const glm::vec3& at) {
+		if (!CanPlace()) return;
+		if (Entity entity = m_Entities.CreateSimulationEntity(path, at)) Report("Scene", "Simulation placed: " + entity.GetName());
+		else Report("Simulation", "Failed to load " + path.filename().string(), true);
+	}
+
 	void AssetPlacement::DropPrefab(const std::filesystem::path& path) {
 		if (!CanPlace()) return;
 		if (m_Entities.InstantiatePrefab(path, glm::vec3(0.0f)))

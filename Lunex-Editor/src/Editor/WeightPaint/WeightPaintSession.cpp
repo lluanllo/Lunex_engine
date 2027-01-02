@@ -95,6 +95,28 @@ namespace Lunex {
 	// SESSION
 	// ============================================================================
 
+	bool WeightPaintSession::MakeGroup(Entity entity, const std::string& group, float fresh) {
+		if (group.empty() || !CanPaint(entity)) return false;
+		if (!entity.HasComponent<SkinWeightsComponent>()) entity.AddComponent<SkinWeightsComponent>();
+		auto& skin = entity.GetComponent<SkinWeightsComponent>();
+		const auto& model = entity.GetComponent<MeshComponent>().MeshModel;
+		if (model->IsSkinned() && skin.Weights.Groups.empty() && skin.Weights.Meshes.empty()) {
+			skin.Weights = Anim::ReadSkinWeights(*model);
+			skin.AppliedModel = model.get();
+		}
+		Anim::Shape(skin.Weights, Anim::VertexCounts(*model));
+		const bool isNew = skin.Weights.FindGroup(group) < 0;
+		skin.ActiveGroup = skin.Weights.AddGroup(group);
+		skin.Locked.resize(skin.Weights.Groups.size(), 0);
+		if (isNew && fresh > 0.0f) {
+			Anim::GroupLayer values;
+			for (const size_t count : Anim::VertexCounts(*model)) values.emplace_back(count, fresh);
+			Anim::WriteGroup(skin.Weights, skin.ActiveGroup, values);
+		}
+		if (isNew) skin.Changed();
+		return true;
+	}
+
 	void WeightPaintSession::Begin(Entity entity) {
 		if (m_Entity) End();
 		if (!CanPaint(entity)) return;

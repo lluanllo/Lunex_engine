@@ -21,7 +21,12 @@ namespace Lunex::Nature {
 			uint64_t Key = 0;
 			glm::vec3 Leaning{ 0.0f };         // axis it turns away on after a fork
 			float Lean = 0.0f;                 // radians still to turn
+			glm::vec3 JoinAt{ 0.0f }, JoinAlong{ 0, 1, 0 };   // the arm it forked from, there
+			float JoinRadius = 0.0f, JoinLeft = 1e9f;
 		};
+
+		// What an arm comes out of: a stretch of middle line and its radius there (0: nothing)
+		struct Join { glm::vec3 At{ 0.0f }, Along{ 0, 1, 0 }; float Radius = 0.0f, Left = 1e9f; };   // Left: where its blunt end is
 
 		struct Stem {
 			const Part& Of;
@@ -267,7 +272,7 @@ namespace Lunex::Nature {
 			}
 		}
 
-		void Skinned(Workshop& w, const Stem& stem, Piece& piece, bool root) {
+		void Skinned(Workshop& w, const Stem& stem, Piece& piece, bool root, const Join& join) {
 			const Part& part = stem.Of;
 			const Wood wood(stem, piece, root);
 			const float random = Chance(stem.At.Key, 77);
@@ -312,13 +317,28 @@ namespace Lunex::Nature {
 				}
 				line.push_back(piece.Line.back());
 			}
+			// Where it comes out of another it swells, and has stations close enough to melt into it
+			const float collar = join.Radius > 0.0f ? part.Get(P::Collar) : 0.0f;
+			if (collar > 0.0f && piece.Line.size() > 1) {
+				const float whole = piece.Line.back().Distance;
+				for (const float step : { 0.3f, 0.6f, 0.9f, 1.2f, 1.6f, 2.2f }) {
+					const float at = join.Radius * step;
+					if (at >= whole) break;
+					const auto next = std::find_if(line.begin(), line.end(), [&](const Station& s) { return s.Distance >= at; });
+					if (next != line.end() && next->Distance - at < join.Radius * 0.15f) continue;
+					line.insert(next, piece.At(glm::mix(piece.T0, piece.T1, at / whole)));
+				}
+				const float own = std::max(piece.Line.front().Radius, 1e-5f);
+				for (Station& s : line) s.Radius *= 1.0f + collar * 0.4f * std::exp(-std::max(0.0f, s.Distance - join.Radius * 0.6f) / (own * 1.5f));
+			}
 			std::vector<float> along(line.size(), 0.0f);   // of the picture
 			if (stem.Bark) for (size_t i = 1; i < line.size(); i++) {
 				const float r = std::max((line[i].Radius + line[i - 1].Radius) * 0.5f, line.front().Radius * 0.35f);
 				along[i] = along[i - 1] + (line[i].Distance - line[i - 1].Distance) * times * stem.Bark->Meters.x / (kTau * std::max(r, 1e-5f) * stem.Bark->Meters.y);
 			}
 
-			const size_t index = w.SurfaceOf(part, Skin::Outside), woodIndex = wood.Plain() ? index : w.SurfaceOf(part, Skin::Bare);
+			const Skin skinOf = piece.Dead ? Skin::Bare : Skin::Outside;
+			const size_t index = w.SurfaceOf(part, skinOf), woodIndex = wood.Plain() ? index : w.SurfaceOf(part, Skin::Bare);
 			Surface& s = w.Out.Surfaces[index];
 			piece.Surface = index;
 			piece.FirstIndex = s.Indices.size();
@@ -363,6 +383,26 @@ namespace Lunex::Nature {
 					}
 				}
 			}
+			// Smooth joint: what would be inside of the other arm lies on its skin, and near it the normals are its own
+			std::vector<std::vector<glm::vec4>> melt;   // xyz: out of the other one; w: how much its normal counts
+			if (collar > 0.0f) {
+				melt.assign(count, std::vector<glm::vec4>(columns, glm::vec4(0.0f)));
+				const glm::vec3 to = piece.Line.back().Position - join.At;
+				const glm::vec3 away = Unit(to - join.Along * glm::dot(to, join.Along), Across(join.Along));
+				const float soft = std::max(piece.Line.front().Radius, 1e-5f) * (0.4f + 0.8f * collar);
+				for (int k = 0; k < count; k++) for (int a = 0; a < columns; a++) {
+					const glm::vec3 offset = rings[k][a] - join.At;
+					const float along_ = glm::dot(offset, join.Along);
+					if (std::abs(along_) > join.Radius * 6.0f) continue;
+					// (past a blunt end the other one is a dome, not a tube that goes on)
+					const glm::vec3 radial = offset - join.Along * std::min(along_, join.Left);
+					const float d = glm::length(radial);
+					// (what would end on the far side comes to this one)
+					const glm::vec3 way = d > 1e-6f && glm::dot(radial / d, away) > 0.3f ? radial / d : Unit(radial / std::max(d, 1e-6f) + away * 1.3f, away);
+					if (d < join.Radius * 0.99f) rings[k][a] = join.At + join.Along * std::min(along_, join.Left) + way * (join.Radius * 0.99f);
+					melt[k][a] = glm::vec4(way, collar * (1.0f - Smooth(0.0f, soft, d - join.Radius)));
+				}
+			}
 			// The normal of a grid of points, from those around each one
 			const auto normalAt = [&](const std::vector<std::vector<glm::vec3>>& grid, int i, int a, int low, int high, float way) {
 				const bool closed = gaps[i] <= 0.0f;
@@ -382,7 +422,9 @@ namespace Lunex::Nature {
 					// (what is in a groove gets less light)
 					const float light = (relief ? glm::clamp(glm::length(rings[i][a] - at.Position) / std::max(at.Radius * (1.0f + part.Get(P::Flare) * 0.5f), 1e-5f), 0.35f, 1.0f) : 1.0f) * lights[i][a];
 					const float turn = fraction(i, a) + wood.Twist * at.T + grains[i][a];
-					AddVertex(s, rings[i][a], normalAt(rings, i, a, 0, count - 1, 1.0f), stem.Bark ? image(turn, along[i] + shifts[i][a] * perMeter(i)) : glm::vec2(turn, at.Distance + shifts[i][a] + piece.T0 * piece.Length), { random, at.Radius }, { sway, piece.Moment, -at.T, light });
+					glm::vec3 normal = normalAt(rings, i, a, 0, count - 1, 1.0f);
+					if (!melt.empty()) normal = Unit(glm::mix(normal, glm::vec3(melt[i][a]), melt[i][a].w), normal);
+					AddVertex(s, rings[i][a], normal, stem.Bark ? image(turn, along[i] + shifts[i][a] * perMeter(i)) : glm::vec2(turn, at.Distance + shifts[i][a] + piece.T0 * piece.Length), { random, at.Radius }, { sway, piece.Moment, -at.T, light });
 				}
 			}
 			if (wood.Bare <= 0.0f) for (int i = 0; i + 1 < count; i++) for (int a = 0; a < sides; a++) {
@@ -503,13 +545,55 @@ namespace Lunex::Nature {
 		}
 	}
 
+	namespace {
+		// A stem that leaves the crown is shortened (all of its curve alike), one of the great ones that does not get to
+		// its edge is drawn out to it. False: nothing of it is left
+		bool Trim(const Workshop& w, const glm::vec3& base, std::vector<Piece>& arms, std::vector<Join>& joins) {
+			const Crown& crown = w.Envelope;
+			const auto out = [&](float factor) {
+				for (const Piece& piece : arms) for (const Station& s : piece.Line) {
+					const glm::vec3 p = base + (s.Position - base) * factor;
+					if (glm::distance(s.Position, base) > 1e-4f && crown.ReachOfWood(p, base.y) > 1.0f) return true;
+				}
+				return false;
+			};
+			float factor = 1.0f;
+			const float longest = w.Level == 1 ? 1.4f : w.Level == 2 ? 1.15f : 1.0f;
+			if (out(1.0f)) {
+				float in = 0.0f, outer = 1.0f;
+				for (int step = 0; step < 10; step++) { const float mid = (in + outer) * 0.5f; (out(mid) ? outer : in) = mid; }
+				factor = in;
+				if (factor < 0.25f) return false;
+			}
+			else if (longest > 1.0f) {
+				float in = 1.0f, outer = longest;
+				const auto enough = [&](float f) {
+					float reach = 0.0f;
+					for (const Piece& piece : arms) reach = std::max(reach, crown.ReachOfWood(base + (piece.Line.back().Position - base) * f, base.y));
+					return reach > 0.88f || out(f);
+				};
+				if (!enough(1.0f)) for (int step = 0; step < 8; step++) { const float mid = (in + outer) * 0.5f; (enough(mid) ? outer : in) = mid; }
+				factor = in;
+			}
+			if (factor == 1.0f) return true;
+			for (Piece& piece : arms) {
+				for (Station& s : piece.Line) { s.Position = base + (s.Position - base) * factor; s.Distance *= factor; }
+				piece.Length *= factor;
+			}
+			for (Join& join : joins) if (join.Radius > 0.0f && glm::distance(join.At, base) > arms.front().Line.front().Radius * 4.0f) join.At = base + (join.At - base) * factor;
+			return true;
+		}
+	}
+
 	void MakeStem(Workshop& w, const Part& part, const Site& site, std::vector<Piece>& pieces) {
 		const bool child = part.On != 0;
 		const Part* host = child ? w.Of.Find(part.On) : nullptr;
 		const bool onStem = host && host->Is == Kind::Stem;   // (on the rest, meters)
 		Stem stem{ part, site };
-		stem.Length = part.Get(P::Length) * (onStem ? site.HostLength : 1.0f) * site.Scale;
+		stem.Length = part.Get(P::Length) * (onStem ? site.HostLength : 1.0f) * site.Scale * (site.Dead ? 0.8f : 1.0f);
 		stem.Radius = part.Get(P::Radius) * (onStem ? std::min(site.HostRadius, site.HostRadius * std::sqrt(std::max(site.Scale, 0.05f))) : site.Scale);
+		if (onStem && part.Get(P::Pipe) > 0.0f) stem.Radius = std::min(stem.Radius, site.HostRadius * site.Share);
+		if (site.Dead) stem.Radius *= 0.8f;
 		if (stem.Length < 1e-4f || stem.Radius < 1e-5f) return;
 		stem.Detail = part.Get(P::Detail) * w.Of.Detail;
 		stem.Seed = static_cast<uint32_t>(site.Key >> 7);
@@ -518,7 +602,7 @@ namespace Lunex::Nature {
 		if (ridges > 0 || part.Get(P::Lumps) > 0.0f) stem.Sides = std::max(stem.Sides, static_cast<int>(std::min(ridges, 24) * 5 * std::sqrt(stem.Detail)));
 		stem.Sides = std::clamp(stem.Sides, 3, 160);
 		stem.Bark = FindScan(part.Scan);
-		if (stem.Bark && !stem.Bark->Skin) stem.Bark = nullptr;
+		if (stem.Bark && (!stem.Bark->Skin || site.Dead)) stem.Bark = nullptr;   // (dry ones are bare wood)
 		if (const float girth = kTau * stem.Radius * w.Of.Size; stem.Bark && !stem.Bark->Relief.empty() && part.Get(P::Relief) > 0.0f && girth > 0.35f) {
 			stem.Deep = stem.Bark->Depth * part.Get(P::Relief) * part.Get(P::PatternSize) / w.Of.Size;
 			stem.Sides = std::clamp(static_cast<int>(girth * (1.0f + part.Get(P::Flare) * 0.5f) / 0.03f * std::sqrt(stem.Detail)), stem.Sides, 260);
@@ -550,7 +634,11 @@ namespace Lunex::Nature {
 		trunk.Now.Side = Unit(site.Face - site.Direction * glm::dot(site.Face, site.Direction), Across(site.Direction));
 		trunk.Now.Radius = stem.RadiusAt(0.0f);
 		trunk.Key = site.Key;
+		// (a branch on the side of a stem comes out of it)
+		if (onStem && part.As<Place>(P::Place) != Place::Tip) { trunk.JoinAt = site.HostAt; trunk.JoinAlong = site.HostAlong; trunk.JoinRadius = site.HostRadius; trunk.JoinLeft = site.HostLeft; }
 
+		std::vector<Piece> grown;
+		std::vector<Join> joins;
 		for (size_t a = 0; a < arms.size() && a < 64; a++) {
 			Growing g = arms[a];
 			Piece piece;
@@ -562,6 +650,7 @@ namespace Lunex::Nature {
 			piece.Bend = bend;
 			piece.Moment = site.Moment;
 			piece.Scale = onStem ? 1.0f : site.Scale;
+			piece.Dead = site.Dead;
 			g.Now.Distance = 0.0f;
 			g.Now.T = g.T;
 			piece.Line.push_back(g.Now);
@@ -576,6 +665,7 @@ namespace Lunex::Nature {
 					g.Fork++; other.Fork++;
 					other.Key = Mix(g.Key, 900 + g.Fork);
 					g.Thick *= std::sqrt(share); other.Thick *= std::sqrt(1.0f - share);
+					other.JoinAt = g.Now.Position; other.JoinAlong = g.Now.Along; other.JoinRadius = g.Now.Radius * std::sqrt(share); other.JoinLeft = 1e9f;
 					g.Leaning = axis; g.Lean = angle * (1.0f - share);
 					other.Leaning = -axis; other.Lean = angle * share;
 					arms.push_back(other);
@@ -590,8 +680,13 @@ namespace Lunex::Nature {
 			if (piece.Line.size() < 2) continue;
 			// Where it comes out of what it grows on it is wider
 			if (child && a == 0 && piece.Line.size() > 3) piece.Line[0].Radius = std::min(piece.Line[0].Radius * 1.35f, std::max(site.HostRadius, piece.Line[0].Radius));
-			Skinned(w, stem, piece, a == 0);
-			pieces.push_back(std::move(piece));
+			joins.push_back({ g.JoinAt, g.JoinAlong, g.JoinRadius, g.JoinLeft });
+			grown.push_back(std::move(piece));
+		}
+		if (w.Envelope && w.Level > 0 && !Trim(w, site.Position, grown, joins)) return;
+		for (size_t a = 0; a < grown.size(); a++) {
+			Skinned(w, stem, grown[a], a == 0, joins[a]);
+			pieces.push_back(std::move(grown[a]));
 		}
 	}
 

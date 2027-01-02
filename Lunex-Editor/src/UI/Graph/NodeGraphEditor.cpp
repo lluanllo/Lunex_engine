@@ -84,6 +84,9 @@ namespace Lunex::UI {
 
 		ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);   // Tab opens / closes groups
 		ed::SetCurrentEditor(m_Context);
+		const ImVec2 corner = ImGui::GetCursorScreenPos(), space = ImGui::GetContentRegionAvail();
+		const ImVec2 center = ed::ScreenToCanvas(ImVec2(corner.x + space.x * 0.5f, corner.y + space.y * 0.5f));
+		m_ViewCenter = { center.x, center.y };
 		ed::Begin(m_ID.c_str());
 		m_State.Mouse = ImGui::GetMousePos();   // canvas space inside Begin / End
 		m_State.Hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);

@@ -8,9 +8,11 @@
 #include "Asset/PrefabLinks.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Scene/Components.h"
+#include "Scene/Components/HairAsset.h"
 #include "Project/Project.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
+#include "Simulation/SimAsset.h"
 #include "Log/Log.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -438,6 +440,25 @@ namespace Lunex {
 			entity.AddComponent<Rigidbody3DComponent>().Type = Rigidbody3DComponent::BodyType::Static;
 			entity.AddComponent<MeshCollider3DComponent>().Type = MeshCollider3DComponent::CollisionType::Concave;
 		}
+		m_Selection.Select(entity);
+		return entity;
+	}
+
+	Entity EntityOperations::CreateHairEntity(Entity host, const std::filesystem::path& path) {
+		if (!m_Scene || !host || !host.HasComponent<MeshComponent>() || !HairAsset::GetOrLoad(path)) return {};
+		Entity entity = m_Scene->CreateEntity(UniqueName(path.stem().string()));
+		m_Scene->SetParent(entity, host);
+		entity.GetComponent<TransformComponent>() = TransformComponent();
+		entity.AddComponent<HairComponent>().Asset = Project::StoredAssetPath(path.generic_string());
+		m_Selection.Select(entity);
+		return entity;
+	}
+
+	Entity EntityOperations::CreateSimulationEntity(const std::filesystem::path& path, const glm::vec3& at) {
+		if (!m_Scene || !Sim::SimAsset::GetOrLoad(path)) return {};
+		Entity entity = m_Scene->CreateEntity(UniqueName(path.stem().string()));
+		entity.GetComponent<TransformComponent>().Translation = at;
+		entity.AddComponent<GasDomainComponent>().Asset = Project::StoredAssetPath(path);
 		m_Selection.Select(entity);
 		return entity;
 	}

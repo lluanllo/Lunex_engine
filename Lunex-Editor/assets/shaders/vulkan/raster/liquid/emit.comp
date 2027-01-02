@@ -1,0 +1,53 @@
+// Compute:
+// One source fills the cells inside its shape: as many drops as they lack
+#version 450
+#include "liquid_common.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(push_constant) uniform Params { ivec4 First; ivec4 What; } PP;   // where its box starts; source
+#include "../gas/gas_shapes.glsl"
+#include "leave.glsl"
+shared float gReach;
+
+uint Mixed(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; return x ^ x >> 16; }
+
+void main() {
+	GasSource s = D.Sources[PP.What.x];
+	int first = int(s.Noise.x), count = int(s.Noise.y);
+	vec3 speed, none;
+	if (gl_LocalInvocationIndex == 0) gReach = ShapesAt(first, count, vec3(PP.First.xyz + ivec3(gl_WorkGroupID) * 4) + 2.0, none);
+	barrier();
+	if (gReach > D.Step.y * 5.0) return;
+	ivec3 c = PP.First.xyz + ivec3(gl_GlobalInvocationID);
+	if (!InBox(c) || texelFetch(tE, c, 0).w > 0.5) return;
+	int lacks = int(kFull) - Left[At(c) * kLeft + 6];
+	if (lacks <= 0) return;
+	vec3 g = vec3(c) + 0.5;
+	float here = ShapesAt(first, count, g, speed);
+	if (here > D.Step.y) return;
+	vec3 wanted = s.Velocity.xyz + speed * s.Noise.z;
+	if (s.Velocity.w != 0.0) {
+		const float e = 0.7;
+		vec3 away = vec3(ShapesAt(first, count, g + vec3(e, 0, 0), none), ShapesAt(first, count, g + vec3(0, e, 0), none), ShapesAt(first, count, g + vec3(0, 0, e), none)) - here;
+		wanted += s.Velocity.w * away / max(length(away), 1e-5);
+	}
+	if (s.Tint.w != 0.0) wanted += cross(D.Up.xyz, (g - (inverse(s.ToShape) * vec4(0.0, 0.0, 0.0, 1.0)).xyz) * D.Step.y) * s.Tint.w;
+	uint seed = Mixed(uint(At(c)) * 2654435761u ^ uint(D.Step.w * 97.0) ^ floatBitsToUint(D.Step.z));
+	for (int k = 0; k < 8 && lacks > 0; k++) {
+		int corner = (k + int(seed & 7u)) & 7;
+		uint r = Mixed(seed + uint(k) * 747796405u);
+		vec3 in_ = vec3(r & 1023u, r >> 10 & 1023u, r >> 20 & 1023u) / 1023.0;
+		vec3 p = vec3(c) + 0.25 + 0.5 * vec3(corner & 1, corner >> 1 & 1, corner >> 2) + (in_ - 0.5) * 0.42;
+		if (ShapesAt(first, count, p, none) > 0.0) continue;
+		// A slot: one that was left, or a new one
+		int left = atomicAdd(S.Free, -1);
+		uint slot;
+		if (left > 0) slot = FreeSlot[left - 1];
+		else {
+			slot = atomicAdd(S.Args[3], 1u);
+			if (slot >= uint(D.Liquid[0].w)) return;   // (sweep.comp takes the count back)
+		}
+		P[slot] = Drop(vec4(p, 15.0), vec4(wanted, 0.0), vec4(0.0), vec4(0.0));
+		Leave(P[slot]);
+		lacks--;
+	}
+}

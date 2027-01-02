@@ -58,6 +58,8 @@ namespace Lunex::UI {
 
 		// Selection (first selected node, 0 = none) - the node lives in GetCurrentGraph()
 		Graph::ID GetSelectedNode() const { return m_SelectedNode; }
+		// The middle of what the canvas shows, where nodes added from outside go
+		glm::vec2 ViewCenter() const { return m_ViewCenter; }
 		// Nodes added from outside the canvas: placed and selected on the next frame
 		void SelectAdded(const std::vector<Graph::ID>& nodes) { m_AddedNodes = nodes; m_State.PositionsDirty = true; }
 
@@ -96,6 +98,7 @@ namespace Lunex::UI {
 		Graph::NodeGraph* m_CurrentGraph = nullptr;
 		uint64_t m_LastRevision = 0;
 		int m_FrameDelay = 2;
+		glm::vec2 m_ViewCenter{ 0.0f };
 		Graph::ID m_SelectedNode = 0;
 		std::vector<Graph::ID> m_AddedNodes;
 

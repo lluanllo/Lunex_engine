@@ -25,6 +25,7 @@
 #include "../Editor/WeightPaint/WeightPaintSession.h"
 #include "../Editor/HairComb/HairCombSession.h"
 #include "../Viewport/CameraPreviewOverlay.h"
+#include "../Viewport/SurfacePick.h"
 #include "../UI/UICore.h"
 #include "../UI/UIComponents.h"
 
@@ -312,6 +313,19 @@ namespace Lunex {
 			else if (ext == ".lumesh") call(m_OnMeshAssetDrop);
 			else if (ext == ".luprefab") call(m_OnPrefabDrop);
 			else if (ext == ".lunature") call(m_OnNatureDrop);
+			else if (ext == ".lusim") {
+				if (m_Scene && m_OnSimulationDrop) m_OnSimulationDrop(filePath, SurfacePick::PickOrGround(*m_Scene, m_Projection, ToVec2(ImGui::GetMousePos()), 0.0f));
+			}
+			else if (ext == ".luhair") {
+				// The mesh under the mouse, or the selected one; of some hair, the one it grows on
+				const auto hostOf = [](Entity e) {
+					if (e && e.HasComponent<HairComponent>()) e = e.GetScene()->GetParent(e);
+					return e && e.HasComponent<MeshComponent>() ? e : Entity{};
+				};
+				Entity host = hostOf(m_HoveredEntity);
+				if (!host) host = hostOf(m_Selection.GetActive());
+				if (m_OnHairDrop) m_OnHairDrop(filePath, host);
+			}
 			else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
 				if (m_Scene) {
 					Entity source = m_Scene->CreateEntity(filePath.stem().string());

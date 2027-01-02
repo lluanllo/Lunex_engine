@@ -45,7 +45,7 @@ namespace Lunex::Inspectors {
 			PropertyEnum("Pins", c.Pins, { "None", "Top Edge", "Top Corners", "Left Edge", "Four Corners", "All Edges", "Vertex Group" });
 			if (c.Pins == ClothComponent::PinMode::Group) {
 				if (c.GenerateGrid) TextWrapped("A vertex group pins the mesh of the Mesh component: turn Generate Grid off.", TextVariant::Warning);
-				else VertexGroupField("Pin Group", c.PinGroup, nullptr, entity, "Weight 1 is pinned, less is held softly");
+				else VertexGroupField("Pin Group", c.PinGroup, nullptr, entity, "Weight 1 is pinned, less is held softly", entity);
 			}
 			if (c.Pins != ClothComponent::PinMode::None) PropertyEntity("Pinned To", scene, c.PinTarget, "This entity", false);
 			Separator();

@@ -1,0 +1,11 @@
+// Compute:
+// Every drop leaves its speed in the faces around it
+#version 450
+#define LIQUID_DROPS readonly
+#include "liquid_common.glsl"
+layout(local_size_x = 64) in;
+#include "leave.glsl"
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	if (i < S.Args[3] && P[i].At.w >= 0.0) Leave(P[i]);
+}

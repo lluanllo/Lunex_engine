@@ -9,6 +9,8 @@
 
 #include "Core/Core.h"
 
+#include <glm/glm.hpp>
+
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -40,6 +42,8 @@ namespace Lunex {
 		void DropMeshAsset(const std::filesystem::path& path);   // .lumesh
 		void DropPrefab(const std::filesystem::path& path);      // .luprefab, at the origin
 		void DropNature(const std::filesystem::path& path);      // .lunature
+		void DropHair(const std::filesystem::path& path, Entity host);   // .luhair, on an entity with a mesh
+		void DropSimulation(const std::filesystem::path& path, const glm::vec3& at);   // .lusim, its floor at `at`
 		Entity PlaceMesh(const Ref<MeshAsset>& mesh);
 		// What the import dialog produced: entities using a replaced asset take it; placed if asked
 		void OnImported(const MeshImportResult& result, bool place);

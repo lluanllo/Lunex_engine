@@ -46,11 +46,11 @@ namespace Lunex {
 		m_Materials = std::move(materials);
 		m_Detail.Clear();
 		PlayClip(-1);
-		if (m_Model && !m_Held) MaterialPreviewRenderer::ComputeModelBounds(m_Model, m_FileMin, m_FileMax);
+		if (m_Model && !m_Held && !m_Framed) MaterialPreviewRenderer::ComputeModelBounds(m_Model, m_FileMin, m_FileMax);
 	}
 
 	void ModelPreview::Hold(bool hold) {
-		if (m_Held && !hold && m_Model) MaterialPreviewRenderer::ComputeModelBounds(m_Model, m_FileMin, m_FileMax);
+		if (m_Held && !hold && m_Model && !m_Framed) MaterialPreviewRenderer::ComputeModelBounds(m_Model, m_FileMin, m_FileMax);
 		m_Held = hold;
 	}
 
@@ -210,7 +210,7 @@ namespace Lunex {
 	}
 
 	glm::vec3 ModelPreview::UpdatePose() {
-		std::vector<glm::mat4> bones;
+		std::vector<glm::mat4> bones = m_Bones;
 		glm::vec3 moved(0.0f);
 		const AnimationClip* clip = Clip();
 		if (clip && m_Model->IsSkinned()) {
@@ -271,7 +271,8 @@ namespace Lunex {
 		if (ImGui::IsItemActivated()) m_Taken = grabbed;
 		m_Clicked = ImGui::IsItemDeactivated() && !m_Taken && io.MouseDragMaxDistanceSqr[0] < 16.0f && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
 		if (ImGui::IsItemActive() && !m_Taken) {
-			if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f) && !io.KeyShift) {
+			const ImGuiMouseButton turns = m_LeftIsFree && !io.KeyAlt ? ImGuiMouseButton_Right : ImGuiMouseButton_Left;
+			if (ImGui::IsMouseDragging(turns, 0.0f) && !io.KeyShift) {
 				m_Yaw -= io.MouseDelta.x * 0.01f;
 				m_Pitch = std::clamp(m_Pitch + io.MouseDelta.y * 0.01f, -1.55f, 1.55f);
 			}
@@ -279,7 +280,7 @@ namespace Lunex {
 		}
 		if (!ImGui::IsItemHovered()) return;
 		if (io.MouseWheel != 0.0f) m_Zoom = std::clamp(m_Zoom * std::pow(0.88f, io.MouseWheel), 0.05f, 20.0f);
-		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) LookAgain();
+		if (!m_LeftIsFree && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) LookAgain();
 	}
 
 	// ============================================================================

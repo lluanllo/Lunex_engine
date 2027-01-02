@@ -37,6 +37,11 @@ vec3 Planck(float kelvin) {
 // The light of a thick flame at temperature x (1 = the flame's): the color of a black body that cools, and the fourth
 // power of the temperature (as the eye sees a fire: the light at one wavelength falls much faster)
 vec3 Glow(float x) {
+	if (D.Lists.z > 0) {   // (its own colors: brighter as it is hotter)
+		vec3 own = D.Ramp[0].rgb;
+		for (int i = 1; i < D.Lists.z; i++) own = mix(own, D.Ramp[i].rgb, clamp((x - D.Ramp[i - 1].w) / max(D.Ramp[i].w - D.Ramp[i - 1].w, 1e-3), 0.0, 1.0));
+		return own * own * (min(x, 1.8) * min(x, 1.8)) * D.Fire.rgb * D.Fire.w * 1.6;
+	}
 	vec3 c = Planck(D.Look.x * pow(clamp(x, 0.05, 2.0), 0.6));
 	x = min(x, 1.8);
 	return c / dot(c, vec3(0.2126, 0.7152, 0.0722)) * (x * x * x * x) * D.Fire.rgb * D.Fire.w;

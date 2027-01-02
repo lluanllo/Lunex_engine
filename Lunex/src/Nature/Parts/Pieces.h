@@ -7,6 +7,7 @@
 
 #include "Nature/Builder.h"
 #include "Nature/Chance.h"
+#include "Crown.h"
 
 #include <glm/gtc/constants.hpp>
 
@@ -45,6 +46,7 @@ namespace Lunex::Nature {
 		float Bend = 0.0f;                     // meters its tip goes beyond its base
 		float SwayAt(float t) const { return Sway + Bend * t * t; }   // (T of the whole stem: its forks go with it)
 		float Scale = 1.0f;
+		bool Dead = false;                     // dry: nothing grows on it
 
 		Station At(float t) const;
 	};
@@ -58,6 +60,10 @@ namespace Lunex::Nature {
 		float Scale = 1.0f;
 		uint64_t Key = 0;
 		float Sway = 0.0f, Moment = 0.0f;
+		glm::vec3 HostAt{ 0.0f }, HostAlong{ 0, 1, 0 };   // of a stem on the side of another: its middle line there
+		float Share = 1.0f;                               // of the section of what carries it (pipe model)
+		float HostLeft = 1e9f;                            // meters that a host with a blunt end goes on beyond it
+		bool Dead = false;
 	};
 
 	// A rock in its own space: a field of stones is made of a few of them, turned
@@ -68,6 +74,8 @@ namespace Lunex::Nature {
 		Shape& Out;
 		const std::function<bool()>& Stop;
 		bool Full = false;
+		Crown Envelope;               // of the part being made (none: as it grows)
+		int Level = 0;                // how many stems it is from the ground one
 		std::vector<std::pair<uint32_t, Stone>> Stones;   // by the part they are of
 
 		bool Enough() {

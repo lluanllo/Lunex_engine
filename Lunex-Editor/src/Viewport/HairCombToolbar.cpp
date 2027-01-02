@@ -27,6 +27,8 @@ namespace Lunex {
 			{ Comb::Smooth, "Smooth", "Each guide towards those around it (Shift with any tool)" },
 			{ Comb::Puff, "Puff", "Stands the hair up (Ctrl: flatten)" },
 			{ Comb::Flatten, "Flatten", "Lays the hair on the skin (Ctrl: puff)" },
+			{ Comb::Gel, "Gel", "Holds it: it does not move where it is painted (Ctrl: wash)" },
+			{ Comb::Wash, "Wash", "Takes the gel out (Ctrl: gel)" },
 		};
 
 		// The tool pictures, drawn so they stay sharp at any size
@@ -60,6 +62,17 @@ namespace Lunex {
 					for (int k = -1; k <= 1; k++) line(-0.32f + 0.12f * k, 0.3f, 0.28f + 0.12f * k, 0.08f);
 					line(-0.44f, 0.34f, 0.44f, 0.34f);
 					break;
+				case Comb::Gel:   // a drop, and one crossed out
+				case Comb::Wash:
+					dl->PathLineTo(at(0.0f, -0.4f));
+					dl->PathBezierQuadraticCurveTo(at(0.34f, 0.04f), at(0.22f, 0.24f));
+					dl->PathBezierQuadraticCurveTo(at(0.0f, 0.5f), at(-0.22f, 0.24f));
+					dl->PathBezierQuadraticCurveTo(at(-0.34f, 0.04f), at(0.0f, -0.4f));
+					if (tool == Comb::Gel) { dl->PathFillConcave(col); break; }
+					dl->PathStroke(col, 0, s * 0.08f);
+					line(-0.38f, 0.38f, 0.38f, -0.34f);
+					break;
+				default: break;
 			}
 		}
 	}

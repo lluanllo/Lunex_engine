@@ -21,7 +21,7 @@ namespace Lunex::NatureUI {
 	inline const glm::vec4 kThumbBack{ 0.27f, 0.3f, 0.32f, 1.0f };
 
 	inline ImU32 ColorOf(Nature::Kind kind) {
-		constexpr ImU32 colors[] = { IM_COL32(176, 128, 84, 255), IM_COL32(120, 190, 80, 255), IM_COL32(224, 120, 110, 255), IM_COL32(150, 116, 92, 255), IM_COL32(160, 160, 158, 255), IM_COL32(130, 190, 240, 255), IM_COL32(186, 150, 230, 255) };
+		constexpr ImU32 colors[] = { IM_COL32(176, 128, 84, 255), IM_COL32(120, 190, 80, 255), IM_COL32(224, 120, 110, 255), IM_COL32(150, 116, 92, 255), IM_COL32(160, 160, 158, 255), IM_COL32(130, 190, 240, 255), IM_COL32(186, 150, 230, 255), IM_COL32(210, 190, 80, 255) };
 		static_assert(std::size(colors) == static_cast<size_t>(Nature::Kind::Count), "a colour for each kind");
 		return colors[static_cast<int>(kind)];
 	}
@@ -60,6 +60,12 @@ namespace Lunex::NatureUI {
 				dl->AddPolyline(q, 5, color, ImDrawFlags_Closed, line); dl->AddLine(at(0.22f, 0.3f), at(0.52f, 0.38f), color, line * 0.8f); dl->AddLine(at(0.52f, 0.38f), at(0.78f, 0.3f), color, line * 0.8f); dl->AddLine(at(0.52f, 0.38f), at(0.5f, 0.96f), color, line * 0.8f);
 				break;
 			}
+			case Kind::Lichen:
+				for (const ImVec2 c : { at(0.34f, 0.62f), at(0.66f, 0.38f) }) {
+					for (int i = 0; i < 6; i++) dl->AddCircleFilled(ImVec2(c.x + std::cos(i * 1.047f) * size * 0.16f, c.y + std::sin(i * 1.047f) * size * 0.16f), size * 0.09f, color);
+					dl->AddCircle(c, size * 0.07f, color, 0, line);
+				}
+				break;
 			default: {   // a box: a model
 				const ImVec2 q[] = { at(0.5f, 0.06f), at(0.92f, 0.28f), at(0.92f, 0.72f), at(0.5f, 0.95f), at(0.08f, 0.72f), at(0.08f, 0.28f) };
 				dl->AddPolyline(q, 6, color, ImDrawFlags_Closed, line);

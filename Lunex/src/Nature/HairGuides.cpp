@@ -10,7 +10,8 @@ namespace Lunex::Nature {
 
 	namespace {
 		constexpr float kMostLength = 6.0f, kLeastLength = 0.02f;
-		constexpr size_t kGuideBytes = 12 + 4 + 2 + 4 * kGuideSteps;
+		constexpr size_t kGuideBytes = 12 + 4 + 2 + 4 * kGuideSteps, kMoreBytes = 2, kTieBytes = 1 + 4 * 21;
+		constexpr char kSecond[] = "v2:";          // what was saved before had guides only, without gel nor ties
 		constexpr size_t kMostGuides = 100'000;
 
 		uint32_t PackWay(const glm::vec3& way) {
@@ -40,24 +41,36 @@ namespace Lunex::Nature {
 
 	std::string HairGroom::Encoded() const {
 		std::vector<uint8_t> bytes;
-		bytes.reserve(Guides.size() * kGuideBytes);
+		bytes.reserve(8 + Guides.size() * (kGuideBytes + kMoreBytes) + Ties.size() * kTieBytes);
 		const auto put = [&](const auto& value) { const auto* p = reinterpret_cast<const uint8_t*>(&value); bytes.insert(bytes.end(), p, p + sizeof(value)); };
+		put(Reach);
+		put(static_cast<uint32_t>(Ties.size()));
+		for (const HairTie& tie : Ties) {
+			put(static_cast<uint8_t>(tie.Is));
+			put(tie.Point); put(tie.Out); put(tie.Path);
+			put(tie.Width); put(tie.Belly); put(tie.Tip); put(tie.Turns); put(tie.Fuzz); put(tie.Gel);
+		}
 		for (const HairGuide& guide : Guides) {
 			put(guide.Root);
 			put(PackWay(guide.Normal));
 			put(static_cast<uint16_t>(std::lround(glm::clamp(guide.Length / kMostLength, 0.0f, 1.0f) * 65535.0f)));
 			for (const glm::vec3& way : guide.Ways) put(PackWay(way));
+			put(static_cast<uint8_t>(std::lround(glm::clamp(guide.Gel, 0.0f, 1.0f) * 255.0f)));
+			put(guide.Tie);
 		}
 		constexpr char kDigits[] = "0123456789abcdef";
-		std::string text;
-		text.reserve(bytes.size() * 2);
+		std::string text = kSecond;
+		text.reserve(text.size() + bytes.size() * 2);
 		for (const uint8_t b : bytes) { text += kDigits[b >> 4]; text += kDigits[b & 15]; }
 		return text;
 	}
 
-	bool HairGroom::Decode(const std::string& text, HairGroom& groom) {
-		groom.Guides.clear();
-		if (text.size() % (kGuideBytes * 2) || text.size() / (kGuideBytes * 2) > kMostGuides) return false;
+	bool HairGroom::Decode(const std::string& all, HairGroom& groom) {
+		groom = {};
+		const bool second = all.starts_with(kSecond);
+		const std::string_view text = std::string_view(all).substr(second ? sizeof(kSecond) - 1 : 0);
+		const size_t each = kGuideBytes + (second ? kMoreBytes : 0);
+		if (text.size() % 2 || text.size() / (each * 2) > kMostGuides + kMostTies) return false;
 		const auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
 		std::vector<uint8_t> bytes(text.size() / 2);
 		for (size_t i = 0; i < bytes.size(); i++) {
@@ -67,7 +80,30 @@ namespace Lunex::Nature {
 		}
 		const uint8_t* at = bytes.data();
 		const auto take = [&](auto& value) { std::memcpy(&value, at, sizeof(value)); at += sizeof(value); };
-		std::vector<HairGuide> guides(bytes.size() / kGuideBytes);
+		size_t left = bytes.size();
+		HairGroom read;
+		const auto sound = [](const auto& v) { const float* f = reinterpret_cast<const float*>(&v); for (size_t i = 0; i < sizeof(v) / 4; i++) if (!std::isfinite(f[i])) return false; return true; };
+		if (second) {
+			uint32_t ties;
+			if (left < 8) return false;
+			take(read.Reach); take(ties);
+			left -= 8;
+			if (!sound(read.Reach) || ties > kMostTies || left < ties * kTieBytes) return false;
+			left -= ties * kTieBytes;
+			for (uint32_t t = 0; t < ties; t++) {
+				HairTie& tie = read.Ties.emplace_back();
+				uint8_t is;
+				take(is);
+				take(tie.Point); take(tie.Out); take(tie.Path);
+				take(tie.Width); take(tie.Belly); take(tie.Tip); take(tie.Turns); take(tie.Fuzz); take(tie.Gel);
+				if (is > static_cast<uint8_t>(Weave::Bun) || !sound(tie.Point) || !sound(tie.Out) || !sound(tie.Path) || !sound(tie.Width) || !sound(tie.Belly) || !sound(tie.Tip) || !sound(tie.Turns) || !sound(tie.Fuzz) || !sound(tie.Gel)) return false;
+				tie.Is = static_cast<Weave>(is);
+				tie.Out = Unit(tie.Out, { 0, 0, -1 });
+				tie.Turns = glm::clamp(tie.Turns, 0.0f, 60.0f);
+			}
+		}
+		if (left % each) return false;
+		std::vector<HairGuide> guides(left / each);
 		for (HairGuide& guide : guides) {
 			uint32_t packed;
 			uint16_t length;
@@ -76,8 +112,14 @@ namespace Lunex::Nature {
 			take(packed); guide.Normal = UnpackWay(packed);
 			take(length); guide.Length = static_cast<float>(length) / 65535.0f * kMostLength;
 			for (glm::vec3& way : guide.Ways) { take(packed); way = UnpackWay(packed); }
+			if (!second) continue;
+			uint8_t gel;
+			take(gel); guide.Gel = static_cast<float>(gel) / 255.0f;
+			take(guide.Tie);
+			if (guide.Tie > read.Ties.size()) guide.Tie = 0;
 		}
-		groom.Guides = std::move(guides);
+		read.Guides = std::move(guides);
+		groom = std::move(read);
 		return true;
 	}
 
@@ -172,6 +214,8 @@ namespace Lunex::Nature {
 		for (int k = 0; k < many; k++) {
 			const HairGuide& guide = groom.Guides[ids[k]];
 			out.Length += guide.Length * shares[k];
+			out.Gel += guide.Gel * shares[k];
+			if (k == 0) out.Tie = guide.Tie;   // (the nearest one)
 			for (int i = 0; i < kGuideSteps; i++) out.Ways[i] += guide.Ways[i] * shares[k];
 		}
 		for (glm::vec3& way : out.Ways) way = Unit(way, normal);
@@ -206,8 +250,9 @@ namespace Lunex::Nature {
 			std::array<float, kGuideSteps + 1> reach;
 			float most = 0.0f;
 			for (int i = 0; i <= kGuideSteps; i++) most = std::max(most, reach[i] = glm::clamp(stroke.Reaches(points[i]), 0.0f, 1.0f));
-			if (most <= 0.0f) continue;
-			touched = true;
+			// (scissors can pass between two points: they look at what is between them on their own)
+			if (most <= 0.0f && stroke.Tool != Comb::Cut) continue;
+			if (stroke.Tool != Comb::Cut) touched = true;
 			const float strength = glm::clamp(stroke.Strength, 0.0f, 1.0f);
 			switch (stroke.Tool) {
 				case Comb::Comb: {
@@ -224,6 +269,30 @@ namespace Lunex::Nature {
 				}
 				case Comb::Lengthen: guide.Length = std::min(guide.Length * (1.0f + 0.12f * most * strength), kMostLength); break;
 				case Comb::Shorten: guide.Length = std::max(guide.Length * (1.0f - 0.12f * most * strength), kLeastLength); break;
+				case Comb::Cut: {
+					// It ends where the scissors pass, and what is left keeps its shape
+					constexpr int kParts = 4;
+					float end = -1.0f;
+					for (int i = 1; i <= kGuideSteps * kParts && end < 0.0f; i++) {
+						const int from = (i - 1) / kParts;
+						const float part = static_cast<float>(i - from * kParts) / kParts;
+						if (stroke.Reaches(glm::mix(points[from], points[from + 1], part)) > 0.35f) end = (static_cast<float>(i) - 0.5f) / (kGuideSteps * kParts);
+					}
+					if (end < 0.0f) break;
+					touched = true;
+					float left = 0.0f;   // (of what is left: across its bends it is a little less)
+					glm::vec3 at = points[0];
+					for (int i = 0; i < kGuideSteps; i++) {
+						const float along = (i + 1) * end;
+						const int low = std::min(static_cast<int>(along), kGuideSteps - 1);
+						const glm::vec3 next = glm::mix(points[low], points[low + 1], along - low);
+						left += glm::distance(at, next);
+						guide.Ways[i] = Unit(next - at, guide.Ways[i]);
+						at = next;
+					}
+					guide.Length = std::max(left / std::max(length, 1e-9f), kLeastLength);
+					break;
+				}
 				case Comb::Smooth: {
 					uint32_t ids[8];
 					float shares[8];
@@ -239,6 +308,10 @@ namespace Lunex::Nature {
 					for (int i = 0; i < kGuideSteps; i++) guide.Ways[i] = Unit(glm::mix(guide.Ways[i], Unit(mean.Ways[i], guide.Ways[i]), most * strength * 0.5f), guide.Ways[i]);
 					break;
 				}
+				case Comb::Gel: guide.Gel = std::min(guide.Gel + 0.15f * most * strength, 1.0f); break;
+				case Comb::Wash: guide.Gel = std::max(guide.Gel - 0.15f * most * strength, 0.0f); break;
+				case Comb::Gather: if (most > 0.25f && stroke.Tie <= groom.Ties.size()) guide.Tie = stroke.Tie; break;
+				case Comb::Let: if (most > 0.25f) guide.Tie = 0; break;
 				case Comb::Puff:
 				case Comb::Flatten:
 					for (int i = 0; i < kGuideSteps; i++) {
@@ -249,7 +322,23 @@ namespace Lunex::Nature {
 					}
 					break;
 			}
-			KeepOut(guide);
+			if (!stroke.Outside) { KeepOut(guide); continue; }
+			// It goes around the skin, as long as it was
+			glm::vec3 at = guide.Root;
+			const float part = length * guide.Length / kGuideSteps;
+			for (int i = 0; i < kGuideSteps; i++) {
+				glm::vec3 way = guide.Ways[i];
+				for (int k = 0; k < 3; k++) {
+					const glm::vec3 to = at + way * part, push = stroke.Outside(to) - to;
+					const float deep = glm::length(push);
+					if (deep < 1e-3f * part) break;
+					// (it slides along the skin: one that goes straight in would only come back to where it was)
+					const glm::vec3 out = push / deep;
+					way = Unit(way - out * std::min(glm::dot(way, out), 0.0f) * 0.7f + push / std::max(part, 1e-9f), way);
+				}
+				guide.Ways[i] = way;
+				at += guide.Ways[i] * part;
+			}
 		}
 		return touched;
 	}

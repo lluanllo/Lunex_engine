@@ -10,8 +10,12 @@
 #include "Scene/Entity.h"
 
 #include <string>
+#include <unordered_map>
 
 namespace Lunex {
+
+	struct GasDomainComponent;
+	namespace Sim { class SimAsset; }
 
 	class GasSystem : public ISceneSystem {
 	public:
@@ -35,6 +39,11 @@ namespace Lunex {
 		SceneSystemPriority GetPriority() const override { return SceneSystemPriority::Animation; }
 
 	private:
+		// What the graph of a domain gives at its time, and what it pushes since `before`
+		void Evaluate(Entity entity, GasDomainComponent& domain, double before, bool runtime);
+
+		struct CachedAsset { Ref<Sim::SimAsset> Asset; float Age = 1e9f; };
+		std::unordered_map<std::string, CachedAsset> m_Assets;
 		SceneContext* m_Context = nullptr;
 		static inline std::string s_Name = "GasSystem";
 	};

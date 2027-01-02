@@ -57,6 +57,12 @@ namespace Lunex::PanelShortcuts {
 			Add("GeometryNodes.Save", "Save the geometry nodes", ShortcutScope::GeometryNodesEditor, { { Key::S, Ctrl } });
 			Add("AnimGraph.Save", "Save the animation graph", ShortcutScope::AnimGraphEditor, { { Key::S, Ctrl } });
 			Add("BehaviorTree.Save", "Save the behavior tree", ShortcutScope::BehaviorEditor, { { Key::S, Ctrl } });
+			Add("Hair.Save", "Save the hairstyle", ShortcutScope::HairStudio, { { Key::S, Ctrl } });
+			Add("Hair.Undo", "Undo the last change of the hairstyle", ShortcutScope::HairStudio, { { Key::Z, Ctrl } });
+			Add("Hair.Redo", "Redo the change of the hairstyle", ShortcutScope::HairStudio, { { Key::Y, Ctrl }, { Key::Z, Ctrl | Shift } });
+			Add("Simulation.Save", "Save the simulation", ShortcutScope::Simulation, { { Key::S, Ctrl } });
+			Add("Simulation.Play", "Play or pause the simulation", ShortcutScope::Simulation, { { Key::Space } });
+			Add("Simulation.Restart", "Start the simulation again", ShortcutScope::Simulation, { { Key::R } });
 			Add("Nature.Save", "Save the plant or the rock", ShortcutScope::NatureEditor, { { Key::S, Ctrl } });
 			Add("Nature.Undo", "Undo the last change of the plant or rock", ShortcutScope::NatureEditor, { { Key::Z, Ctrl } });
 			Add("Nature.Redo", "Redo the change of the plant or rock", ShortcutScope::NatureEditor, { { Key::Y, Ctrl }, { Key::Z, Ctrl | Shift } });

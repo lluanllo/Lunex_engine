@@ -7,10 +7,13 @@ layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 layout(set = 1, binding = 7, rgba16f) uniform image3D uGas;
 layout(set = 1, binding = 8, rgba16f) uniform image3D uVelocity;
 layout(set = 1, binding = 12, std430) readonly buffer Splats { int Splat[]; };   // splat.comp
-layout(push_constant) uniform Params { ivec4 First; ivec4 What; } PP;   // where the box of the source starts (cells or voxels); source, 1 = velocity
+layout(push_constant) uniform Params { ivec4 First; ivec4 What; } PP;   // where the box of the source starts (cells or voxels); source, 1 = velocity, 2 = color (in uVelocity)
+#include "gas_shapes.glsl"
+shared float gReach;   // of the middle of the group to the shapes of a graph
 
 // How much of it is at g (cells), `soft` meters at its edge
 float Coverage(GasSource s, vec3 g, float soft) {
+	if (s.Shape.w > 3.5) { vec3 speed; return clamp(0.5 - ShapesAt(int(s.Noise.x), int(s.Noise.y), g, speed) / soft, 0.0, 1.0); }
 	vec3 p = (s.ToShape * vec4(g, 1.0)).xyz;
 	vec3 half_ = s.Shape.xyz;
 	float d, eaten = 0.0;
@@ -61,11 +64,22 @@ void FromParticles(GasSource s, ivec3 c, bool velocity, float give) {
 
 void main() {
 	GasSource s = D.Sources[PP.What.x];
-	bool velocity = PP.What.y != 0;
+	bool velocity = PP.What.y == 1, color = PP.What.y == 2, cells = velocity || color, graph = s.Shape.w > 3.5;
+	if (graph) {
+		// (a group far from every shape has nothing to do)
+		if (gl_LocalInvocationIndex == 0) { vec3 speed; gReach = ShapesAt(int(s.Noise.x), int(s.Noise.y), (vec3(PP.First.xyz + ivec3(gl_WorkGroupID) * 4) + 2.0) * (cells ? 1.0 : 0.5), speed); }
+		barrier();
+		if (gReach > D.Step.y * (cells ? 5.0 : 2.5)) return;
+	}
 	ivec3 c = PP.First.xyz + ivec3(gl_GlobalInvocationID);
-	if (any(greaterThanEqual(c, velocity ? D.Size.xyz : D.Size.xyz * 2))) return;
+	if (any(greaterThanEqual(c, cells ? D.Size.xyz : D.Size.xyz * 2))) return;
 	float give = 1.0 - exp(-s.Feed.w * D.Step.x);
-	if (s.Shape.w > 2.5) { FromParticles(s, c, velocity, give); return; }
+	if (s.Shape.w > 2.5 && !graph) { if (!color) FromParticles(s, c, velocity, give); return; }
+	if (color) {
+		float k = Coverage(s, vec3(c) + 0.5, D.Step.y * 1.5) * give;
+		if (k > 0.0) imageStore(uVelocity, c, mix(imageLoad(uVelocity, c), vec4(s.Tint.rgb, 1.0), k));
+		return;
+	}
 	if (!velocity) {
 		float k = Coverage(s, (vec3(c) + 0.5) * 0.5, D.Step.y * 0.5) * give;
 		if (k <= 0.0) return;
@@ -75,6 +89,25 @@ void main() {
 		return;
 	}
 	vec4 u = imageLoad(uVelocity, c);
+	if (graph) {
+		vec3 g = vec3(c) + 0.5, speed, none;
+		int first = int(s.Noise.x), count = int(s.Noise.y);
+		float here = ShapesAt(first, count, g, speed), k = clamp(0.5 - here / D.Step.y, 0.0, 1.0) * give;
+		if (k <= 0.0) return;
+		vec3 wanted = s.Velocity.xyz + speed * s.Noise.z;
+		if (s.Velocity.w != 0.0) {
+			const float e = 0.7;
+			vec3 away = vec3(ShapesAt(first, count, g + vec3(e, 0, 0), none), ShapesAt(first, count, g + vec3(0, e, 0), none), ShapesAt(first, count, g + vec3(0, 0, e), none)) - here;
+			wanted += s.Velocity.w * away / max(length(away), 1e-5);
+		}
+		if (s.Tint.w != 0.0) {
+			vec3 middle = (inverse(s.ToShape) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+			wanted += cross(D.Up.xyz, (g - middle) * D.Step.y) * s.Tint.w;
+		}
+		u.xyz = mix(u.xyz, wanted, k);
+		imageStore(uVelocity, c, clamp(u, vec4(-200.0), vec4(200.0)));
+		return;
+	}
 	for (int a = 0; a < 3; a++) {
 		vec3 g = vec3(c) + 0.5;
 		g[a] -= 0.5;

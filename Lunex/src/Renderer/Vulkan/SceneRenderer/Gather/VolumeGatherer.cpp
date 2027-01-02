@@ -184,7 +184,7 @@ namespace Lunex::VulkanScene {
 
 	void GatherVolumes(Scene& scene, const VulkanRenderView& view, SceneFrameData& data) {
 		if (!view.PostProcess) return;   // previews: clear air, as with the World Volume
-		GatherClouds(data);
+		if (view.DrawSky || view.ViewID < kPreviewFirstView) GatherClouds(data);   // (a preview without sky: a studio)
 		GatherLightning(view, data);
 		std::vector<Candidate> found;
 		AddComponentVolumes(scene, view.CameraPosition, found);

@@ -30,6 +30,10 @@ namespace Lunex::UI {
 			case PinType::Transition: return ImVec4(0.98f, 0.72f, 0.28f, 1.0f);
 			case PinType::Behavior: return ImVec4(0.72f, 0.76f, 0.82f, 1.0f);
 			case PinType::Sound: return ImVec4(0.96f, 0.50f, 0.66f, 1.0f);
+			case PinType::Form:    return ImVec4(0.00f, 0.84f, 0.64f, 1.0f);
+			case PinType::Feed:    return ImVec4(1.00f, 0.55f, 0.18f, 1.0f);
+			case PinType::Pull:    return ImVec4(0.45f, 0.66f, 1.00f, 1.0f);
+			case PinType::Matter:  return ImVec4(0.90f, 0.90f, 0.92f, 1.0f);
 			default:               return ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
 		}
 	}
@@ -57,6 +61,12 @@ namespace Lunex::UI {
 			{ "Particles", ImVec4(0.52f, 0.22f, 0.50f, 1.0f) },
 			{ "Input Devices", ImVec4(0.514f, 0.192f, 0.290f, 1.0f) },
 			{ "Math",      ImVec4(0.141f, 0.384f, 0.514f, 1.0f) },
+			// Simulations
+			{ "Shapes",    ImVec4(0.05f, 0.42f, 0.34f, 1.0f) },
+			{ "Emitters",  ImVec4(0.60f, 0.27f, 0.07f, 1.0f) },
+			{ "Forces",    ImVec4(0.16f, 0.32f, 0.60f, 1.0f) },
+			{ "Simulation", ImVec4(0.36f, 0.24f, 0.52f, 1.0f) },
+			{ "Modulators", ImVec4(0.45f, 0.38f, 0.10f, 1.0f) },
 			{ "Debug",     ImVec4(0.35f, 0.35f, 0.38f, 1.0f) },
 			{ "Entity",    ImVec4(0.05f, 0.42f, 0.36f, 1.0f) },
 			{ "Audio",     ImVec4(0.52f, 0.20f, 0.30f, 1.0f) },

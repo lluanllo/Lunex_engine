@@ -23,6 +23,9 @@ namespace Lunex {
 		// The same for a mesh without bones that the wind moves (MeshComponent::Wind). Returns 2, or 0 without wind
 		int UploadWind(const MeshComponent& mesh);
 
+	// Whichever of the two the mesh needs
+	int UploadFor(const MeshComponent& mesh, const std::vector<glm::mat4>* bones);
+
 		// Editor weight-paint view: bone whose weights the next draws visualize (-1 = off)
 		void SetDebugBone(int bone);
 		int GetDebugBone();

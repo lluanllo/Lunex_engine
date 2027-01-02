@@ -356,12 +356,12 @@ namespace Lunex::Inspectors {
 			// Mode
 			SculptSession& session = SculptSession::Get();
 			if (session.IsWeightPainting() && WeightPaintSession::Get().GetEntity() == entity) {
-				if (ButtonBlock("Back to Object Mode")) session.SetMode(InteractionMode::Object, entity);
+				if (ButtonBlock("Done")) session.FinishPainting();
 			}
 			else {
 				const bool paints = WeightPaintSession::CanPaint(entity);
 				ImGui::BeginDisabled(!paints);
-				if (ButtonBlock("Weight Paint", ButtonVariant::Primary)) session.SetMode(InteractionMode::WeightPaint, entity);
+				if (ButtonBlock("Paint Vertex Groups", ButtonVariant::Primary)) session.SetMode(InteractionMode::WeightPaint, entity);
 				ImGui::EndDisabled();
 				if (!paints) TextWrapped("This mesh is made again (terrain, Nature, geometry nodes, a cloth grid): it cannot be painted.", TextVariant::Muted);
 			}

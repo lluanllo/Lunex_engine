@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ComponentSerializerEntries.h"
+#include "HairYaml.h"
 #include "YamlFields.h"
 
 #include "Scene/Components.h"
@@ -223,44 +224,43 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Hair() {
 		return ComponentSerializer::For<HairComponent>("HairComponent",
 			[](YAML::Emitter& out, HairComponent& component) {
-				Nature::HairStyle c = component.Style;
-				c.Source = Project::StoredAssetPath(c.Source);
-				YamlFields::WriteEnum(out, "Shape", c.Is);
-				LNX_HAIR_FIELDS(LNX_YAML_WRITE_FIELD)
-				if (!component.Material.empty()) out << YAML::Key << "Material" << YAML::Value << Project::StoredAssetPath(component.Material);
-				if (component.Wind != 1.0f) out << YAML::Key << "Wind" << YAML::Value << component.Wind;
-				if (c.Groom && !c.Groom->Guides.empty()) out << YAML::Key << "Groom" << YAML::Value << c.Groom->Encoded();
-				if (const Nature::HairPhysics& p = component.Physics; p != Nature::HairPhysics()) {
-					out << YAML::Key << "Physics" << YAML::Value << YAML::BeginMap;
-					out << YAML::Key << "On" << YAML::Value << p.On << YAML::Key << "Strands" << YAML::Value << p.Strands << YAML::Key << "Joints" << YAML::Value << p.Joints;
-					out << YAML::Key << "Stiffness" << YAML::Value << p.Stiffness << YAML::Key << "Damping" << YAML::Value << p.Damping << YAML::Key << "Gravity" << YAML::Value << p.Gravity;
-					out << YAML::Key << "Wind" << YAML::Value << p.Wind << YAML::Key << "Collide" << YAML::Value << p.Collide << YAML::EndMap;
+				if (!component.Asset.empty()) {
+					out << YAML::Key << "Asset" << YAML::Value << Project::StoredAssetPath(component.Asset);
+					if (const Nature::HairPlacement& at = component.Placed; !(at == Nature::HairPlacement())) {
+						out << YAML::Key << "Placed" << YAML::Value << YAML::BeginMap;
+						out << YAML::Key << "Move" << YAML::Value << at.Move << YAML::Key << "Turn" << YAML::Value << at.Turn << YAML::Key << "Size" << YAML::Value << at.Size;
+						out << YAML::EndMap;
+					}
+					// (the vertex groups are of this mesh, not of the file)
+					const Nature::HairStyle& c = component.Style;
+					if (!c.DensityGroup.empty()) out << YAML::Key << "DensityGroup" << YAML::Value << c.DensityGroup << YAML::Key << "DensityInvert" << YAML::Value << c.DensityInvert;
+					if (!c.LengthGroup.empty()) out << YAML::Key << "LengthGroup" << YAML::Value << c.LengthGroup << YAML::Key << "LengthInvert" << YAML::Value << c.LengthInvert;
+					if (const Nature::HairPhysics& p = component.Physics; !p.HoldGroup.empty())
+						out << YAML::Key << "Physics" << YAML::Value << YAML::BeginMap << YAML::Key << "HoldGroup" << YAML::Value << p.HoldGroup << YAML::Key << "HoldInvert" << YAML::Value << p.HoldInvert << YAML::EndMap;
 				}
+				else {
+					HairYaml::WriteStyle(out, component.Style);
+					if (!component.Material.empty()) out << YAML::Key << "Material" << YAML::Value << Project::StoredAssetPath(component.Material);
+					if (component.Physics != Nature::HairPhysics()) {
+						out << YAML::Key << "Physics" << YAML::Value;
+						HairYaml::WritePhysics(out, component.Physics);
+					}
+				}
+				if (component.Wind != 1.0f) out << YAML::Key << "Wind" << YAML::Value << component.Wind;
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "HairComponent";
 				auto& component = entity.AddOrReplaceComponent<HairComponent>();
-				Nature::HairStyle& c = component.Style;
-				YamlFields::ReadEnum(node, "Shape", c.Is);
-				LNX_HAIR_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::Read(node, "Asset", component.Asset, kName);
+				if (const YAML::Node placed = node["Placed"]; placed && placed.IsMap()) {
+					YamlFields::Read(placed, "Move", component.Placed.Move, kName);
+					YamlFields::Read(placed, "Turn", component.Placed.Turn, kName);
+					YamlFields::Read(placed, "Size", component.Placed.Size, kName);
+				}
+				HairYaml::ReadStyle(node, component.Style, kName);
 				YamlFields::Read(node, "Material", component.Material, kName);
 				YamlFields::Read(node, "Wind", component.Wind, kName);
-				if (const YAML::Node groom = node["Groom"]; groom && groom.IsScalar()) {
-					auto combed = std::make_shared<Nature::HairGroom>();
-					if (Nature::HairGroom::Decode(groom.Scalar(), *combed)) c.Groom = std::move(combed);
-					else LNX_LOG_WARN("HairComponent: its combing cannot be read, it grows as its settings say");
-				}
-				if (const YAML::Node physics = node["Physics"]; physics && physics.IsMap()) {
-					Nature::HairPhysics& p = component.Physics;
-					YamlFields::Read(physics, "On", p.On, kName);
-					YamlFields::Read(physics, "Strands", p.Strands, kName);
-					YamlFields::Read(physics, "Joints", p.Joints, kName);
-					YamlFields::Read(physics, "Stiffness", p.Stiffness, kName);
-					YamlFields::Read(physics, "Damping", p.Damping, kName);
-					YamlFields::Read(physics, "Gravity", p.Gravity, kName);
-					YamlFields::Read(physics, "Wind", p.Wind, kName);
-					YamlFields::Read(physics, "Collide", p.Collide, kName);
-				}
+				HairYaml::ReadPhysics(node["Physics"], component.Physics, kName);
 			});
 	}
 
@@ -349,11 +349,26 @@ namespace Lunex::ComponentSerializers::Entries {
 
 	ComponentSerializer GasDomain() {
 		return ComponentSerializer::For<GasDomainComponent>("GasDomainComponent",
-			[](YAML::Emitter& out, GasDomainComponent& c) { LNX_GAS_DOMAIN_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](YAML::Emitter& out, GasDomainComponent& c) {
+				LNX_GAS_DOMAIN_FIELDS(LNX_YAML_WRITE_FIELD)
+				if (c.Asset.empty()) return;
+				out << YAML::Key << "Asset" << YAML::Value << Project::StoredAssetPath(c.Asset);
+				if (!c.Feeds) out << YAML::Key << "Feeds" << YAML::Value << false;
+				if (c.Sound != 1.0f) out << YAML::Key << "Sound" << YAML::Value << c.Sound;
+				if (c.Values.empty()) return;
+				out << YAML::Key << "Values" << YAML::Value << YAML::BeginMap;
+				for (const auto& [name, value] : c.Values) out << YAML::Key << name << YAML::Value << value;
+				out << YAML::EndMap;
+			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "GasDomainComponent";
 				auto& c = entity.AddOrReplaceComponent<GasDomainComponent>();
 				LNX_GAS_DOMAIN_FIELDS(LNX_YAML_READ_FIELD)
+				if (!node["Asset"]) return;
+				Read(node, "Asset", c.Asset, kName);
+				c.Feeds = node["Feeds"].as<bool>(true);
+				c.Sound = node["Sound"].as<float>(1.0f);
+				for (const auto& value : node["Values"]) c.Values[value.first.as<std::string>()] = value.second.as<glm::vec4>(glm::vec4(0.0f));
 			});
 	}
 

@@ -4,6 +4,7 @@
 #include "Nature/Builder.h"
 #include "Nature/Presets.h"
 #include "Nature/Hair.h"
+#include "Nature/HairPresets.h"
 #include "Nature/Solid.h"
 
 #include <yaml-cpp/yaml.h>
@@ -75,7 +76,7 @@ namespace Suite_Nature {
 			Check(shape.Triangles > 0 && shape.Triangles < 3'000'000, name + ": a sensible number of triangles");
 			Check(shape.Warning.empty(), name + ": whole");
 			Check(shape.Min.y < 0.12f * size.y, name + ": it does not float");
-			Check(shape.Surfaces.size() >= r.Parts.size(), name + ": every part gives something");
+			Check(shape.Surfaces.size() >= static_cast<size_t>(std::count_if(r.Parts.begin(), r.Parts.end(), [](const Part& one) { return !one.Hidden; })), name + ": every part gives something");
 			for (const Surface& s : shape.Surfaces) {
 				const std::string part = name + " / " + r.Find(s.Part)->Name;
 				bool sound = true, unit = true;
@@ -107,9 +108,12 @@ namespace Suite_Nature {
 				const float agree = Agree(s);
 				if (agree < 0.93f) printf("  %s: %.3f of it looks the way of its normals\n", part.c_str(), agree);
 				// (what covers a trunk or a stone has the normals of what it covers)
-				Check(agree > (r.Find(s.Part)->Is == Kind::Leaf && r.Find(s.Part)->On ? 0.7f : 0.92f), part + ": triangles that look out");
+				Check(agree > ((r.Find(s.Part)->Is == Kind::Leaf || r.Find(s.Part)->Is == Kind::Lichen) && r.Find(s.Part)->On ? 0.7f : 0.92f), part + ": triangles that look out");
 			}
 			Check(Same(shape, Build(r)), name + ": the same twice");
+			if (const Recipe back = Again(r); back != r)   // (which of its values)
+				for (size_t i = 0; i < std::min(back.Parts.size(), r.Parts.size()); i++) for (const ParamInfo& info : Params())
+					if (back.Parts[i].Get(info.Id) != r.Parts[i].Get(info.Id)) printf("  %s, %s: %s is not kept\n", name.c_str(), r.Parts[i].Name.c_str(), info.Key);
 			Check(Again(r) == r, name + ": its file keeps it");
 			if (folder) {
 				YAML::Emitter asset;
@@ -133,6 +137,57 @@ namespace Suite_Nature {
 					base += s.Vertices.size();
 				}
 			}
+		}
+
+		// Lichens: every kind of them turned on, on the presets that have them
+		for (const char* name : { "Holm Oak", "Oak", "Boulder" }) {
+			Recipe r = FindPreset(name)->Make();
+			for (Part& p : r.Parts) p.Hidden = false;
+			const Shape shape = Build(r);
+			const std::string of = std::string(name) + " with lichens";
+			Check(!shape.Colonies.empty() && shape.Warning.empty(), of + ": they grow");
+			size_t lichen = 0;
+			for (const Surface& s : shape.Surfaces) if (r.Find(s.Part)->Is == Kind::Lichen) lichen += s.Indices.size() / 3;
+			printf("%-18s %8zu triangles of %zu in %zu colonies\n", name, lichen, shape.Triangles, shape.Colonies.size());
+			if (std::string_view(name) != "Boulder") Check(lichen * 2 < shape.Triangles - lichen, of + ": at most half as many triangles again");
+			bool apart = true;
+			for (size_t i = 0; i < shape.Colonies.size(); i++) for (size_t j = i + 1; j < shape.Colonies.size(); j++)
+				apart = apart && glm::distance(shape.Colonies[i].At, shape.Colonies[j].At) >= std::max(shape.Colonies[i].Radius, shape.Colonies[j].Radius) * 0.599f;   // (their edges overlap)
+			Check(apart, of + ": no colony starts inside of another");
+			// On what carries them: the middle of some colonies against every triangle of the rest
+			for (size_t i = 0; i < shape.Colonies.size(); i += std::max<size_t>(1, shape.Colonies.size() / 40)) {
+				const glm::vec3 at = shape.Colonies[i].At;
+				float nearest = FLT_MAX;
+				for (const Surface& s : shape.Surfaces) {
+					if (r.Find(s.Part)->Is == Kind::Lichen) continue;
+					for (size_t t = 0; t + 2 < s.Indices.size() && nearest > 0.03f; t += 3) {
+						const glm::vec3 a = s.Vertices[s.Indices[t]].Position, b = s.Vertices[s.Indices[t + 1]].Position, c = s.Vertices[s.Indices[t + 2]].Position;
+						const glm::vec3 n = Unit3(glm::cross(b - a, c - a));
+						const glm::vec3 p = at - n * glm::dot(at - a, n);
+						const bool within = glm::dot(glm::cross(b - a, p - a), n) >= 0.0f && glm::dot(glm::cross(c - b, p - b), n) >= 0.0f && glm::dot(glm::cross(a - c, p - c), n) >= 0.0f;
+						const auto edge = [&](const glm::vec3& x, const glm::vec3& y) { return glm::distance(at, x + (y - x) * glm::clamp(glm::dot(at - x, y - x) / std::max(glm::dot(y - x, y - x), 1e-12f), 0.0f, 1.0f)); };
+						nearest = std::min(nearest, within ? std::abs(glm::dot(at - a, n)) : std::min({ edge(a, b), edge(b, c), edge(c, a) }));
+					}
+				}
+				Check(nearest <= 0.03f, of + ": a colony on its carrier");
+			}
+			Check(Same(shape, Build(r)), of + ": the same twice");
+		}
+		// A smooth joint: nothing of a branch is left inside of the trunk it comes out of
+		{
+			Recipe r;
+			const uint32_t trunk = r.Add(Kind::Stem, "Trunk").Id;
+			r.Find(trunk)->Set(P::Length, 3).Set(P::Radius, 0.3f).Set(P::TipRadius, 1).Set(P::Wander, 0).Set(P::Angle, 0).Set(P::AngleEnd, 0).Set(P::AngleVary, 0).Set(P::SizeVary, 0).Set(P::End, StemEnd::Round);
+			const uint32_t branch = r.Add(Kind::Stem, "Branch", trunk).Id;
+			r.Find(branch)->Set(P::From, 0.5f).Set(P::To, 0.5f).Set(P::Length, 0.5f).Set(P::Radius, 0.4f).Set(P::Wander, 0).Set(P::Angle, 90).Set(P::AngleEnd, 90).Set(P::AngleVary, 0).Set(P::SizeVary, 0);
+			const auto inside = [&](float collar) {
+				r.Find(branch)->Set(P::Collar, collar);
+				const Shape shape = Build(r);
+				int many = 0;
+				for (const Surface& s : shape.Surfaces) if (s.Part == branch) for (const Vertex& v : s.Vertices) many += glm::length(glm::vec2(v.Position.x, v.Position.z)) < 0.3f * 0.9f;
+				return many;
+			};
+			Check(inside(0.0f) > 0 && inside(1.0f) == 0, "the foot of a branch melts into its trunk");
 		}
 
 		// Closed things: their volume is over 0 and the one they should have
@@ -422,9 +477,175 @@ namespace Suite_Nature {
 					for (const glm::mat4& m : all) tied_ = std::max(tied_, glm::distance(glm::vec3(m * glm::vec4(0.3f, 1.2f, -0.4f, 1.0f)), glm::vec3(host * glm::vec4(0.3f, 1.2f, -0.4f, 1.0f))));
 					Check(off < 0.03f * std::abs(size.x) && tied_ < 0.03f * std::abs(size.x), "hair that moves: on a host of another size (" + std::to_string(off) + ", " + std::to_string(tied_) + ")");
 				}
+				// The head is hit or turns, and then nothing else happens to it: what moves only fades, whatever its springs
+				{
+					struct Swing { float First, Most, Last, Apart; };
+					const auto swing = [&](float stiffness, float damping, const std::function<glm::mat4(float)>& head, float until) {
+						HairPhysics loose = physics;
+						loose.Stiffness = stiffness; loose.Damping = damping;
+						HairChains hair(hung.Rig);
+						HairForces quiet;
+						Swing out{};
+						std::vector<float> peaks(4, 0.0f);   // of each second
+						std::vector<glm::vec3> was;
+						const float dt = 1.0f / 60.0f;
+						for (int f = 0; f < 60 * 5; f++) {
+							was = hair.Points();
+							const float t = f * dt;
+							hair.Step(loose, std::vector<glm::mat4>(40, head(std::min(t, until))), quiet, dt);
+							if (f < 2) continue;
+							float energy = 0.0f;
+							for (size_t k = 0; k < was.size(); k++) { const glm::vec3 v = (hair.Points()[k] - was[k]) / dt; energy += glm::dot(v, v) / was.size(); }
+							if (t > until + dt * 1.5f) { float& peak = peaks[std::min(static_cast<size_t>(t - until), peaks.size() - 1)]; peak = std::max(peak, energy); }
+							// How far two strands that grew side by side get from each other
+							if (t < until + 1.0f) for (size_t a = 5; a < was.size(); a += 6) {
+								float nearest = FLT_MAX; size_t other = a;
+								for (size_t b = 5; b < was.size(); b += 6) if (b != a) if (const float d = glm::distance(hung.Rig->Points[a], hung.Rig->Points[b]); d < nearest) { nearest = d; other = b; }
+								out.Apart = std::max(out.Apart, std::abs(glm::distance(hair.Points()[a], hair.Points()[other]) - nearest));
+							}
+						}
+						out.First = peaks[0]; out.Last = peaks.back();
+						for (size_t i = 1; i < peaks.size(); i++) out.Most = std::max(out.Most, peaks[i] / std::max(peaks[i - 1], 1e-4f));
+						return out;
+					};
+					const auto hit = [](float t) { return glm::translate(glm::mat4(1.0f), glm::vec3(1.5f * t, 0, 0)); };
+					const auto turn = [](float t) { return glm::rotate(glm::mat4(1.0f), glm::radians(300.0f) * t, glm::vec3(0, 1, 0)); };
+					for (const float stiffness : { 0.1f, 0.35f, 0.9f }) for (const float damping : { 0.0f, 0.35f }) {
+						const Swing a = swing(stiffness, damping, hit, 0.4f), b = swing(stiffness, damping, turn, 0.3f);
+						printf("  stiff %.2f damp %.2f: hit %.3f -> %.5f (x%.2f) apart %.3f, turn %.3f -> %.5f (x%.2f) apart %.3f\n", stiffness, damping, a.First, a.Last, a.Most, a.Apart, b.First, b.Last, b.Most, b.Apart);
+						Check(a.Most < 1.05f && b.Most < 1.05f, "hair that moves: what swings only fades");
+						Check(a.Last < 0.02f * a.First + 1e-4f && b.Last < 0.02f * b.First + 1e-4f, "hair that moves: it ends still");
+						Check(a.First < 2.25f * 1.5f, "hair that moves: no faster than what hit it");
+					}
+				}
 				// Taken far away at once it does not cross the scene
 				run(glm::translate(glm::mat4(1.0f), glm::vec3(500.0f)), 1.0f / 61.0f);
 				Check(far(glm::translate(glm::mat4(1.0f), glm::vec3(500.0f))) < 0.01f, "hair that moves: a jump");
+			}
+			// Tied, in locks, held, and on another head
+			{
+				HairStyle fine = style;
+				fine.Children = 0; fine.Length = 0.3f; fine.Count = 1500;
+				HairGroom groom = MakeGroom(fine, skin, 200);
+				for (HairGuide& g : groom.Guides) if (g.Root.y > 0.5f) g.Tie = 1;
+				HairTie tie;
+				tie.Is = Weave::Braid; tie.Point = { 0.0f, 1.1f, 0.0f }; tie.Out = { 0, 1, 0 };
+				tie.Path = { glm::vec3(0.1f, 0.15f, 0), glm::vec3(0.4f, 0.1f, 0), glm::vec3(0.7f, -0.1f, 0) };
+				tie.Width = 0.05f; tie.Gel = 0.0f;
+				groom.Ties = { tie };
+				groom.Guides[3].Gel = 1.0f;
+				HairGroom back;
+				const bool read = HairGroom::Decode(groom.Encoded(), back);
+				Check(read && back.Ties == groom.Ties && back.Guides[3].Gel == 1.0f && back.Guides[7].Tie == groom.Guides[7].Tie, "tied: saved and read");
+				Check(!HairGroom::Decode(groom.Encoded().substr(0, 40), back) && back.Guides.empty(), "tied: half of it is not read");
+				fine.Groom = std::make_shared<HairGroom>(groom);
+				HairPhysics physics;
+				physics.On = true; physics.Strands = 30; physics.Joints = 6;
+				for (const Weave is : { Weave::Loose, Weave::Braid, Weave::Twist, Weave::Dreadlock, Weave::Bun }) {
+					auto one = std::make_shared<HairGroom>(groom);
+					one->Ties[0].Is = is;
+					fine.Groom = one;
+					const HairGrowth grown = GrowHair(fine, skin, HairRecipe(fine, nullptr), {}, physics);
+					sound(grown, "tied");
+					const bool tail = is != Weave::Bun;
+					Check(grown.Rig && grown.Rig->Tails.size() == (tail ? 1u : 0u) && grown.Rig->Strands.size() == (tail ? 31u : 30u), "tied: the tail has its strand");
+					const float far_ = grown.Made.Max.x;
+					Check(tail ? far_ > 0.65f && far_ < 0.95f : far_ < 0.9f, "tied: as far as its tail (" + std::to_string(far_) + ")");
+				}
+				{	// It hangs, and turns as it goes
+					fine.Groom = std::make_shared<HairGroom>(groom);
+					const HairGrowth grown = GrowHair(fine, skin, HairRecipe(fine, nullptr), {}, physics);
+					HairChains chains(grown.Rig);
+					HairForces forces;
+					physics.Stiffness = 0.1f;
+					const glm::mat4 over = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0, 0, 1));
+					for (int f = 0; f < 240; f++) chains.Step(physics, std::vector<glm::mat4>(31, glm::rotate(glm::mat4(1.0f), glm::radians(std::min(f * 1.5f, 90.0f)), glm::vec3(0, 0, 1))), forces, 1.0f / 60.0f);
+					const glm::vec3 tip = chains.Points().back(), rigid = glm::vec3(over * glm::vec4(grown.Rig->Points.back(), 1.0f));
+					Check(tip.y < rigid.y - 0.1f, "tied: the tail falls (" + std::to_string(tip.y) + " of " + std::to_string(rigid.y) + ")");
+					std::vector<glm::mat4> all;
+					chains.Matrices(all);
+					Check(std::abs(glm::determinant(glm::mat3(all.back())) - 1.0f) < 1e-3f && glm::distance(glm::vec3(all.back() * glm::vec4(grown.Rig->Points.back(), 1.0f)), tip) < 1e-4f, "tied: what goes with it turns and is where it is");
+					// With gel on it, it does not
+					HairPhysics held = physics;
+					auto rig = std::make_shared<HairRig>(*grown.Rig);
+					rig->Strands.back().Gel = 1.0f;
+					HairChains stiff(rig);
+					held.HoldRoot = held.HoldTip = 1.0f;
+					for (int f = 0; f < 200; f++) { const glm::mat4 at = glm::rotate(glm::mat4(1.0f), 0.8f * std::sin(f * 0.2f), glm::vec3(0, 0, 1)); stiff.Step(held, std::vector<glm::mat4>(31, at), forces, 1.0f / 60.0f); if (f < 199) continue; float off = 0.0f; for (size_t i = 0; i < stiff.Points().size(); i++) off = std::max(off, glm::distance(stiff.Points()[i], glm::vec3(at * glm::vec4(rig->Points[i], 1.0f)))); Check(off < 0.004f, "held: it goes with the head (" + std::to_string(off) + ")"); }
+				}
+				HairStyle locks = style;
+				locks.Children = 0; locks.Locks = 60; locks.Count = 3000; locks.LockWidth = 0.02f; locks.Length = 0.4f;
+				for (const Weave is : { Weave::Dreadlock, Weave::Braid, Weave::Twist, Weave::Loose }) {
+					locks.LockIs = is;
+					const HairGrowth grown = GrowHair(locks, skin, HairRecipe(locks, nullptr), {}, physics);
+					sound(grown, "locks");
+					Check(grown.Rig && grown.Rig->Strands.size() == 30 && grown.Rig->Strands[0].Whole, "locks: each one is a strand, while there are enough");
+				}
+				// Only near its guides
+				HairGroom some = MakeGroom(fine, skin, 200);
+				const HairSeats seats = SeatsOf(skin, 400);
+				Check(seats.Places.size() == 400 && seats.Apart > 0.05f && seats.Apart < 0.2f, "seats all over it");
+				RemoveGuides(some, [](const glm::vec3& p, const glm::vec3&) { return p.y > 0.999f ? 0.0f : 1.0f; });
+				some.Reach = seats.Apart;
+				locks.Locks = 0; locks.Length = 0.01f;
+				locks.Groom = std::make_shared<HairGroom>(some);
+				const HairGrowth near_ = GrowHair(locks, skin, HairRecipe(locks, nullptr));
+				Check(near_.Made.Triangles > 1000 && near_.Made.Min.y > 0.999f - some.Reach - 0.02f, "hair only near its guides (" + std::to_string(near_.Made.Min.y) + ")");
+				const int added = AddGuides(some, seats, fine, skin, [](const glm::vec3& p, const glm::vec3&) { return p.y < 0.01f ? 1.0f : 0.0f; });
+				Check(added > 20 && AddGuides(some, seats, fine, skin, [](const glm::vec3& p, const glm::vec3&) { return p.y < 0.01f ? 1.0f : 0.0f; }) == 0, "guides where there were none, once");
+				// On a head of twice the size, elsewhere
+				HairSkin large = skin;
+				for (glm::vec3& p : large.Positions) p = p * 2.0f + glm::vec3(5, 1, 0);
+				const HairGroom put = Fitted(groom, HeadOf(skin), skin.Meter, large);
+				float off = 0.0f;
+				for (size_t g = 0; g < put.Guides.size(); g++) off = std::max(off, glm::distance(put.Guides[g].Root, groom.Guides[g].Root * 2.0f + glm::vec3(5, 1, 0)));
+				Check(off < 0.1f && std::abs(put.Guides[0].Length / groom.Guides[0].Length - 2.0f) < 0.01f && glm::distance(put.Ties[0].Point, groom.Ties[0].Point * 2.0f + glm::vec3(5, 1, 0)) < 1e-3f, "a combing on another head (" + std::to_string(off) + ")");
+			}
+			// The ones to start from
+			{
+				HairSkin ball;
+				for (int y = 0; y <= 24; y++) for (int x = 0; x <= 48; x++) {
+					const float a = x / 48.0f * 6.2831853f, b = y / 24.0f * 3.1415926f;
+					const glm::vec3 n(std::sin(b) * std::sin(a), std::cos(b), std::sin(b) * std::cos(a));
+					ball.Positions.push_back(n * 0.1f); ball.Normals.push_back(n);
+				}
+				for (uint32_t y = 0; y < 24; y++) for (uint32_t x = 0; x < 48; x++) { const uint32_t i = y * 49 + x; ball.Indices.insert(ball.Indices.end(), { i, i + 49, i + 1, i + 1, i + 49, i + 50 }); }
+				Check(std::abs(HeadOf(ball).Radius - 0.1f) < 0.012f, "the head of a ball");
+				Check(LikelyMeter(0.1f) == 1.0f && LikelyMeter(0.4f) == 1.0f && LikelyMeter(11.0f) == 100.0f && LikelyMeter(115.0f) == 1000.0f && LikelyMeter(0.0f) == 1.0f, "the units of a head");
+				{	// The scissors, and a comb that pushes it into the head
+					HairGroom groom = *MakeHairDo("Long", ball).Style.Groom;
+					const HairSeats seats = SeatsOf(ball, 2000);
+					const HairOutside outside(seats, 0.0015f);
+					const auto lowest = [&] { float low = 1.0f; for (const HairGuide& g : groom.Guides) for (const glm::vec3& p : PointsOf(g, 0.4f)) low = std::min(low, p.y); return low; };
+					HairStroke cut;
+					cut.Tool = Comb::Cut;
+					cut.Lengths.assign(groom.Guides.size(), 0.4f);
+					cut.Outside = std::cref(outside);
+					cut.Reaches = [](const glm::vec3& p) { return std::abs(p.y + 0.15f) < 0.02f ? 1.0f : 0.0f; };
+					const float was = lowest();
+					Brush(groom, cut);
+					Check(was < -0.25f && lowest() > -0.17f && lowest() < -0.1f, "scissors: it ends where they pass (" + std::to_string(lowest()) + ")");
+					HairStroke comb = cut;
+					comb.Tool = Comb::Comb; comb.Strength = 1.0f;
+					comb.Reaches = [](const glm::vec3&) { return 1.0f; };
+					comb.Moves = [](const glm::vec3& p) { return -p * 0.3f; };
+					for (int i = 0; i < 6; i++) Brush(groom, comb);
+					float deepest = 1.0f;
+					for (const HairGuide& g : groom.Guides) for (const glm::vec3& p : PointsOf(g, 0.4f)) deepest = std::min(deepest, glm::length(p));
+					printf("  cut from %.3f to %.3f m, combed inwards: %.4f m from the middle of a head of 0.1\n", was, lowest(), deepest);
+					Check(deepest > 0.09f, "combed inwards, it stays out of the head");
+				}
+				for (const HairPreset& preset : HairPresets()) {
+					HairDo made = MakeHairDo(preset.Name, ball);
+					const auto begun = std::chrono::steady_clock::now();
+					const HairGrowth grown = GrowHair(made.Style, ball, HairRecipe(made.Style, nullptr), {}, made.Physics);
+					const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - begun).count();
+					size_t in = 0;
+					for (const Vertex& v : grown.Made.Surfaces.empty() ? std::vector<Vertex>() : grown.Made.Surfaces[0].Vertices) in += glm::length(v.Position) < 0.088f;
+					printf("  %-14s %4zu guides %8zu triangles %7.1f ms, %zu strands, down to %.2f m, %zu points inside\n", preset.Name, made.Style.Groom->Guides.size(), grown.Made.Triangles, ms, grown.Rig ? grown.Rig->Strands.size() : 0, grown.Made.Min.y, in);
+					sound(grown, preset.Name);
+					Check(made.Style.Groom->Guides.size() > 20 && grown.Made.Triangles > 10000 && grown.Made.Triangles < 3'500'000 && in * 50 < grown.Made.Surfaces[0].Vertices.size(), std::string("a hairstyle: ") + preset.Name);
+				}
 			}
 			// A group: only the top face, and half as long
 			skin.Density.assign(skin.Positions.size(), 0.0f);
@@ -463,6 +684,42 @@ namespace Suite_Nature {
 			const size_t one = Build(r).Triangles;
 			r.Parts[0].Set(P::Cross, 2);
 			Check(Build(r).Triangles == one * 2, "crossed leaves");
+		}
+		// Crown shapes: None is as if there were none, the others keep every leaf inside, and the limits of their numbers hold
+		for (const char* name : { "Maple", "Pine" }) {
+			const Recipe r = FindPreset(name)->Make();
+			Recipe other = r;
+			other.Parts[0].Set(P::CrownWidth, 0.05f).Set(P::CrownHeight, 0.05f).Set(P::CrownBase, 60).Set(P::CrownFill, 0).Set(P::CrownRough, 1);
+			Check(Same(Build(r), Build(other)), std::string(name) + ": without a crown its numbers change nothing");
+		}
+		{
+			Recipe r = FindPreset("Holm Oak")->Make();
+			Part& root = r.Parts[0];
+			Check(root.As<CrownShape>(P::Crown) == CrownShape::Dome && root.Get(P::CrownWidth) > root.Get(P::CrownHeight), "crown: the holm oak is a wide dome");
+			const auto leaves = [&](const Recipe& of, const Shape& shape, float& wide, float& low, float& high) {
+				size_t count = 0;
+				wide = 0.0f; low = FLT_MAX; high = -FLT_MAX;
+				for (const Surface& s : shape.Surfaces) if (of.Find(s.Part)->Is == Kind::Leaf) for (size_t i = 0; i < s.Near; i++, count++) {
+					const glm::vec3 p = s.Vertices[i].Position;
+					wide = std::max(wide, std::hypot(p.x, p.z)); low = std::min(low, p.y); high = std::max(high, p.y);
+				}
+				return count;
+			};
+			for (int shape = 1; shape <= static_cast<int>(CrownShape::Umbrella); shape++) {
+				root.Set(P::Crown, static_cast<float>(shape)).Set(P::CrownWidth, 6).Set(P::CrownHeight, 3).Set(P::CrownBase, 2).Set(P::CrownRough, 0);
+				const Shape made = Build(r);
+				float wide, low, high;
+				const size_t count = leaves(r, made, wide, low, high);
+				const std::string of = "crown " + std::to_string(shape);
+				if (!(count > 0 && wide < 3.3f && high < 5.3f && low > 1.7f)) printf("  %s: %zu leaf vertices, %.2f wide, %.2f to %.2f\n", of.c_str(), count, wide, low, high);
+				Check(count > 0 && wide < 3.3f && high < 5.3f && low > 1.7f, of + ": its leaves are inside");
+				Check(Same(made, Build(r)), of + ": the same twice");
+			}
+			root.Set(P::Crown, CrownShape::Dome).Set(P::CrownWidth, Info(P::CrownWidth).Min).Set(P::CrownHeight, Info(P::CrownHeight).Min).Set(P::CrownFill, 0).Set(P::CrownRough, 1);
+			Check(Build(r).Warning.empty(), "crown: the smallest one");
+			root.Set(P::CrownWidth, Info(P::CrownWidth).Max).Set(P::CrownHeight, Info(P::CrownHeight).Max).Set(P::CrownBase, Info(P::CrownBase).Max).Set(P::CrownFill, 1);
+			const Shape high = Build(r);
+			Check(high.Triangles > 0 && std::isfinite(high.Max.y) && std::isfinite(high.Min.x), "crown: the largest one, over all of the tree");
 		}
 		printf("Nature: %d passed, %d failed\n", g_Pass, g_Fail);
 		return g_Fail;

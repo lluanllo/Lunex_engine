@@ -94,6 +94,10 @@ namespace Lunex {
 		Entity CreateMeshEntity(const Ref<MeshAsset>& mesh);
 		// A plant or a rock (.lunature), grown already; solid when it has a trunk or stone
 		Entity CreateNatureEntity(const std::filesystem::path& path);
+		// A child of `host` (with a mesh) that wears the .luhair (selected)
+		Entity CreateHairEntity(Entity host, const std::filesystem::path& path);
+		// A Gas Domain that takes the .lusim, the floor of its box at `at` (selected)
+		Entity CreateSimulationEntity(const std::filesystem::path& path, const glm::vec3& at);
 		// The entities that use `mesh` (same asset ID) take it, after a reimport. Returns how many
 		uint32_t ReplaceMeshAsset(const Ref<MeshAsset>& mesh);
 

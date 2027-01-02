@@ -62,6 +62,14 @@ namespace Lunex {
 		bool RayAt(const ImVec2& mouse, glm::vec3& from, glm::vec3& along) const;
 		// The model was clicked, without dragging, in this frame
 		bool WasClicked() const { return m_Clicked; }
+		// The same mouse as the viewport, for what is edited with brushes: the left button is of the panel, the right one turns
+		// and the middle one moves
+		void LeftIsFree(bool free) { m_LeftIsFree = free; }
+		// What the view frames, instead of the model. And its bones, in place of a clip (empty: as its vertices are)
+		void FrameOn(const glm::vec3& low, const glm::vec3& high) { m_Framed = true; m_FileMin = low; m_FileMax = high; }
+		void SetBones(std::vector<glm::mat4> bones) { m_Bones = std::move(bones); }
+		const glm::vec3& Toward() const { return m_Toward; }   // from the model to the camera
+		void LookFrom(float yaw, float pitch, float zoom = 1.0f) { m_Yaw = yaw; m_Pitch = pitch; m_Zoom = zoom; m_Pan = glm::vec2(0.0f); }
 		// The view stays as it is while the size of the model changes
 		void Hold(bool hold);
 
@@ -111,6 +119,8 @@ namespace Lunex {
 		glm::vec3 m_Right{ 1.0f, 0.0f, 0.0f }, m_Toward{ 0.0f, 0.0f, 1.0f };   // of the screen, and to the camera
 		ImVec2 m_Origin{ 0, 0 }, m_Size{ 0, 0 };
 		std::vector<std::function<void(ImDrawList*)>> m_After;
+		bool m_LeftIsFree = false, m_Framed = false;
+		std::vector<glm::mat4> m_Bones;
 		bool m_Drawn = false, m_Clicked = false, m_Taken = false, m_Held = false;
 	};
 

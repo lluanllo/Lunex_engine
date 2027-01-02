@@ -140,7 +140,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 300 | `AnimationSystem` | all | Animators, skinning |
 | 300 | `VolumeSystem` | Play, Simulate | Volume noise drift |
 | 300 | `ParticleSystem` | all but Paused | Particles |
-| 300 | `GasSystem` | all but Paused | Time of gas domains and sources |
+| 300 | `GasSystem` | all but Paused | Time of gas domains and sources; evaluates the graph of those with an `Asset` (`.lusim`), starts their shock waves, and pushes the rigid bodies in a liquid |
 | 300 | `ClothSystem` | Edit, Play, Simulate | Cloth. In Play, cloth that looks small or is behind the camera takes a step every 2 to 4 frames |
 | 300 | `CableSystem` | Edit, Play, Simulate | Ropes and wires between two entities (`CableComponent`). Editing, they hang as they rest (a catenary, `Physics/Cable/CableRope`); running, they swing, lie on things and feel the fields of the cloth. One that Holds limits how far its two bodies get, in every physics step (`PhysicsTick`, `HoldWithRope`, the same as a Rope joint). `Ends`, `LineOf`, `LengthOf`, `SetLength`, `Push`, `Blast` |
 | 350 | `RagdollSystem` | Physics modes | Ragdolls |
@@ -165,7 +165,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `MeshComponents.h` | `MeshComponent` (model), `MaterialComponent`, `TextureComponent` (**deprecated**, kept for old scenes) |
 | `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
 | `NatureComponents.h` | `NatureComponent` (`Recipe`, `Variation`, `Wind`: times what the air moves it, 0 still): owns the model of the entity's `MeshComponent`. A `MeshCollider3DComponent` of that entity uses its trunks and rocks, never its leaves |
-| `HairComponent.h` | `HairComponent` (`Style`: strands, cards, models or nature, and its `Groom` when it was combed by hand (`Nature/HairGuides.h`, saved as text); `Material`, `Wind`, `Physics` (`Nature/HairChains.h`: off by default)): on a child of the entity with the mesh, one for each kind of hair. "Add > Hair" makes the child. Density and length may follow a vertex group |
+| `HairComponent.h` | `HairComponent` (`Style`: strands, cards, models or nature, and its `Groom` when it was combed by hand (`Nature/HairGuides.h`, saved as text); `Material`, `Wind`, `Physics` (`Nature/HairChains.h`: off by default)): on a child of the entity with the mesh, one for each kind of hair. "Add > Hair" makes the child. Density, length and hold may follow a vertex group. With `Asset` (`.luhair`) style, physics and material come from the file |
 | `CableComponent.h` | `CableComponent` |
 | `PhysicsComponents.h` | `Rigidbody2DComponent`, `BoxCollider2DComponent`, `CircleCollider2DComponent`, `Rigidbody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, `CylinderCollider3DComponent`, `ConeCollider3DComponent`, `MeshCollider3DComponent`, `CharacterController3DComponent`, `JointComponent`, `ClothComponent`, `RagdollComponent` |
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |
@@ -179,7 +179,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `ForceFieldComponent.h` | `ForceFieldComponent` (wind, push, attract, vortex, turbulence, thick air; everywhere, box, sphere or cone: the scale of the entity is its size). The math is `Physics/Fields/ForceField.h` and, the same, `assets/shaders/vulkan/shared/force_field.glsl` |
 | `LooseGroundComponent.h` | `LooseGroundComponent` (Layer or Heap; seven presets with `ApplyLooseGroundPreset`). Its mesh and its material are made by the system: they are not saved. The simulation is `Physics/Loose/LooseField.h` (heights, no engine in it), its mesh `Physics/Loose/LooseMesh.h` |
 | `StyleComponents.h` | `RenderStyleComponent` (a lighting shader and effects over the image, with their values). The first one that is on and not hidden counts for the scene |
-| `GasComponents.h` | `GasDomainComponent` (box where fire and smoke are simulated: the transform is its size), `GasSourceComponent` (what feeds it; `Sound`: how loud its fire or its bang is). A copy starts empty; a move keeps its fire |
+| `GasComponents.h` | `GasDomainComponent` (box where fire, smoke or a liquid is simulated: the transform is its size; with `Asset` everything comes from a `.lusim` and the scale multiplies the size in it), `GasSourceComponent` (what feeds it; `Sound`: how loud its fire or its bang is). A copy starts empty; a move keeps its fire |
 | `GameplayComponents.h` | `GameplayTagsComponent`, `InteractableComponent`, `InteractorComponent` |
 | `AIComponents.h`, `CinematicComponents.h`, `NetworkComponents.h` | `BehaviorTreeComponent`, `SequenceComponent`, `NetworkObjectComponent` |
 | `NavigationComponents.h` | `NavMeshVolumeComponent`, `NavModifierComponent`, `NavLinkComponent`, `NavObstacleComponent`, `NavAgentComponent`, `PerceptionComponent` |

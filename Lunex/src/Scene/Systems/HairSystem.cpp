@@ -10,6 +10,7 @@
 #include "Nature/NatureAsset.h"
 #include "Nature/NatureGeometry.h"
 #include "Project/Project.h"
+#include "Scene/Components/HairAsset.h"
 #include "Resources/Mesh/Model.h"
 #include "Scene/Components.h"
 #include "Scene/DrawnMesh.h"
@@ -52,7 +53,7 @@ namespace Lunex {
 			return model;
 		}
 
-		Nature::HairSkin MakeSkin(const Model& model, const Nature::HairStyle& style, const SkinWeightsComponent* groups, bool bones) {
+		Nature::HairSkin MakeSkin(const Model& model, const Nature::HairStyle& style, const SkinWeightsComponent* groups, bool bones, const Nature::HairPhysics* physics = nullptr) {
 			Nature::HairSkin skin;
 			const auto meshes = Anim::GroupMeshes(model);
 			const auto counts = Anim::VertexCounts(meshes);
@@ -63,6 +64,7 @@ namespace Lunex {
 			};
 			layer(style.DensityGroup, style.DensityInvert, skin.Density);
 			layer(style.LengthGroup, style.LengthInvert, skin.Length);
+			if (physics && physics->On) layer(physics->HoldGroup, physics->HoldInvert, skin.Hold);
 			for (size_t m = 0; m < meshes.size(); m++) {
 				const uint32_t first = static_cast<uint32_t>(skin.Positions.size());
 				skin.Positions.insert(skin.Positions.end(), meshes[m].Positions.begin(), meshes[m].Positions.end());
@@ -112,6 +114,8 @@ namespace Lunex {
 		Nature::HairPhysics Physics;           // what of it makes it grow again
 		std::unique_ptr<Nature::HairChains> Chains;
 		std::vector<glm::mat4> Roots;
+		// What was last taken from its .luhair
+		struct { uint64_t Asset = 0, Version = 0; const Model* Skin = nullptr; float Meter = 1.0f; Nature::HairPlacement Placed; } Taken;
 
 		~HairRuntime() { if (Job) Job->Stop = true; }
 	};
@@ -202,6 +206,7 @@ namespace Lunex {
 		Nature::HairForces forces;
 		forces.Time = m_Time;
 		if (mesh.Wind) forces.Wind = glm::vec3((*mesh.Wind)[0][0]);
+		for (const Nature::HairRig::Limb& limb : rig.Limbs) forces.Limbs.push_back(world * palette[std::clamp(limb.Bone, 0, rt.Palette - 1)]);
 		std::vector<Cloth::Collider> colliders;
 		const float thickness = 0.01f;
 		if (PhysicsWorld* pw = moves && dt > 0.0f ? PhysicsCore::Get().GetWorld() : nullptr) {
@@ -318,23 +323,44 @@ namespace Lunex {
 			};
 			take();   // (also when something changed meanwhile: it is newer than what is seen)
 
-			// Does it have to grow again?
-			const auto* groups = host.HasComponent<SkinWeightsComponent>() ? &host.GetComponent<SkinWeightsComponent>() : nullptr;
-			const bool grouped = !hair.Style.DensityGroup.empty() || !hair.Style.LengthGroup.empty();
 			const bool boned = host.HasComponent<AnimatorComponent>() && std::any_of(skin->GetMeshes().begin(), skin->GetMeshes().end(), [](const Ref<Mesh>& m) { return m->IsSkinned(); });
 			uint64_t version = 0;
 			for (const auto& mesh : skin->GetMeshes()) version = Nature::Mix(version, Nature::Mix(mesh->GetUniqueID(), mesh->GetVertexVersion()));
 			// (a mesh that something deforms every frame: once it is still)
 			const bool deforming = version != rt.Seen && hair.Shown && !wait;
 			rt.Seen = version;
+			const float meter = MeterOf(scene.GetWorldTransform(host));
+
+			// A saved hairstyle: fitted to this head when it, the mesh or its place change
+			if (hair.Asset.empty()) rt.Taken = {};
+			else {
+				const Ref<HairAsset> asset = HairAsset::GetOrLoad(Project::ResolveAssetPath(hair.Asset));
+				if (!asset) { nothing("Its hairstyle (.luhair) is missing or cannot be read"); rt.Taken = {}; continue; }
+				auto& taken = rt.Taken;
+				if (taken.Asset != asset->Version() || taken.Skin != skin.get() || (taken.Version != version && !deforming) || !(taken.Placed == hair.Placed) || std::abs(meter / taken.Meter - 1.0f) >= 0.02f) {
+					taken = { asset->Version(), version, skin.get(), meter, hair.Placed };
+					Nature::HairStyle style = asset->Style;
+					style.DensityGroup = hair.Style.DensityGroup; style.DensityInvert = hair.Style.DensityInvert;
+					style.LengthGroup = hair.Style.LengthGroup; style.LengthInvert = hair.Style.LengthInvert;
+					Nature::HairSkin on;
+					if (style.Groom && SkinFor(entity, on)) style.Groom = std::make_shared<const Nature::HairGroom>(Nature::Fitted(*style.Groom, asset->Head, asset->Meter, on, hair.Placed));
+					hair.Style = std::move(style);
+					Nature::HairPhysics physics = asset->Physics;
+					physics.HoldGroup = hair.Physics.HoldGroup; physics.HoldInvert = hair.Physics.HoldInvert;
+					hair.Physics = std::move(physics);
+					hair.Material = asset->Material;
+				}
+			}
+
+			// Does it have to grow again?
+			const auto* groups = host.HasComponent<SkinWeightsComponent>() ? &host.GetComponent<SkinWeightsComponent>() : nullptr;
+			const bool grouped = !hair.Style.DensityGroup.empty() || !hair.Style.LengthGroup.empty() || (hair.Physics.On && !hair.Physics.HoldGroup.empty());
 			// (painted bones change what it follows, a painted group where it grows)
 			const uint64_t revision = groups && (grouped || boned) ? groups->Revision : 0;
 			const uint64_t file = hair.Style.Is == Nature::HairShape::Nature && !hair.Style.Source.empty() ? Nature::VersionOf(hair.Style.Source) : 0;
-			const glm::mat4 at = scene.GetWorldTransform(host);
-			const float meter = MeterOf(at);
-			// (only these three make it grow again)
+			// (only these make it grow again)
 			Nature::HairPhysics physics;
-			if (hair.Physics.On) { physics.On = true; physics.Strands = hair.Physics.Strands; physics.Joints = hair.Physics.Joints; physics.Collide = hair.Physics.Collide; }
+			if (hair.Physics.On) { physics.On = true; physics.Strands = hair.Physics.Strands; physics.Joints = hair.Physics.Joints; physics.Collide = hair.Physics.Collide; physics.HoldGroup = hair.Physics.HoldGroup; physics.HoldInvert = hair.Physics.HoldInvert; }
 			const bool same = rt.Started && std::abs(meter / rt.Meter - 1.0f) < 0.02f && rt.Style == hair.Style && rt.Physics == physics && rt.Material == hair.Material && rt.Skin == skin.get() && (rt.Version == version || deforming) && rt.Groups == revision && rt.File == file && rt.Boned == boned;
 			if (!same && (!rt.Job || wait)) {   // (one at a time: while a slider moves, the last ones shown are never far behind)
 				if (rt.Job) rt.Job->Stop = true;
@@ -349,7 +375,7 @@ namespace Lunex {
 				if (hair.Style.Is == Nature::HairShape::Models && hair.Style.Source.empty()) { nothing("Choose the model that grows"); rt.Started = true; continue; }
 				auto job = std::make_shared<Growing>();
 				job->Style = hair.Style;
-				job->Skin = MakeSkin(*skin, hair.Style, groups, boned);
+				job->Skin = MakeSkin(*skin, hair.Style, groups, boned, &physics);
 				job->Skin.Meter = meter;
 				job->Physics = physics;
 				for (const auto& bones : job->Skin.Bones) for (const glm::ivec4& four : bones) job->Skin.Palette = std::max({ job->Skin.Palette, four.x + 1, four.y + 1, four.z + 1, four.w + 1 });

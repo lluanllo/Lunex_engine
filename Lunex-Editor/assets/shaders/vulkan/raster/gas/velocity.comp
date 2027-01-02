@@ -31,7 +31,15 @@ void main() {
 	vec3 stir = vec3(0.0);
 	if (D.Eddies.y > 0.0 && busy > 0.01) {
 		vec3 p = centre * h * D.Eddies.z;
-		stir = (Stir(p + D.Step.z * D.Eddies.w * vec3(0.3, -1.0, 0.2) + D.Step.w) + 0.5 * Stir(p * 2.1 - D.Step.z * D.Eddies.w * 1.7)) * D.Eddies.y * busy;
+		stir = (Stir(p + D.Step.z * D.Eddies.w * vec3(0.3, -1.0, 0.2) + D.Step.w) + 0.5 * Stir(p * 2.1 - D.Step.z * D.Eddies.w * 1.7)) * D.Eddies.y * busy * mix(1.0, min(gas.x, 1.0), D.More.x);
+	}
+	// The edges of the smoke torn: where there is much more of it on one side than on the other
+	if (D.Detail.y > 0.0 && gas.z > 0.004) {
+		vec3 edge = vec3(texture(tA, (centre + vec3(1, 0, 0)) * n).z - texture(tA, (centre - vec3(1, 0, 0)) * n).z,
+			texture(tA, (centre + vec3(0, 1, 0)) * n).z - texture(tA, (centre - vec3(0, 1, 0)) * n).z,
+			texture(tA, (centre + vec3(0, 0, 1)) * n).z - texture(tA, (centre - vec3(0, 0, 1)) * n).z);
+		float sharp = length(edge) / (length(edge) + gas.z + 0.02);
+		stir += Stir(centre * 0.55 + D.Step.z * vec3(0.7, -1.3, 0.4) + D.Step.w) * D.Detail.y * sharp;
 	}
 	// What the fields of the scene do here, in the grid's axes. (Only what is in the air feels a push: all of it would
 	// have nowhere to go)
@@ -47,13 +55,26 @@ void main() {
 	for (int a = 0; a < 3; a++) {
 		vec3 g = centre;
 		g[a] -= 0.5;
-		float v = VelocityAt(tB, Back(tB, g, dt / h))[a];
+		// (what comes in by an open side is calm air, or the wind: with the speed of the edge a draught would feed itself
+		// forever, and it ends up flattening the fire)
+		vec3 was = Back(tB, g, dt / h), out_ = max(-was, was - vec3(D.Size.xyz));
+		float v = mix(VelocityAt(tB, was)[a], D.Wind[a], clamp(max(out_.x, max(out_.y, out_.z)) * 4.0, 0.0, 1.0));
 		vec4 q = texture(tA, g * n);
 		vec4 w = texture(tC, g * n);
 		vec3 slope = vec3(texture(tC, (g + vec3(1, 0, 0)) * n).w - texture(tC, (g - vec3(1, 0, 0)) * n).w,
 			texture(tC, (g + vec3(0, 1, 0)) * n).w - texture(tC, (g - vec3(0, 1, 0)) * n).w,
 			texture(tC, (g + vec3(0, 0, 1)) * n).w - texture(tC, (g - vec3(0, 0, 1)) * n).w);
 		vec3 swirl = 8.0 * D.Eddies.x * h * cross(slope / (length(slope) + 1e-4), w.xyz);
+		if (D.Detail.x > 0.0) {
+			// (the same for eddies three times as large, from what the cells around have together. Only in the gas, and a fast
+			// one gets no more than a slow one: an eddy that feeds itself ends up larger than the flame it came from)
+			const float e = 3.0;
+			vec4 x0 = texture(tC, (g - vec3(e, 0, 0)) * n), x1 = texture(tC, (g + vec3(e, 0, 0)) * n), y0 = texture(tC, (g - vec3(0, e, 0)) * n),
+				y1 = texture(tC, (g + vec3(0, e, 0)) * n), z0 = texture(tC, (g - vec3(0, 0, e)) * n), z1 = texture(tC, (g + vec3(0, 0, e)) * n);
+			vec3 wide = vec3(x1.w - x0.w, y1.w - y0.w, z1.w - z0.w), mean = (x0.xyz + x1.xyz + y0.xyz + y1.xyz + z0.xyz + z1.xyz + 2.0 * w.xyz) / 8.0;
+			swirl += 24.0 * D.Detail.x * h * clamp(q.x + q.z, 0.0, 1.0) * cross(wide / (length(wide) + 1e-4), mean / (1.0 + length(mean) / 6.0));
+		}
+		swirl *= mix(1.0, min(gas.x, 1.0), D.More.x);
 		float push = D.Up[a] * 9.81 * (D.Up.w * q.x - D.Wind.w * q.z) + swirl[a] + stir[a];
 		v += push * dt;
 		v = mix(v, D.Wind[a], 1.0 - exp(-D.Grow.w * dt));

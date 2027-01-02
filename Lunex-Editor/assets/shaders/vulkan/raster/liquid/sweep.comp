@@ -1,0 +1,31 @@
+// Compute:
+// Puts the counts in order, for what goes over the slots next
+#version 450
+#include "liquid_common.glsl"
+layout(local_size_x = 1) in;
+layout(push_constant) uniform Params { ivec4 First; ivec4 What; } PP;   // What.x 0 after the drops moved, 1 before, 2 when the cells know what they are
+void main() {
+	if (PP.What.x == 2) {
+		bool any_ = S.Hi[0] >= S.Lo[0];
+		S.WetArgs[0] = any_ ? ((S.Hi[0] - (S.Lo[0] & ~1u)) / 2u + 4u) / 4u : 0u;
+		for (int a = 1; a < 3; a++) S.WetArgs[a] = any_ ? (S.Hi[a] - S.Lo[a] + 4u) / 4u : 1u;
+		return;
+	}
+	S.Free = max(S.Free, 0);
+	S.Args[3] = min(S.Args[3], uint(D.Liquid[0].w));
+	if (PP.What.x == 1) {
+		S.Alive = 0u;
+		for (int a = 0; a < 3; a++) { S.Lo[a] = 0xffffffffu; S.Hi[a] = 0u; }
+	}
+	else if (S.Alive == 0u) { S.Args[3] = 0u; S.Free = 0; }
+	S.Args[0] = (S.Args[3] + 63u) / 64u;
+	S.Args[1] = S.Args[2] = 1u;
+	if (PP.What.x == 1) return;
+	S.DrawArgs[0] = S.Alive * 6u;
+	S.Every = S.Alive > 200000u ? 4u : S.Alive > 50000u ? 2u : 1u;   // (fewer and larger: in a shadow it is not seen)
+	S.ShadowArgs[0] = S.Alive / S.Every * 6u;
+	S.ShadowArgs[1] = 1u;
+	S.ShadowArgs[2] = S.ShadowArgs[3] = 0u;
+	S.DrawArgs[1] = 1u;
+	S.DrawArgs[2] = S.DrawArgs[3] = 0u;
+}

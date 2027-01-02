@@ -29,13 +29,16 @@ void main() {
 		if (all(greaterThanEqual(q, ivec3(0))) && all(lessThan(q, n))) busy = B.W[D.Size.w + BrickOf(q)] != 0u;
 	}
 	for (int s = 0; s < D.Counts.x && !busy; s++) {
-		if (D.Sources[s].Shape.w > 2.5) continue;   // (particles: splat.comp adds theirs)
+		if (D.Sources[s].Shape.w > 2.5 && D.Sources[s].Shape.w < 3.5) continue;   // (particles: splat.comp adds theirs)
 		// (the box around the source, in bricks)
 		mat4 toGrid = inverse(D.Sources[s].ToShape);
 		vec3 middle = toGrid[3].xyz, reach = abs(toGrid[0].xyz) * D.Sources[s].Shape.x + abs(toGrid[1].xyz) * D.Sources[s].Shape.y + abs(toGrid[2].xyz) * D.Sources[s].Shape.z + 1.0;
 		vec3 lo = (middle - reach) * 2.0 / float(kBrick), hi = (middle + reach) * 2.0 / float(kBrick);
 		busy = all(greaterThan(hi, vec3(b))) && all(lessThan(lo, vec3(b + 1)));
 	}
+	// (the floor that the front of a blast goes over: it lifts dust)
+	for (int s = 0; s < D.Lists.y && !busy; s++)
+		busy = b.y == 0 && D.Shocks[s].Power.z > 0.0 && abs(distance((vec3(b) + 0.5) * float(kBrick) * 0.5, D.Shocks[s].Middle.xyz) * D.Step.y - D.Shocks[s].Middle.w) < float(kBrick) * 0.5 * D.Step.y + 2.0 * D.Shocks[s].Power.y;
 	uint age = busy ? 5u : B.W[i] > 0u ? B.W[i] - 1u : 0u;
 	B.W[i] = age;
 	if (age == 0u) return;

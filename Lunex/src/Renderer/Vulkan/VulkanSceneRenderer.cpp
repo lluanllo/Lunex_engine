@@ -193,7 +193,7 @@ namespace Lunex {
 		if (tracerWaits) { tracer.RequestMaterials(data.Traced, &data.TracedDecals); stats.PathCompiling = tracer.GetCompiling(); }
 		GatherVolumes(scene, view, data);
 		GatherParticles(scene, view, r.Particles, data);
-		GatherGas(scene, view, frustum, r.Gas, data);
+		GatherGas(scene, view, frustum, r.Gas, r.Liquids, data);
 		if (view.ViewID < kPreviewFirstView) {
 			const WaterEye eye = WaterAroundEye(scene, view.CameraPosition, view.Projection * view.View);
 			const WaterSurface* const around = eye.Of;
@@ -255,7 +255,7 @@ namespace Lunex {
 				localWork = r.LocalShadowTiles.Plan(localShadows, data.Casters);
 			}
 		}
-		VulkanTexture2D* sceneColor = data.Transparent.empty() && data.Water.empty() ? nullptr : vt.GetSceneColor().get();
+		VulkanTexture2D* sceneColor = data.Transparent.empty() && data.Water.empty() && data.Liquids.empty() ? nullptr : vt.GetSceneColor().get();
 		// Which objects each pass draws together, decided before anything is uploaded
 		DrawLists& lists = r.Lists;
 		BuildDrawLists(lists, data, sunShadow ? &sun : nullptr, localShadows, localWork);
@@ -315,6 +315,7 @@ namespace Lunex {
 		if (mainView && !(lightTraced && reflections.Rays)) r.Reflections.Forget();
 		timer.Mark(cmd, RasterPass::ScreenSpace);
 		Passes::Water(pc, data, (tracedView || lightTraced) && reflections.Rays);
+		Passes::Liquids(pc, data);
 		timer.Mark(cmd, RasterPass::Water);
 		Passes::Stars(pc);
 		Passes::Clouds(pc, data);

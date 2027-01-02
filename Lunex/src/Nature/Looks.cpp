@@ -29,6 +29,7 @@ namespace Lunex::Nature {
 				case Pattern::Crystal: return "Crystal";
 				case Pattern::Ore: return "Ore";
 				case Pattern::Bands: return "Bands";
+				case Pattern::Lichen: return "Lichen";
 				default: return "Needles";
 			}
 		}
@@ -78,9 +79,31 @@ namespace Lunex::Nature {
 			}
 			number(last, "Amount", part.Get(P::Growth)); number(last, "Size", size);
 		}
-		link(last, "Color", bsdf, "Base Color");
-		link(last, "Roughness", bsdf, "Roughness");
+		// The other face: the felt under a leaf, the pale back of a hanging lichen
+		const bool tuft = part.Is == Kind::Lichen && part.Int(P::LichenForm) == 2;
+		const float under = part.Is == Kind::Leaf ? part.Get(P::Underside) : tuft ? 0.7f : 0.0f;
+		ID colored = last, shine = last;
+		const char* colorOut = "Color";
+		const char* roughOut = "Roughness";
+		if (under > 0.0f) {
+			const ID faces = add(GeometryNode, -240.0f, -420.0f), much = add(MixNode, -20.0f, -320.0f), rougher = add(MixNode, -20.0f, -120.0f), factor = add(MixNode, -140.0f, -420.0f);
+			get(factor).Properties["Data Type"] = "Float";
+			number(factor, "A Float", 0.0f); number(factor, "B Float", under);
+			link(faces, "Backfacing", factor, "Factor");
+			link(factor, "Result Float", much, "Factor");
+			link(last, "Color", much, "A");
+			color(much, "B", part.Colors[2]);
+			get(rougher).Properties["Data Type"] = "Float";
+			link(factor, "Result Float", rougher, "Factor");
+			link(last, "Roughness", rougher, "A Float");
+			number(rougher, "B Float", part.Is == Kind::Leaf ? part.Get(P::UnderRough) : rough);
+			colored = much; colorOut = "Result";
+			shine = rougher; roughOut = "Result Float";
+		}
+		link(colored, colorOut, bsdf, "Base Color");
+		link(shine, roughOut, bsdf, "Roughness");
 		link(surface, "Light", bsdf, "Ambient Occlusion");
+		if (!photo && part.Get(P::Silk) > 0.0f) number(bsdf, "Anisotropic", part.Get(P::Silk));
 		if (photo && last == surface) link(surface, "Normal", bsdf, "Normal");
 		else if (part.Get(P::Relief) > 0.0f && !needles && (photo || pattern != Pattern::Crystal)) {
 			const ID bump = add(BumpNode, 80.0f, 320.0f);
@@ -111,7 +134,7 @@ namespace Lunex::Nature {
 		}
 		if (translucent > 0.0f && (thin || part.Is == Kind::Stem)) {
 			const ID through = add(TranslucentBSDF, 380.0f, 420.0f), mix = add(MixShader, 660.0f, 0.0f);
-			link(last, "Color", through, "Color");
+			link(colored, colorOut, through, "Color");
 			number(mix, "Fac", translucent * 0.6f);
 			link(bsdf, "BSDF", mix, "Shader A"); link(through, "BSDF", mix, "Shader B");
 			link(mix, "Shader", output, "Surface");

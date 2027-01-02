@@ -10,6 +10,7 @@
 #include "Viewport/ArmatureEditTool.h"
 #include "Viewport/HairCombToolbar.h"
 #include "Viewport/ScatterTool.h"
+#include "Animation/Skin/VertexGroups.h"
 #include "Scene/Components.h"
 
 #include <imgui.h>
@@ -34,7 +35,7 @@ namespace Lunex {
 			{ "Object Mode", "", "", IM_COL32(240, 150, 60, 255) },
 			{ "Sculpt Mode", "", "Select a terrain to sculpt it", IM_COL32(235, 110, 170, 255) },
 			{ "Pose Mode", "Ctrl+Tab", "Select a rigged model with an Animator to pose it", IM_COL32(80, 160, 255, 255) },
-			{ "Weight Paint", "", "Select a skinned model to paint its weights", IM_COL32(120, 210, 90, 255) },
+			{ "Paint Vertex Groups", "", "Select a mesh to paint its vertex groups (or weights)", IM_COL32(120, 210, 90, 255) },
 			{ "Edit Armature", "", "Select a model with an Armature (add one in the inspector)", IM_COL32(255, 170, 60, 255) },
 			{ "Scatter Brush", "", "", IM_COL32(120, 230, 170, 255) },
 			{ "Hair Comb", "", "Select hair that grows on a mesh to comb it", IM_COL32(215, 160, 100, 255) },
@@ -198,7 +199,7 @@ namespace Lunex {
 		// Row 1: the mode, and what it works on
 		const InteractionMode mode = session.GetMode();
 		if (ModeButton(mode, enabled)) ImGui::OpenPopup("Mode");
-		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models), Weight Paint (skinned models), Edit Armature, Scatter Brush (paints objects) or Hair Comb (hair on a mesh)");
+		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models), Paint Vertex Groups (any mesh: where hair grows, what cloth is pinned, the weights of a skin), Edit Armature, Scatter Brush (paints objects) or Hair Comb (hair on a mesh)");
 		ImVec2 end = ImGui::GetItemRectMax();
 
 		ImGui::BeginDisabled(!enabled);
@@ -405,6 +406,50 @@ namespace Lunex {
 			ImGui::EndCombo();
 		}
 		Tip("Vertex group painted (Ctrl+click a bone in the viewport to pick its group)");
+		SkinWeightsComponent* skin = wp.Weights();
+		const Entity of = wp.GetEntity();
+		static char name[64] = "";
+		place(28.0f);
+		if (ImGui::Button("+##newgroup", ImVec2(28.0f, 0))) { std::snprintf(name, sizeof(name), "Group"); ImGui::OpenPopup("NewGroup"); }
+		Tip("A new vertex group");
+		if (skin && ImGui::BeginPopup("NewGroup")) {
+			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+			ImGui::SetNextItemWidth(180.0f);
+			const bool enter = ImGui::InputText("##name", name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+			ImGui::SameLine();
+			if ((ImGui::Button("Create") || enter) && name[0]) {
+				WeightPaintSession::MakeGroup(of, Anim::FreeGroupName(skin->Weights, name));
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::EndPopup();
+		}
+		place(50.0f);
+		if (ImGui::Button("Group")) ImGui::OpenPopup("GroupActions");
+		if (skin && active >= 0 && ImGui::BeginPopup("GroupActions")) {
+			ImGui::SetNextItemWidth(180.0f);
+			if (ImGui::IsWindowAppearing()) std::snprintf(name, sizeof(name), "%s", current.c_str());
+			if (ImGui::InputText("Name", name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue) && name[0] && current != name) {
+				skin->Weights.RenameGroup(active, Anim::FreeGroupName(skin->Weights, name));
+				skin->Changed();
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::Separator();
+			const auto each = [&](auto&& f) {
+				if (skin->IsLocked(active)) return;
+				Anim::GroupLayer values = Anim::ReadGroup(skin->Weights, active);
+				for (auto& mesh : values) for (float& w : mesh) w = f(w);
+				Anim::WriteGroup(skin->Weights, active, values);
+				skin->Changed();
+			};
+			char fill[48];
+			std::snprintf(fill, sizeof(fill), "Fill With %.2f", brush.Weight);
+			if (ImGui::MenuItem(fill)) each([&](float) { return brush.Weight; });
+			if (ImGui::MenuItem("Clear")) each([](float) { return 0.0f; });
+			if (ImGui::MenuItem("Invert")) each([](float w) { return 1.0f - w; });
+			ImGui::Separator();
+			ImGui::TextDisabled("Height, slope, noise and the rest: Properties > Vertex Groups");
+			ImGui::EndPopup();
+		}
 		next(110.0f);
 		UI::SliderFloat("##Weight", &brush.Weight, 0.0f, 1.0f, "Weight %.3f");
 		Tip("Weight the brush paints (Draw, Gradient). Sample tool: click to take it from the mesh");
@@ -439,6 +484,9 @@ namespace Lunex {
 		place(85.0f);
 		UI::Checkbox("X Mirror", &wp.MirrorX);
 		Tip("Paints the other side too: the mirrored vertex, in the group of the other side (Left/Right, .L/.R...)");
+		place(50.0f);
+		if (ImGui::Button("Done")) { SculptSession::Get().FinishPainting(); return; }
+		Tip("Back to what uses the group");
 		place(50.0f);
 		if (ImGui::Button("More")) ImGui::OpenPopup("WeightMore");
 		if (ImGui::BeginPopup("WeightMore")) {

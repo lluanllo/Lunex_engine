@@ -1,0 +1,56 @@
+// Compute:
+// What the liquid does to each solid of the scene: its pressure over the box around it, newtons and newton meters in the
+// grid's axes, and how much of it is wet
+#version 450
+#define LIQUID_DROPS readonly
+#include "liquid_common.glsl"
+layout(local_size_x = 1) in;
+struct Pushed { vec4 Force; vec4 Turn; vec4 Flow; };   // w share that is wet; speed of the liquid around
+layout(set = 1, binding = 23, std430) writeonly buffer PushBuffer { Pushed On[]; };
+const int kSide = 7;
+void main() {
+	int i = int(gl_GlobalInvocationID.x);
+	if (i >= D.Counts.y) return;
+	GasSolid s = D.Solids[i];
+	On[i] = Pushed(vec4(0.0), vec4(0.0), vec4(0.0));
+	if (s.Shape.w > 4.5) return;
+	mat4 toGrid = inverse(s.ToShape);
+	vec3 half_ = s.Shape.xyz, force = vec3(0.0), turn = vec3(0.0), flow = vec3(0.0);
+	float wet = 0.0, perPressure = 1000.0 * D.Step.y / max(D.Step.x, 1e-4);   // (water: kg/m3)
+	bool ball = s.Shape.w < 0.5, tube = s.Shape.w > 2.5 && s.Shape.w < 3.5;
+	for (int face = 0; face < 6; face++) {
+		int a = face >> 1, b = (a + 1) % 3, c = (a + 2) % 3;
+		float side = (face & 1) == 0 ? -1.0 : 1.0;
+		for (int k = 0; k < kSide * kSide; k++) {
+			vec2 q = (vec2(k % kSide, k / kSide) + 0.5) / float(kSide) * 2.0 - 1.0;
+			vec3 p, n = vec3(0.0);
+			p[a] = side; p[b] = q.x; p[c] = q.y;
+			n[a] = side;
+			float area = 4.0 * half_[b] * half_[c] / float(kSide * kSide);
+			if (ball) {
+				// (the cube blown up: each piece with its share of the sphere)
+				float l = length(p);
+				area *= 1.0 / (l * l * l);
+				p /= l; n = normalize(p / half_);
+			}
+			else if (tube) {
+				// (a disc inside of the square; the sides, by the quarter of a turn each one is)
+				if (a == 1) { if (dot(q, q) > 1.0) continue; }
+				else { float l = length(p.xz); area *= 1.0 / (l * l); p.xz /= l; n = normalize(vec3(p.x / half_.x, 0.0, p.z / half_.z)); }
+			}
+			vec3 at = p * half_ + n * D.Step.y * 0.9;
+			vec3 in_ = (toGrid * vec4(at, 1.0)).xyz;
+			ivec3 cell = ivec3(floor(in_));
+			if (KindAt(cell) != kLiquid) continue;
+			wet += 1.0;
+			flow += U[At(cell)].xyz;
+			// (that pressure is of the middle of the cell, not of the face: the weight of what is between them)
+			float deeper = dot(D.Up.xyz, vec3(cell) + 0.5 - (toGrid * vec4(p * half_, 1.0)).xyz) * D.Step.y, press = Press[At(cell)];
+			vec3 f = -n * (press > 0.0 ? max(press * perPressure + 1000.0 * D.Liquid[0].x * deeper, 0.0) : 0.0) * area;
+			force += f;
+			turn += cross(p * half_, f);
+		}
+	}
+	mat3 axes = mat3(toGrid) * D.Step.y;
+	On[i] = Pushed(vec4(axes * force, wet / float(6 * kSide * kSide)), vec4(axes * turn, 0.0), vec4(flow / max(wet, 1.0), 0.0));
+}

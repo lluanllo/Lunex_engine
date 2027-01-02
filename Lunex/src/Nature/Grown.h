@@ -20,6 +20,8 @@ namespace Lunex { class Model; class MaterialAsset; }
 
 namespace Lunex::Nature {
 
+	struct HairGrowth;
+
 	struct Grown {
 		Ref<Model> Shown;                               // null: it has nothing to draw
 		std::vector<Ref<MaterialAsset>> Materials;      // of each submesh
@@ -40,6 +42,8 @@ namespace Lunex::Nature {
 	// What stops things that move: tubes for the trunks, and the rocks as they are. Empty: nothing does (grass, flowers)
 	void SolidOf(const Recipe& recipe, const Shape& shape, std::vector<glm::vec3>& points, std::vector<uint32_t>& indices);
 	Ref<Grown> Finish(const Recipe& recipe, Shape&& shape, const Grown* before = nullptr);
+	// Hair, with the bones and strands each vertex goes with
+	Ref<Grown> Finish(HairGrowth&& growth, const Grown* before = nullptr);
 
 	class Growing {
 	public:

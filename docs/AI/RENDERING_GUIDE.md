@@ -55,7 +55,7 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 3 | `GBuffer`, then `Decals` (below) | `DeferredPasses.cpp`, `DecalPass.cpp` |
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
 | 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
-| 6 | `ScreenSpaceGI` (skipped when probes light the view), `Reflections` (screen and traced, below), `Water`, then `Volume` and `Gas` (below) | `ScreenSpacePasses.cpp`, `Lighting/TracedReflections.cpp`, `GasPass.cpp` (`Water`, `Gas`), `VolumePass.cpp` |
+| 6 | `ScreenSpaceGI` (skipped when probes light the view), `Reflections` (screen and traced, below), `Water`, `Liquids`, then `Volume` and `Gas` (below) | `ScreenSpacePasses.cpp`, `Lighting/TracedReflections.cpp`, `GasPass.cpp` (`Water`, `Liquids`, `Gas`), `VolumePass.cpp` |
 | 7 | `Transparent` (glass, blended, scene 2D), then `Particles` (GPU emitters, below) | `TransparentPass.cpp`, `ParticlePass.cpp` |
 | 8 | `TemporalAA`, `Upscale` (DLSS or the engine's own) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
 | 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare), `EyeMeter::Count` (below) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp`, `Frame/EyeMeter.cpp` |
@@ -213,8 +213,18 @@ These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many la
 - **When it costs nothing**: a domain without gas nor anything that feeds it is not gathered, and its memory goes away after 300 frames. A view takes the 8 nearest of the others.
 - **Traps.** Expansion times Fuel is an exponent: over 5 the blast fills the box. A source keeps the time (Speed) of the domain it hangs from; the particles keep that of the scene. Each step takes about 63 descriptor sets: a new pass changes `kSetsPerStep`.
 - Design taken from Niagara Fluids (particles that write to the grid), NVIDIA Flow (velocity coarser than density, fuel and burning), Houdini Pyro (order of the solver), GPU Gems 3 chapter 30 (MacCormack) and Dunn, GDC 2015 (bricks and indirect dispatch).
+- **Graphs** (`.lusim`, `Lunex/src/Simulation`, tested): a domain with an `Asset` takes its settings, emitters, forces, shock waves and obstacles from a `Sim::Frame`, which `GasSystem` evaluates each frame. Shapes are short programs of signed distances (`Sim::ShapeOp`, 96 for each domain), run by `gas_shapes.glsl`. A panel view simulates when `VulkanRenderView::Simulates` is on.
 
-Cost, `gas` of the GPU timer, median of three runs, RTX 4070 Laptop, 1920x1080: explosion of 176 in a room with columns that fills the view, 5.3 ms (the whole frame 10.8); campfire of 144 near the camera, 2.3 ms; the sandbox scene FireAndExplosions (five domains at once), 6.7 to 11 ms by view, whole frame 12.2 to 16.4 (one run).
+**Liquids** (a `.lusim` whose graph ends in a Liquid node; `SceneRenderer/Liquid/LiquidSimulation`, `raster/liquid`): free water, honey or lava in a box. Vulkan only.
+
+- **Method**: APIC (Jiang 2015) with pressure on the grid. Drops (64 bytes, 8 in a full cell) leave their speed on the faces (`splat.comp`, integers), `grid.comp` does forces, viscosity (12 implicit Jacobi steps), divergence with a correction of density, and 36 red-black rounds of pressure that start from the last ones; `move.comp` takes the speed back and moves them. One explicit MPM step would have to be some 14 times shorter for a meter of water.
+- **Only where there is liquid**: pressure is dispatched over the box of the wet cells (`State.Lo`, `Hi`), and each wet cell keeps what is around it as bits in `Cell.y` (`kAround`; read it with `KindAt`, never raw). Drops alive are listed in `Live`, for drawing.
+- **Picture**: distance of the drops as balls, thickness in half size, narrow range filter (Truong and Yuksel 2018), then `surface.frag`: refraction of the scene, absorption (`Clarity`), scattering, foam, reflections; `Crust Time` makes glowing liquids go dark in plates. Solids of the graph are ray marched (`solid.frag`). All inside the rectangle of its box. Over a path traced image too; its rays do not see it.
+- **Bodies**: `push.comp` adds up the pressure over each solid, read back a few frames later; `GasSystem` gives it to the rigid bodies once, with a drag towards the speed of the liquid.
+- **Traps.** The state buffer is laid out in `liquid_common.glsl` and by offsets in `LiquidSimulation.cpp` (`kDrawArgs`, `kWetArgs`, `kShadowArgs`). Only the sweep writes indirect arguments: another pass that does needs the indirect barrier.
+- Cost, `water` of the GPU timer, one run, RTX 4070 Laptop, viewport of 960x418: Dam Break 3.1 ms and 0.8 ms more of sun shadow; Honey 3.0 to 3.9 ms.
+
+Cost of gas, `gas` of the GPU timer, median of three runs, RTX 4070 Laptop, 1920x1080: explosion of 176 in a room with columns that fills the view, 5.3 ms (the whole frame 10.8); campfire of 144 near the camera, 2.3 ms; the sandbox scene FireAndExplosions (five domains at once), 6.7 to 11 ms by view, whole frame 12.2 to 16.4 (one run).
 
 **Volume pass.** The World Volume is computed in a grid fitted to the view (`Volumes/FroxelFog`, `raster/lib/fog_grid.glsl`): columns of 8 pixels (wider above 1080 rows, never more than 135 rows) and slices that end at `distance * (i / slices)^2` along the ray. Four compute steps, `raster/volume/fog_*.comp`:
 
@@ -311,6 +321,7 @@ Surfaces rougher than `TracedReflectionRoughness` keep the reflection of the pro
 | Sprites, circles, world text, billboard particles | Done | Done | Done (raster overlay) |
 | Fire, smoke and explosions (gas domains) | no | Done | Done: drawn over the traced image, and crossed by its rays (mirrors, reflections, bounces, shadow of the sun) |
 | Water (lakes, rivers, jets) | Done | Done | drawn over the traced image: not in its light |
+| Liquids (`.lusim`) | no | Done | Done: drawn over the traced image; rays do not see them |
 | Lighting shader of the user (`RenderStyleComponent`) | Done (no gas nor GPU particles there) | Done | no: it keeps its own light, also what is drawn over it |
 | Effects of the user over the image | Done | Done | Done |
 | Surface shaders of the user (Shader File node) | Done | Done | Done |

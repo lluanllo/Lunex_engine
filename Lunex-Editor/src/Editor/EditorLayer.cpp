@@ -171,6 +171,8 @@ namespace Lunex {
 			m_AnimGraphPanel.CollectDocuments(documents);
 			m_BehaviorTreePanel.CollectDocuments(documents);
 			m_NaturePanel.CollectDocuments(documents);
+			m_HairStudioPanel.CollectDocuments(documents);
+			m_SimulationPanel.CollectDocuments(documents);
 			m_SoundGraphPanel.CollectDocuments(documents);
 			m_SequencerPanel.CollectDocuments(documents);
 			m_DataTablePanel.CollectDocuments(documents);
@@ -215,6 +217,16 @@ namespace Lunex {
 		m_ViewportPanel.SetOnModelDropCallback([this](const Path& path) { m_AssetPlacement.DropModel(path); });
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
 		m_ViewportPanel.SetOnNatureDropCallback([this](const Path& path) { m_AssetPlacement.DropNature(path); });
+		m_ViewportPanel.SetOnHairDropCallback([this](const Path& path, Entity host) { m_AssetPlacement.DropHair(path, host); });
+		m_HairStudioPanel.OnPlace = [this](const Path& path) {
+			// (hair that is selected takes it in place of its own)
+			Entity active = m_Selection.GetActive();
+			if (active && active.HasComponent<HairComponent>()) active.GetComponent<HairComponent>().Asset = Project::StoredAssetPath(path.generic_string());
+			else m_AssetPlacement.DropHair(path, active);
+		};
+		m_ViewportPanel.SetOnSimulationDropCallback([this](const Path& path, const glm::vec3& at) { m_AssetPlacement.DropSimulation(path, at); });
+		m_SimulationPanel.OnPlace = [this](const Path& path) { m_AssetPlacement.DropSimulation(path, glm::vec3(0.0f)); };
+		SculptSession::Get().OnSelect = [this](Entity entity) { m_Selection.Select(entity); };
 		m_NaturePanel.OnPlace = [this](const Path& path) { m_AssetPlacement.DropNature(path); };
 		m_NaturePanel.OnEditMaterial = [this](const Path& path) { if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material); };
 		m_ViewportPanel.SetOnPrefabDropCallback([this](const Path& path) { m_AssetPlacement.DropPrefab(path); });
@@ -620,6 +632,7 @@ namespace Lunex {
 		ProfileScope scope("Previews (materials, camera)", true);
 		m_MaterialGraphPanel.OnUpdate(ts.GetSeconds());
 		m_WorldNodesPanel.OnUpdate();
+		m_SimulationPanel.OnUpdate(ts.GetSeconds());
 
 		Entity selected = m_Selection.GetActive();
 		if (m_Scenes.IsEditing() && selected && selected.HasComponent<CameraComponent>())
@@ -693,6 +706,8 @@ namespace Lunex {
 		m_BehaviorTreePanel.SetContext(m_Scenes.Active());
 		m_BehaviorTreePanel.OnImGuiRender();
 		m_NaturePanel.OnImGuiRender();
+		m_HairStudioPanel.OnImGuiRender();
+		m_SimulationPanel.OnImGuiRender();
 		m_DataTablePanel.OnImGuiRender();
 		m_CloudMapPanel.OnImGuiRender();
 		m_SequencerPanel.OnImGuiRender();

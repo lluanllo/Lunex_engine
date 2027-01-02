@@ -17,9 +17,10 @@ namespace Lunex {
 namespace Lunex::VulkanScene {
 
 	class GasSimulation;
+	class LiquidSimulation;
 
-	// After GatherLights: a domain knows the sun and its own light
-	void GatherGas(Scene& scene, const VulkanRenderView& view, const ViewFrustum& frustum, const GasSimulation& gas, SceneFrameData& data);
+	// Gases and liquids. After GatherLights: a domain knows the sun and its own light
+	void GatherGas(Scene& scene, const VulkanRenderView& view, const ViewFrustum& frustum, const GasSimulation& gas, const LiquidSimulation& liquid, SceneFrameData& data);
 
 	// One point light per domain that burns, into data.Lights
 	void GatherGasLights(Scene& scene, const VulkanRenderView& view, const GasSimulation& gas, SceneFrameData& data);

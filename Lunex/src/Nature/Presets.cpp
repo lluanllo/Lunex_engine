@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Presets.h"
+#include "Parts/Lichen.h"
 
 #include <initializer_list>
 #include <utility>
@@ -30,6 +31,44 @@ namespace Lunex::Nature {
 				size_t i = 0;
 				for (const glm::vec3& c : colors) p.Colors[i++] = c;
 			}
+		}
+		// Changes values of the parts of that name
+		void Tune(Recipe& r, const char* name, Values values) {
+			for (Part& p : r.Parts) if (p.Name == name) for (const auto& [id, value] : values) p.Set(id, value);
+		}
+
+		// ------------------------------------------------------------------ lichens
+
+		// Colonies on the part `on` (and on `reach` levels of the stems that come out of it)
+		uint32_t Lichen(Recipe& r, const char* name, uint32_t on, LichenForm form, Values values, std::initializer_list<glm::vec3> colors) {
+			const uint32_t id = Add(r, Kind::Lichen, name, on, values, colors);
+			r.Find(id)->Set(P::LichenForm, static_cast<float>(form));
+			return id;
+		}
+		// (the colours of the species: Xanthoria, Parmelina, Flavoparmelia, Lecidella, Lecanora, Evernia)
+		uint32_t Xanthoria(Recipe& r, uint32_t on, float reach, float colonies) {
+			return Lichen(r, "Xanthoria", on, LichenForm::Rosette, { { P::Across, 0.065f }, { P::Colonies, colonies }, { P::Reach, reach }, { P::UpperSide, 0.6f }, { P::Lowest, 0.5f }, { P::Cups, 0.5f }, { P::Shuffle, 1 } },
+				{ { 0.69f, 0.31f, 0.01f }, { 0.5f, 0.16f, 0.004f }, { 0.35f, 0.27f, 0.08f } });
+		}
+		uint32_t Parmelina(Recipe& r, uint32_t on, float reach, float colonies) {
+			return Lichen(r, "Parmelina", on, LichenForm::Rosette, { { P::Across, 0.085f }, { P::Colonies, colonies }, { P::Reach, reach }, { P::Compass, 0.4f }, { P::CompassWay, 270 }, { P::Lowest, 0.4f }, { P::Cups, 0.15f }, { P::Shuffle, 2 } },
+				{ { 0.39f, 0.43f, 0.38f }, { 0.08f, 0.04f, 0.02f }, { 0.05f, 0.035f, 0.025f } });
+		}
+		uint32_t Flavoparmelia(Recipe& r, uint32_t on, float colonies) {
+			return Lichen(r, "Flavoparmelia", on, LichenForm::Rosette, { { P::Across, 0.11f }, { P::Colonies, colonies }, { P::Lowest, 0.2f }, { P::Cups, 0 }, { P::Shuffle, 3 } },
+				{ { 0.4f, 0.47f, 0.19f }, { 0.12f, 0.07f, 0.03f }, { 0.04f, 0.03f, 0.02f } });
+		}
+		uint32_t Crust(Recipe& r, const char* name, uint32_t on, float colonies, const glm::vec3& color, const glm::vec3& discs) {
+			return Lichen(r, name, on, LichenForm::Crust, { { P::Across, 0.035f }, { P::Colonies, colonies }, { P::UpperSide, 0.15f }, { P::Lowest, 0.1f }, { P::Cups, 0.6f }, { P::Shuffle, 4 } }, { color, discs, color });
+		}
+		uint32_t Evernia(Recipe& r, uint32_t on, float reach, float colonies) {
+			return Lichen(r, "Evernia", on, LichenForm::Tuft, { { P::Across, 0.08f }, { P::Colonies, colonies }, { P::Reach, reach }, { P::UpperSide, 0 }, { P::Lowest, 1.4f }, { P::Shuffle, 5 } },
+				{ { 0.37f, 0.42f, 0.25f }, { 0.3f, 0.34f, 0.2f }, { 0.55f, 0.58f, 0.45f } });
+		}
+		// There to be turned on with its eye
+		void Off(Recipe& r, std::initializer_list<uint32_t> ids) { for (uint32_t id : ids) r.Find(id)->Hidden = true; }
+		void RockLichens(Recipe& r, uint32_t rock, float colonies) {
+			Off(r, { Crust(r, "Lecidella", rock, colonies, { 0.46f, 0.48f, 0.37f }, { 0.008f, 0.007f, 0.006f }), Crust(r, "Lecanora", rock, colonies * 0.6f, { 0.54f, 0.53f, 0.46f }, { 0.35f, 0.2f, 0.09f }), Xanthoria(r, rock, 0, colonies * 0.2f) });
 		}
 		constexpr float kGround = N(Place::Ground), kAlong = N(Place::Along), kTip = N(Place::Tip), kSkin = N(Place::Surface);
 
@@ -196,6 +235,59 @@ namespace Lunex::Nature {
 			Photo(r, "Branches", "OakBark");
 			Photo(r, "Twigs", "CherryBark", 0.5f, 0, { { P::Shade, 0.3f }, { P::Amount, 10 }, { P::Detail, 0.28f } });
 			Photo(r, "Leaves", "OakLeaf", 0.75f, 0.62f, { { P::Detail, 0.18f }, { P::Length, 0.17f }, { P::Amount, 15 }, { P::Shade, 0.2f } });
+			Tune(r, "Limbs", { { P::Collar, 0.7f }, { P::Pipe, 2.3f }, { P::Radius, 0.62f } });
+			Tune(r, "Branches", { { P::Collar, 0.6f }, { P::LightSeek, 0.35f } });
+			Tune(r, "Twigs", { { P::Collar, 0.4f }, { P::Dead, 0.07f } });
+			Off(r, { Parmelina(r, limb, 0, 10), Xanthoria(r, limb, 0, 5), Evernia(r, limb, 0, 3) });
+		}
+		// Its leaves: dark and glossy above, grey felt below
+		constexpr glm::vec3 kHolmGreen{ 0.085f, 0.115f, 0.036f }, kHolmLight{ 0.135f, 0.17f, 0.058f }, kHolmFelt{ 0.3f, 0.35f, 0.2f };
+		// Acorns with their scaly cup over a third of them
+		void Acorns(Recipe& r, uint32_t twig, float amount) {
+			const auto acorn = Add(r, Kind::Body, "Acorns", twig, { { P::Amount, amount }, { P::From, 0.55f }, { P::To, 0.95f }, { P::Form, N(BodyForm::Ball) }, { P::Length, 0.028f }, { P::Width, 0.013f }, { P::Angle, 75 }, { P::AngleEnd, 55 }, { P::AngleVary, 25 }, { P::SizeVary, 0.2f }, { P::Roughness, 0.3f }, { P::Translucent, 0 }, { P::Detail, 0.15f } },
+				{ { 0.17f, 0.11f, 0.025f }, { 0.2f, 0.16f, 0.05f } });
+			Add(r, Kind::Body, "Cups", acorn, { { P::From, 0 }, { P::To, 0 }, { P::Form, N(BodyForm::Cup) }, { P::Length, 0.012f }, { P::Width, 0.0145f }, { P::Thick, 0.15f }, { P::Lumps, 0.3f }, { P::LumpSize, 0.35f }, { P::SizeVary, 0.05f }, { P::AngleVary, 0 }, { P::Pattern, N(Pattern::Stone) }, { P::Roughness, 0.85f }, { P::Translucent, 0 }, { P::Detail, 0.2f } },
+				{ { 0.16f, 0.12f, 0.06f }, { 0.1f, 0.07f, 0.03f }, { 0.14f, 0.1f, 0.05f } }, {}, { { 0.75f, 1, 1.02f, 1.02f, 0.98f } });
+		}
+		// Bark in small square plates: the oak scan, small and grey
+		void HolmBark(Recipe& r, std::initializer_list<const char*> names) {
+			for (const char* name : names) Photo(r, name, "OakBark", 0.5f, 0, { { P::PatternSize, 0.36f }, { P::Relief, 1.15f } }, { { 0.09f, 0.083f, 0.073f } });
+		}
+		void HolmOak(Recipe& r) {
+			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 2.15f }, { P::Radius, 0.4f }, { P::TipRadius, 0.92f }, { P::Flare, 0.55f }, { P::FlareHeight, 1.5f }, { P::Ridges, 5 }, { P::RidgeDepth, 0.035f }, { P::Lumps, 0.18f }, { P::LumpSize, 1.4f }, { P::Knots, 4 }, { P::KnotSize, 0.3f }, { P::Wander, 14 }, { P::Angle, 0 }, { P::AngleEnd, 0 }, { P::AngleVary, 3 }, { P::End, N(StemEnd::Round) }, { P::Crown, N(CrownShape::Dome) }, { P::CrownWidth, 11.4f }, { P::CrownHeight, 4.9f }, { P::CrownBase, 2.0f }, { P::CrownFill, 0.55f }, { P::CrownRough, 0.2f } });
+			// (they leave it at several heights: the low ones level, the high ones up, and the crown is a dome)
+			const auto limb = Add(r, Kind::Stem, "Limbs", trunk, { { P::Amount, 9 }, { P::From, 0.86f }, { P::To, 1 }, { P::Turn, 137.5f }, { P::Length, 2.35f }, { P::Radius, 0.42f }, { P::TipRadius, 0.14f }, { P::Angle, 65 }, { P::AngleEnd, 28 }, { P::AngleVary, 8 }, { P::Light, 0.13f }, { P::Forks, 1 }, { P::ForkAngle, 46 }, { P::Wander, 36 }, { P::WanderSize, 3.5f }, { P::Lumps, 0.12f }, { P::Knots, 2 }, { P::Collar, 1.0f }, { P::SizeVary, 0.12f } });
+			const auto branch = Add(r, Kind::Stem, "Branches", limb, { { P::Amount, 15 }, { P::From, 0.18f }, { P::Length, 0.48f }, { P::Radius, 0.6f }, { P::TipRadius, 0.18f }, { P::Pipe, 2.3f }, { P::Angle, 72 }, { P::AngleEnd, 50 }, { P::AngleVary, 16 }, { P::Light, 0.02f }, { P::Wander, 45 }, { P::WanderSize, 3 }, { P::SizeVary, 0.25f }, { P::Collar, 0.6f }, { P::LightSeek, 0.15f }, { P::Browse, 1.8f } }, {}, { { 0.9f, 1, 1, 0.9f, 0.65f } });
+			const auto twig = Add(r, Kind::Stem, "Twigs", branch, { { P::Amount, 15 }, { P::From, 0.15f }, { P::Length, 0.22f }, { P::Radius, 0.45f }, { P::Angle, 68 }, { P::AngleEnd, 35 }, { P::AngleVary, 30 }, { P::Light, 0.06f }, { P::Wander, 35 }, { P::SizeVary, 0.3f }, { P::Collar, 0.3f }, { P::Detail, 0.07f }, { P::Browse, 1.8f } });
+			// (thick tufts of them, their dark faces to the sky: the grey felt is seen from below)
+			Add(r, Kind::Leaf, "Leaves", twig, { { P::Amount, 95 }, { P::Turn, 137.5f }, { P::From, 0.1f }, { P::Length, 0.11f }, { P::Width, 0.66f }, { P::Outline, N(Outline::Elliptic) }, { P::Angle, 75 }, { P::AngleEnd, 40 }, { P::AngleVary, 60 }, { P::SizeVary, 0.25f }, { P::Curl, 16 }, { P::Fold, 8 }, { P::FaceLight, 0.55f }, { P::Round, 0.5f }, { P::Detail, 0.12f }, { P::Shade, 0.05f }, { P::Browse, 1.8f }, { P::Roughness, 0.75f }, { P::Translucent, 0.75f }, { P::Underside, 0.8f } },
+				{ kHolmGreen, kHolmLight, kHolmFelt });
+			Photo(r, "Leaves", "LaurelLeaf", 0.85f, 0.5f, { { P::Detail, 0.25f }, { P::Amount, 105 }, { P::Length, 0.09f }, { P::Shade, 0.1f }, { P::Roughness, 0.7f } });
+			Acorns(r, branch, 2);
+			HolmBark(r, { "Trunk", "Limbs", "Branches" });
+			// (thick on the trunk, looser up the limbs)
+			const auto grey = Parmelina(r, trunk, 0, 62), high = Parmelina(r, trunk, 1, 6);
+			for (const uint32_t id : { grey, high }) { r.Find(id)->Set(P::Relief, 1.8f).Set(P::Detail, id == grey ? 0.3f : 0.2f).Set(P::SizeVary, 0.75f); r.Find(id)->Colors[0] = { 0.4f, 0.45f, 0.36f }; }
+			r.Find(grey)->Set(P::Lowest, 0.15f);
+			const auto gold = Xanthoria(r, trunk, 2, 4);
+			const auto lime = Flavoparmelia(r, trunk, 16);
+			const auto hanging = Evernia(r, limb, 1, 8);
+			// (the grey crusts go last: they fill what the leafy ones leave)
+			const auto crust = Crust(r, "Lecanora", trunk, 20, { 0.3f, 0.32f, 0.27f }, { 0.1f, 0.075f, 0.05f });
+			r.Find(gold)->Set(P::Compass, 0.4f).Set(P::CompassWay, 160).Set(P::Across, 0.065f).Set(P::Cups, 0.15f).Set(P::Detail, 0.25f);
+			r.Find(lime)->Set(P::Detail, 0.4f).Set(P::SizeVary, 0.75f);
+			r.Find(gold)->Set(P::SizeVary, 0.7f);
+			r.Find(hanging)->Set(P::Detail, 0.6f);
+			r.Find(crust)->Set(P::Reach, 1).Set(P::Across, 0.08f).Set(P::Cups, 0).Set(P::Detail, 0.3f);
+		}
+		void YoungHolmOak(Recipe& r) {
+			const auto stem = Add(r, Kind::Stem, "Stems", 0, { { P::Amount, 5 }, { P::Area, 0.18f }, { P::Length, 1.9f }, { P::Radius, 0.035f }, { P::TipRadius, 0.2f }, { P::Angle, 6 }, { P::AngleEnd, 40 }, { P::Light, 0.3f }, { P::Forks, 1 }, { P::ForkAngle, 40 }, { P::Wander, 30 }, { P::SizeVary, 0.25f }, { P::Crown, N(CrownShape::Dome) }, { P::CrownWidth, 2.3f }, { P::CrownHeight, 1.9f }, { P::CrownBase, 0.3f }, { P::CrownFill, 0.5f }, { P::CrownRough, 0.3f } });
+			const auto branch = Add(r, Kind::Stem, "Branches", stem, { { P::Amount, 14 }, { P::From, 0.1f }, { P::Length, 0.36f }, { P::Radius, 0.5f }, { P::Angle, 64 }, { P::AngleEnd, 40 }, { P::Light, 0.2f }, { P::Wander, 35 }, { P::SizeVary, 0.3f }, { P::Collar, 0.5f }, { P::Dead, 0.06f } });
+			// (young ones are spiny)
+			Add(r, Kind::Leaf, "Leaves", branch, { { P::Amount, 55 }, { P::From, 0.1f }, { P::Length, 0.048f }, { P::Width, 0.62f }, { P::Outline, N(Outline::Lobed) }, { P::Lobes, 5 }, { P::LobeDepth, 0.34f }, { P::Angle, 60 }, { P::AngleEnd, 38 }, { P::AngleVary, 28 }, { P::SizeVary, 0.25f }, { P::Ruffle, 0.2f }, { P::Ruffles, 3 }, { P::Detail, 0.2f }, { P::Round, 0.4f }, { P::Roughness, 0.34f }, { P::Translucent, 0.25f }, { P::Underside, 0.8f } },
+				{ kHolmGreen, kHolmLight, kHolmFelt });
+			HolmBark(r, { "Stems", "Branches" });
+			Off(r, { Xanthoria(r, stem, 0, 10), Parmelina(r, stem, 0, 12) });
 		}
 		void Maple(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Knots, 7 }, { P::KnotSize, 0.28f }, { P::KnotHoles, 0.1f }, { P::Length, 11 }, { P::Radius, 0.3f }, { P::TipRadius, 0.12f }, { P::Flare, 0.6f }, { P::FlareHeight, 1.8f }, { P::Lumps, 0.1f }, { P::Forks, 1 }, { P::ForkAngle, 34 }, { P::Wander, 16 }, { P::Angle, 0 }, { P::AngleEnd, 0 }, { P::AngleVary, 3 }, { P::Growth, 0.15f } });
@@ -206,6 +298,9 @@ namespace Lunex::Nature {
 			Photo(r, "Limbs", "AshBark");
 			Photo(r, "Twigs", "CherryBark", 0.4f, 0, { { P::Shade, 0.35f } });
 			Photo(r, "Leaves", "MapleLeaf", 0.65f, 0.78f, { { P::Detail, 0.35f }, { P::Amount, 22 }, { P::Shade, 0.15f } });
+			Tune(r, "Limbs", { { P::Collar, 0.6f }, { P::Pipe, 2.3f }, { P::Radius, 0.55f } });
+			Tune(r, "Twigs", { { P::Collar, 0.4f }, { P::Dead, 0.05f } });
+			Off(r, { Parmelina(r, trunk, 1, 9), Crust(r, "Lecanora", trunk, 25, { 0.54f, 0.53f, 0.46f }, { 0.35f, 0.2f, 0.09f }) });
 		}
 		void Birch(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 13 }, { P::Radius, 0.15f }, { P::TipRadius, 0.08f }, { P::Flare, 0.35f }, { P::Wander, 14 }, { P::Angle, 0 }, { P::AngleEnd, 0 }, { P::AngleVary, 3 }, { P::Pattern, N(Pattern::SmoothBark) }, { P::Roughness, 0.6f } }, { { 0.66f, 0.63f, 0.57f }, { 0.2f, 0.2f, 0.1f }, { 0.035f, 0.03f, 0.026f } });
@@ -364,12 +459,15 @@ namespace Lunex::Nature {
 		void Boulder(Recipe& r) {
 			Add(r, Kind::Rock, "Boulder", 0, { { P::Fused, 3 }, { P::Flakes, 0.35f }, { P::FlakeSize, 0.4f }, { P::Chips, 0.5f }, { P::Width, 1.8f }, { P::Length, 1.25f }, { P::Depth, 1.5f }, { P::Cuts, 22 }, { P::Edge, 0.22f }, { P::Rough, 0.4f }, { P::Strata, 6 }, { P::StrataDepth, 0.18f }, { P::Tilt, 25 }, { P::Sink, 0.2f }, { P::Growth, 0.3f } });
 			Photo(r, "Boulder", "Granite");
+			Tune(r, "Boulder", { { P::Joints, 0.3f }, { P::JointSpacing, 0.42f }, { P::Wear, 0.5f } });
+			RockLichens(r, r.Parts.front().Id, 30);
 		}
 		void MossyBoulder(Recipe& r) {
 			const auto rock = Add(r, Kind::Rock, "Boulder", 0, { { P::Fused, 2 }, { P::Flakes, 0.2f }, { P::Chips, 0.25f }, { P::Width, 2.1f }, { P::Length, 1.3f }, { P::Depth, 1.7f }, { P::Cuts, 14 }, { P::Edge, 0.45f }, { P::Rough, 0.45f }, { P::Cracks, 1.2f }, { P::CrackDepth, 0.3f }, { P::Sink, 0.22f }, { P::Growth, 0.62f }, { P::Detail, 1.4f } }, { { 0.23f, 0.22f, 0.2f }, { 0.11f, 0.17f, 0.025f } });
 			Photo(r, "Boulder", "MossyRock");
 			Add(r, Kind::Leaf, "Moss", rock, { { P::Amount, 400 }, { P::FacingUp, 0.45f }, { P::Length, 0.045f }, { P::Angle, 34 }, { P::SizeVary, 0.4f }, { P::FaceLight, 0 }, { P::Round, 0 } }, { { 0.1f, 0.17f, 0.02f }, { 0.19f, 0.23f, 0.03f } });
 			Photo(r, "Moss", "MossSprig", 0.75f, 0.5f, { { P::Detail, 0.4f } });
+			RockLichens(r, rock, 18);
 		}
 		void Pebbles(Recipe& r) {
 			Add(r, Kind::Rock, "Pebbles", 0, { { P::Amount, 60 }, { P::Area, 0.55f }, { P::RockForm, N(RockForm::Pebble) }, { P::Width, 0.13f }, { P::Length, 0.06f }, { P::Depth, 0.1f }, { P::Cuts, 4 }, { P::Edge, 1 }, { P::Rough, 0.12f }, { P::SizeVary, 0.6f }, { P::AngleVary, 14 }, { P::Sink, 0.25f }, { P::Roughness, 0.45f }, { P::Detail, 0.8f } }, { { 0.27f, 0.25f, 0.23f }, { 0.13f, 0.14f, 0.13f }, { 0.4f, 0.36f, 0.31f } });
@@ -386,10 +484,14 @@ namespace Lunex::Nature {
 			Photo(r, "Outcrop", "LichenRock");
 			Photo(r, "Rubble", "LichenRock");
 			Photo(r, "Moss", "MossSprig", 0.75f, 0.5f, { { P::Detail, 0.4f } });
+			Tune(r, "Outcrop", { { P::Joints, 0.4f }, { P::Wear, 0.35f } });
+			RockLichens(r, rock, 10);
 		}
 		void Ledge(Recipe& r) {
 			Add(r, Kind::Rock, "Ledge", 0, { { P::RockForm, N(RockForm::Slab) }, { P::Width, 3.4f }, { P::Length, 0.75f }, { P::Depth, 2.4f }, { P::Cuts, 14 }, { P::Edge, 0.05f }, { P::Flakes, 1 }, { P::FlakeSize, 0.42f }, { P::Chips, 0.7f }, { P::Rough, 0.25f }, { P::Strata, 5 }, { P::StrataDepth, 0.4f }, { P::Tilt, 4 }, { P::Sink, 0.1f }, { P::Growth, 0.25f }, { P::Detail, 1.8f } }, { { 0.4f, 0.36f, 0.3f }, { 0.12f, 0.15f, 0.05f } });
 			Photo(r, "Ledge", "Limestone");
+			Tune(r, "Ledge", { { P::Joints, 0.5f }, { P::JointSpacing, 0.34f }, { P::JointLean, 4 }, { P::Wear, 0.3f } });
+			RockLichens(r, r.Parts.front().Id, 14);
 		}
 		void Slate(Recipe& r) {
 			Add(r, Kind::Rock, "Slate", 0, { { P::Chips, 0.5f }, { P::RockForm, N(RockForm::Slab) }, { P::Width, 2.4f }, { P::Length, 1.1f }, { P::Depth, 1.6f }, { P::Cuts, 13 }, { P::Edge, 0.08f }, { P::Strata, 11 }, { P::StrataDepth, 0.75f }, { P::Tilt, 14 }, { P::Rough, 0.22f }, { P::Cracks, 1.8f }, { P::CrackDepth, 0.25f }, { P::Pattern, N(Pattern::Layers) }, { P::Detail, 1.4f } }, { { 0.17f, 0.175f, 0.19f }, { 0.13f, 0.15f, 0.07f }, { 0.28f, 0.25f, 0.2f } });
@@ -400,6 +502,8 @@ namespace Lunex::Nature {
 			Add(r, Kind::Rock, "Fallen stones", 0, { { P::Flakes, 0.5f }, { P::Chips, 0.4f }, { P::Amount, 26 }, { P::Area, 8 }, { P::Width, 1.1f }, { P::Length, 0.8f }, { P::Depth, 0.9f }, { P::Cuts, 10 }, { P::Edge, 0.15f }, { P::Rough, 0.35f }, { P::SizeVary, 0.7f }, { P::AngleVary, 40 }, { P::Sink, 0.25f }, { P::Growth, 0.3f } }, { { 0.27f, 0.235f, 0.195f }, { 0.08f, 0.12f, 0.035f }, { 0.13f, 0.11f, 0.095f } }, { { 0.4f, 0.6f, 0.9f, 1, 0.8f } });
 			Photo(r, "Cliff", "RockFace", 0.35f, 0, { { P::PatternSize, 2 } });
 			Photo(r, "Fallen stones", "RockFace", 0.35f);
+			Tune(r, "Cliff", { { P::Joints, 0.55f }, { P::JointSpacing, 0.22f }, { P::Wear, 0.35f } });
+			RockLichens(r, r.Parts.front().Id, 3);
 		}
 		void Basalt(Recipe& r) {
 			Add(r, Kind::Rock, "Columns", 0, { { P::RockForm, N(RockForm::Column) }, { P::Width, 3.6f }, { P::Length, 4 }, { P::Depth, 3 }, { P::Cuts, 0 }, { P::Edge, 0.1f }, { P::Rough, 0.12f }, { P::RoughSize, 0.2f }, { P::Sink, 0.08f }, { P::Growth, 0.3f }, { P::Detail, 3 } }, { { 0.085f, 0.085f, 0.09f }, { 0.12f, 0.15f, 0.05f }, { 0.04f, 0.04f, 0.04f } });
@@ -469,6 +573,8 @@ namespace Lunex::Nature {
 			{ "Flowers", "Lavender", "Spikes of small flowers", Lavender },
 			{ "Trees", "Oak", "Wide crown, crooked limbs", Oak },
 			{ "Trees", "Hollow Oak", "Very old, with a cave at its foot", HollowOak },
+			{ "Trees", "Holm Oak", "Of an open dehesa: short thick trunk, wide dense crown, lichens", HolmOak },
+			{ "Trees", "Young Holm Oak", "Bushy, with spiny leaves", YoungHolmOak },
 			{ "Trees", "Maple", "A round, full crown", Maple },
 			{ "Trees", "Birch", "White bark, twigs that hang", Birch },
 			{ "Trees", "Pine", "Whorls of branches with needles", Pine },

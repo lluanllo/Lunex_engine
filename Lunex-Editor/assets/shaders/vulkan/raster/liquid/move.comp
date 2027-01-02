@@ -1,0 +1,116 @@
+// Compute:
+// The drops take the speed of the grid and go with it; the solids stop them, the drains and the open sides take them
+#version 450
+#include "liquid_common.glsl"
+layout(local_size_x = 64) in;
+#include "../gas/gas_shapes.glsl"
+
+// Speed at g and how it changes around it, and the axes it is known on. Faces nobody knows count as the others do
+int SpeedAt(vec3 g, out vec3 speed, out mat3 change) {
+	int axes = 0;
+	speed = vec3(0.0);
+	change = mat3(0.0);
+	for (int a = 0; a < 3; a++) {
+		vec3 at = g - 0.5;
+		at[a] += 0.5;
+		ivec3 lo = ivec3(floor(at));
+		vec3 f = at - vec3(lo);
+		float v[8], total = 0.0, sum = 0.0;
+		int known = 0;
+		for (int i = 0; i < 8; i++) {
+			ivec3 o = ivec3(i & 1, i >> 1 & 1, i >> 2), c = clamp(lo + o, ivec3(0), D.Size.xyz);
+			vec4 u = U[At(c)];
+			if ((int(u.w) >> a & 1) == 0) continue;
+			vec3 w3 = mix(1.0 - f, f, vec3(o));
+			float w = w3.x * w3.y * w3.z;
+			v[i] = u[a];
+			known |= 1 << i;
+			sum += w * v[i];
+			total += w;
+		}
+		if (total < 1e-5) continue;
+		axes |= 1 << a;
+		float mean = sum / total;
+		speed[a] = mean;
+		for (int i = 0; i < 8; i++) {
+			if ((known >> i & 1) == 0) continue;
+			vec3 o = vec3(i & 1, i >> 1 & 1, i >> 2), w3 = mix(1.0 - f, f, o), sign_ = o * 2.0 - 1.0;
+			change[a] += (v[i] - mean) * vec3(sign_.x * w3.y * w3.z, w3.x * sign_.y * w3.z, w3.x * w3.y * sign_.z);
+		}
+	}
+	return axes;
+}
+float SolidNear(vec3 g) { return textureLod(tE, g / vec3(D.Size.xyz), 0.0).w; }
+
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	if (i >= S.Args[3]) return;
+	Drop d = P[i];
+	if (d.At.w < 0.0) return;
+	vec3 x = d.At.xyz, n = vec3(D.Size.xyz), speed;
+	mat3 change;
+	float dt = D.Step.x, toCells = dt / D.Step.y;
+	int axes = SpeedAt(x, speed, change);
+	for (int a = 0; a < 3; a++) if ((axes >> a & 1) == 0) { speed[a] = d.Way[a] - D.Up[a] * D.Liquid[0].x * dt; change[a] = vec3(0.0); }
+	// (a cell and a half at a time, so that nothing goes through a wall)
+	float fast = length(speed) * toCells;
+	if (fast > 12.0) { speed *= 12.0 / fast; fast = 12.0; }
+	int parts = clamp(int(ceil(fast / 1.5)), 1, 8);
+	vec3 went = speed;
+	bool touches = false;
+	for (int k = 0; k < parts; k++) {
+		vec3 half_ = x + went * toCells * 0.5 / float(parts), middle;
+		mat3 none;
+		axes = SpeedAt(half_, middle, none);
+		for (int a = 0; a < 3; a++) if ((axes >> a & 1) != 0) went[a] = middle[a];
+		x += went * toCells / float(parts);
+		for (int j = 0; j < 3; j++) {
+			float in_ = SolidNear(x);
+			if (in_ < 0.5) { touches = touches || in_ > 0.02; break; }
+			touches = true;
+			const float e = 0.75;
+			vec3 away = vec3(SolidNear(x - vec3(e, 0, 0)) - SolidNear(x + vec3(e, 0, 0)), SolidNear(x - vec3(0, e, 0)) - SolidNear(x + vec3(0, e, 0)), SolidNear(x - vec3(0, 0, e)) - SolidNear(x + vec3(0, 0, e)));
+			float l = length(away);
+			x += l > 1e-3 ? away / l * (in_ - 0.45) : D.Up.xyz * 0.5;
+		}
+	}
+	bool gone = false;
+	for (int a = 0; a < 3; a++) {
+		if (x[a] < 0.0 && (D.Counts.z >> (2 * a) & 1) != 0) gone = true;
+		if (x[a] > n[a] && (D.Counts.z >> (2 * a + 1) & 1) != 0) gone = true;
+		if (x[a] < 0.02 || x[a] > n[a] - 0.02) touches = true;
+	}
+	if (!gone && D.Own.z > 0) { vec3 none; gone = ShapesAt(D.Lists.w, D.Own.z, x, none) < 0.0; }
+	if (gone || any(isnan(x)) || any(isinf(x))) {
+		P[i].At.w = -1.0;
+		FreeSlot[atomicAdd(S.Free, 1)] = i;
+		return;
+	}
+	x = clamp(x, vec3(0.02), n - 0.02);
+	if (touches) {
+		ivec3 c = ivec3(x);
+		vec3 wall = texelFetch(tE, c, 0).xyz;
+		speed = mix(wall, speed, exp(-D.Liquid[0].z * 12.0 * dt));
+	}
+
+	// ---- Foam: where it breaks, and in the drops that fly ----
+	float full = clamp(float(Left[At(ivec3(d.At.xyz)) * kLeft + 7]) / (kFixed * kFull), 0.0, 1.0);
+	float foam = fract(min(d.At.w, 15.999)), wasFull = floor(d.At.w) / 15.0;
+	float rate = (length(change[0]) + length(change[1]) + length(change[2])) / D.Step.y;
+	// (only what is near the air takes it in)
+	float breaks = smoothstep(18.0, 110.0, rate) * smoothstep(0.8, 3.5, length(speed)) * (1.0 - smoothstep(0.6, 0.95, full));
+	float flies = (1.0 - smoothstep(0.1, 0.45, full)) * smoothstep(1.5, 5.0, length(speed)) * 0.4;
+	if (D.Liquid[4].x < 0.0) foam -= D.Liquid[4].x * dt * (0.5 + fract(float(i) * 0.6180340));   // (each drop cools at its pace)
+	else {
+		foam += D.Liquid[4].x * (breaks * 4.5 + flies) * dt * (1.0 - foam);
+		foam *= exp(-dt / max(D.Liquid[4].y, 0.02));
+	}
+	full = mix(wasFull, full, 0.35);
+
+	d.At = vec4(x, floor(full * 15.0 + 0.5) + clamp(foam, 0.0, 0.98));
+	d.Way = vec4(speed, change[0].x);
+	d.B = vec4(change[0].yz, change[1].xy);
+	d.C = vec4(change[1].z, change[2]);
+	P[i] = d;
+	Live[atomicAdd(S.Alive, 1u)] = i;
+}

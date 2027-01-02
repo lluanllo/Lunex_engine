@@ -30,7 +30,7 @@ namespace Lunex {
 			float Loud = 0.0f;
 			bool Placed = false;
 		};
-		struct Fire { Loop Sound; double Age = 0.0; };
+		struct Fire { Loop Sound; double Age = 0.0; uint32_t Blasts = 0; };
 		struct Water { Loop Stream, Rush; };
 		// A bang on its way: sound takes its time
 		struct Bang { glm::vec3 At{ 0.0f }; float Volume = 1.0f, Size = 1.0f, Wait = 0.0f, Old = 0.0f; bool Heard = false; };

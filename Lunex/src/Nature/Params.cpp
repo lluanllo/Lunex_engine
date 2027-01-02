@@ -7,17 +7,19 @@ namespace Lunex::Nature {
 
 	namespace {
 		constexpr uint32_t Bit(Kind k) { return 1u << static_cast<int>(k); }
-		constexpr uint32_t S = Bit(Kind::Stem), L = Bit(Kind::Leaf), B = Bit(Kind::Body), T = Bit(Kind::Plate), R = Bit(Kind::Rock), C = Bit(Kind::Crystal), M = Bit(Kind::Model);
+		constexpr uint32_t S = Bit(Kind::Stem), L = Bit(Kind::Leaf), B = Bit(Kind::Body), T = Bit(Kind::Plate), R = Bit(Kind::Rock), C = Bit(Kind::Crystal), M = Bit(Kind::Model), K = Bit(Kind::Lichen);
 		constexpr uint32_t Look = S | L | B | T | R | C, All = Look | M;
 
 		constexpr const char* kPlaces[] = { "On the ground", "Along it", "At its tip", "On its surface" };
 		constexpr const char* kArrange[] = { "Spiral", "Two rows", "By chance" };
 		constexpr const char* kEnds[] = { "Point", "Round", "Sawn", "Broken" };
-		constexpr const char* kOutlines[] = { "Strip", "Oval", "Lance", "Drop", "Heart", "Disc", "Fan", "Needle", "Lobed", "Hand", "Petal", "Spoon" };
+		constexpr const char* kOutlines[] = { "Strip", "Oval", "Lance", "Drop", "Heart", "Disc", "Fan", "Needle", "Lobed", "Hand", "Petal", "Spoon", "Elliptic" };
 		constexpr const char* kForms[] = { "Ball", "Drawn", "Cap", "Cup", "Shelf" };
 		constexpr const char* kRocks[] = { "Boulder", "Pebble", "Shard", "Slab", "Cliff", "Column", "Spire" };
 		constexpr const char* kHabits[] = { "Quartz", "Double ended", "Blade", "Cube", "Octahedron", "Splinter" };
-		constexpr const char* kPatterns[] = { "Bark", "Smooth bark", "Wood", "Leaf", "Petal", "Flesh", "Stone", "Layers", "Crystal", "Ore", "Needles", "Bands" };
+		constexpr const char* kPatterns[] = { "Bark", "Smooth bark", "Wood", "Leaf", "Petal", "Flesh", "Stone", "Layers", "Crystal", "Ore", "Needles", "Bands", "Lichen" };
+		constexpr const char* kLichens[] = { "Rosette", "Crust", "Tuft" };
+		constexpr const char* kCrowns[] = { "None", "Dome", "Sphere", "Cone", "Column", "Vase", "Umbrella" };
 		constexpr const char* kGlowAt[] = { "Everywhere", "Tips", "Veins", "Spots", "Edges" };
 
 		constexpr const char* kMeters = "%.3f m";
@@ -36,10 +38,18 @@ namespace Lunex::Nature {
 			{ P::Angle, "Angle", "Angle", "Place", "How far it opens at the base of what it grows on. 0 follows it, 90 comes straight out", 0, 180, 45, All, kDegrees },
 			{ P::AngleEnd, "AngleEnd", "Angle at the tip", "Place", "How far it opens at the tip", 0, 180, 45, All, kDegrees },
 			{ P::AngleVary, "AngleVary", "Disorder", "Place", "Up to how much each piece leaves its angle", 0, 90, 8, All, kDegrees },
-			{ P::SizeVary, "SizeVary", "Variety", "Place", "How different they are from one another", 0, 1, 0.15f, All },
+			{ P::SizeVary, "SizeVary", "Variety", "Place", "How different they are from one another", 0, 1, 0.15f, All | K },
 			{ P::Sink, "Sink", "Sunk", "Place", "How much of it is inside what it grows on", 0, 1, 0, B | T | R | C | S | M },
 
 			{ P::Shade, "Shade", "Fight for light", "Place", "Those that others cover do not grow: bare inside, full where the light is", 0, 1, 0, S | L },
+			{ P::Browse, "Browse", "Browsed up to", "Place", "Nothing of it grows under this height: the flat underside of a tree that cattle eat", 0, 10, 0, S | L, "%.2f m" },
+
+			{ P::Crown, "Crown", "Crown shape", "Crown", "On a stem of the ground: all that grows on it is trimmed into this shape. None: as it grows", 0, 6, 0, S, "%.0f", kCrowns, true },
+			{ P::CrownWidth, "CrownWidth", "Width", "Crown", "From one side of the crown to the other", 0.05f, 100, 6, S, "%.2f m" },
+			{ P::CrownHeight, "CrownHeight", "Height", "Crown", "From its lowest leaves to its top", 0.05f, 100, 4, S, "%.2f m" },
+			{ P::CrownBase, "CrownBase", "Starts at", "Crown", "Height of its lowest leaves", 0, 60, 2, S, "%.2f m" },
+			{ P::CrownFill, "CrownFill", "Inner leaves", "Crown", "How much grows deep inside, where the light does not get: 0 a shell, 1 as full as outside", 0, 1, 0.35f, S },
+			{ P::CrownRough, "CrownRough", "Uneven edge", "Crown", "0 a clipped hedge, 1 ragged", 0, 1, 0.25f, S },
 
 			{ P::Length, "Length", "Length", "Shape", "How long it is. A stem on another stem: times the length of that one. A model: its height, whatever it had", 0.001f, 100, 1, All, "%.3f" },
 			{ P::Radius, "Radius", "Radius", "Shape", "At its base. A stem on another stem: times the radius that one has there", 0.0002f, 10, 0.05f, S | C | T, "%.4f" },
@@ -84,7 +94,7 @@ namespace Lunex::Nature {
 			{ P::LumpSize, "LumpSize", "Lump size", "Relief", "Times its radius", 0.2f, 8, 2, S | B },
 			{ P::Flat, "Flat", "Flattened", "Relief", "0 round, 1 a ribbon", 0, 0.98f, 0, S },
 
-			{ P::Outline, "Outline", "Outline", "Shape", "The shape of the leaf", 0, 11, 1, L, "%.0f", kOutlines, true },
+			{ P::Outline, "Outline", "Outline", "Shape", "The shape of the leaf", 0, 12, 1, L, "%.0f", kOutlines, true },
 			{ P::Lobes, "Lobes", "Lobes", "Shape", "Of a lobed leaf, fingers of a hand, needles on each side", 1, 40, 5, L, "%.0f", {}, true },
 			{ P::LobeDepth, "LobeDepth", "Lobe depth", "Shape", "", 0, 1, 0.5f, L },
 			{ P::Stalk, "Stalk", "Stalk", "Shape", "The part of its length that is only stalk", 0, 0.7f, 0.08f, L },
@@ -132,17 +142,43 @@ namespace Lunex::Nature {
 			{ P::Steps, "Steps", "Growth lines", "Relief", "Lines across its sides", 0, 1, 0.3f, C },
 
 			{ P::Tint, "Tint", "Its own colour", "Look", "Over a scan: 0 the photograph as it is, 1 the colours below with its light and dark", 0, 1, 0, Look },
-			{ P::Pattern, "Pattern", "Surface", "Look", "What it is made of. Needles: a whole twig of a conifer cut out of one leaf. Bands: a ring for each season", 0, 11, 0, Look, "%.0f", kPatterns, true },
-			{ P::PatternSize, "PatternSize", "Grain", "Look", "Size of its drawing", 0.05f, 10, 1, Look },
-			{ P::Relief, "Relief", "Fine relief", "Look", "", 0, 3, 1, Look },
-			{ P::Roughness, "Roughness", "Roughness", "Look", "0 a mirror, 1 dull", 0, 1, 0.8f, Look },
+			{ P::Pattern, "Pattern", "Surface", "Look", "What it is made of. Needles: a whole twig of a conifer cut out of one leaf. Bands: a ring for each season", 0, 12, 0, Look, "%.0f", kPatterns, true },
+			{ P::PatternSize, "PatternSize", "Grain", "Look", "Size of its drawing", 0.05f, 10, 1, Look | K },
+			{ P::Relief, "Relief", "Fine relief", "Look", "", 0, 3, 1, Look | K },
+			{ P::Roughness, "Roughness", "Roughness", "Look", "0 a mirror, 1 dull", 0, 1, 0.8f, Look | K },
+			{ P::Silk, "Silk", "Silky", "Look", "Its shine goes across it in bands, as on hair or satin", 0, 1, 0, Look },
 			{ P::Translucent, "Translucent", "Lets light through", "Look", "A leaf against the sun; the inside of a crystal", 0, 1, 0, Look },
 			{ P::Growth, "Growth", "Moss or snow", "Look", "The second colour, where it looks at the sky", 0, 1, 0, S | R | T },
 			{ P::Glow, "Glow", "Glow", "Look", "Light of its own", 0, 60, 0, Look, "%.1f" },
 			{ P::GlowAt, "GlowAt", "It glows", "Look", "Where", 0, 4, 0, Look, "%.0f", kGlowAt, true },
 			{ P::Pulse, "Pulse", "Pulse", "Look", "Its light comes and goes", 0, 4, 0, Look },
 
-			{ P::Detail, "Detail", "Detail", "Detail", "Triangles of this part", 0.05f, 4, 1, Look },
+			{ P::Detail, "Detail", "Detail", "Detail", "Triangles of this part", 0.05f, 4, 1, Look | K },
+
+			{ P::Collar, "Collar", "Smooth joint", "Growth", "The foot of a branch swells and melts into what it grows on, and so do forks: no ring is seen", 0, 1, 0, S },
+			{ P::Pipe, "Pipe", "Pipe model", "Growth", "0 off. 2 to 3: a branch is never thicker than its share of the section of what carries it (the sum of r^n)", 0, 3, 0, S },
+			{ P::LightSeek, "LightSeek", "Seeks light", "Growth", "Each shoot shades what is under it: the next ones grow to where there is light, and die where there is none", 0, 1, 0, S },
+			{ P::Dead, "Dead", "Dead shoots", "Growth", "How many of them are dry: bare wood that carries nothing", 0, 1, 0, S },
+
+			{ P::Underside, "Underside", "Underside", "Look", "How much its lower face has the underside colour: the grey felt of a holm oak", 0, 1, 0, L },
+			{ P::UnderRough, "UnderRough", "Underside roughness", "Look", "", 0, 1, 0.9f, L },
+
+			{ P::Joints, "Joints", "Joint sets", "Relief", "Three families of fractures that cut it into blocks: how deep they are", 0, 1, 0, R },
+			{ P::JointSpacing, "JointSpacing", "Joint spacing", "Relief", "Between the fractures of a family, times the rock", 0.08f, 1, 0.3f, R },
+			{ P::JointTurn, "JointTurn", "Joint direction", "Relief", "Compass direction of the first family; the second crosses it", 0, 180, 20, R, kDegrees },
+			{ P::JointLean, "JointLean", "Joint lean", "Relief", "How far the upright families lean", 0, 60, 8, R, kDegrees },
+			{ P::Wear, "Wear", "Edge wear", "Relief", "Sharp edges are rounded away, more where the stone is soft", 0, 1, 0, R },
+
+			{ P::LichenForm, "LichenForm", "Form", "Lichen", "A rosette of lobes, a crust with discs, or a tuft of straps that hangs", 0, 2, 0, K, "%.0f", kLichens, true },
+			{ P::Colonies, "Colonies", "Amount", "Lichen", "Colonies in a square meter of what carries them, where the place suits them", 0, 400, 12, K, "%.0f" },
+			{ P::Across, "Across", "Size", "Lichen", "Across one colony; for a tuft, how long its straps are (half of it)", 0.005f, 0.3f, 0.06f, K, "%.3f m" },
+			{ P::UpperSide, "UpperSide", "Upper side", "Lichen", "How much it keeps to what looks at the sky", 0, 1, 0.3f, K },
+			{ P::Compass, "Compass", "Compass side", "Lichen", "How much it keeps to one side: the damp or the sunny one", 0, 1, 0, K },
+			{ P::CompassWay, "CompassWay", "Compass angle", "Lichen", "Which side: 0 is +X, 90 is +Z", 0, 360, 0, K, kDegrees },
+			{ P::Lowest, "Lowest", "Lowest height", "Lichen", "Under it there is none", 0, 10, 0.3f, K, "%.2f m" },
+			{ P::Cups, "Cups", "Cups", "Lichen", "Fruit bodies: little cups and discs", 0, 1, 0.3f, K },
+			{ P::Reach, "Reach", "Also on branches", "Lichen", "0 only on what it grows on; more, on the stems that come out of it too", 0, 3, 0, K, "%.0f", {}, true },
+			{ P::Shuffle, "Shuffle", "Seed", "Lichen", "Other places and other shapes", 0, 999, 0, K, "%.0f", {}, true },
 		};
 		static_assert(std::size(kTable) == kParams, "every number has its line");
 	}
@@ -164,7 +200,7 @@ namespace Lunex::Nature {
 	}
 
 	const char* KindName(Kind kind) {
-		constexpr const char* names[] = { "Stem", "Leaf", "Body", "Plate", "Rock", "Crystal", "Model" };
+		constexpr const char* names[] = { "Stem", "Leaf", "Body", "Plate", "Rock", "Crystal", "Model", "Lichen" };
 		return names[static_cast<int>(kind)];
 	}
 
@@ -177,6 +213,7 @@ namespace Lunex::Nature {
 			"A boulder, a pebble, a cliff, with its layers, cracks and veins",
 			"A crystal, alone or in a cluster",
 			"A 3D model of the project: a branch, a mushroom, a nest, a stone you made",
+			"Colonies of lichen on what it grows on: rosettes, crusts or hanging tufts. Add it on a trunk, a branch or a rock",
 		};
 		return help[static_cast<int>(kind)];
 	}
@@ -209,6 +246,11 @@ namespace Lunex::Nature {
 				part.Colors[0] = { 0.86f, 0.9f, 0.95f }; part.Colors[1] = { 0.75f, 0.78f, 0.82f }; part.Colors[2] = { 0.95f, 0.95f, 0.95f };
 				break;
 			case Kind::Model: part.Set(P::Angle, 0.0f).Set(P::AngleEnd, 0.0f); break;
+			case Kind::Lichen:
+				part.Set(P::Pattern, Pattern::Lichen).Set(P::Roughness, 0.9f).Set(P::SizeVary, 0.4f).Set(P::Translucent, 0.0f);
+				// (upper face, cups and discs, underside)
+				part.Colors[0] = { 0.4f, 0.47f, 0.19f }; part.Colors[1] = { 0.12f, 0.07f, 0.03f }; part.Colors[2] = { 0.2f, 0.18f, 0.13f };
+				break;
 			default: break;
 		}
 		return part;
