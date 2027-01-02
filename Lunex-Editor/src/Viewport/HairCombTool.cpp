@@ -70,6 +70,8 @@ namespace Lunex {
 				case Comb::Shorten: return Comb::Lengthen;
 				case Comb::Puff: return Comb::Flatten;
 				case Comb::Flatten: return Comb::Puff;
+				case Comb::Gel: return Comb::Wash;
+				case Comb::Wash: return Comb::Gel;
 				default: return tool;
 			}
 		}

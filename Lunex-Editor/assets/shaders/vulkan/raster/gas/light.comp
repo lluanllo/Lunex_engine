@@ -1,13 +1,13 @@
 // Compute:
 // Light that reaches each cell: xyz the scene's lamps and the glow of the fire (per steradian), w the share of the sun;
-// and the share of the sky (uSky). tA = medium, tB, tC, tD = glow of the fire, boxes of 2, 4 and 8 cells
+// and the share of the sky (uSky). tA = medium, tB, tC, tD = glow of the fire, boxes of 2, 4 and 8 cells, tE = color of the smoke
 #include "../lib/frame.glsl"
 #define GAS_BRICKS readonly
 #include "gas_common.glsl"
 #include "../lib/shading.glsl"
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D uLight;
-layout(set = 1, binding = 8, r32f) uniform writeonly image3D uSky;
+layout(set = 1, binding = 8, rgba16f) uniform writeonly image3D uSky;   // w the share of the sky, xyz the color of the smoke there
 
 // Smoke along a way, in light stopped: `steps` that grow, from half a cell on
 float Through(vec3 g, vec3 way, int steps, float grow, float offset) {
@@ -36,7 +36,8 @@ void main() {
 	float sun = 0.0;
 	if (D.Sun.w >= 0.0) {
 		float depth = Through(g, D.Sun.xyz, 14, 1.22, offset);
-		sun = 0.75 * exp(-depth) + 0.25 * exp(-0.25 * depth);
+		float deep = D.More.y;
+		sun = (1.0 - deep) * exp(-depth) + deep * (0.72 * exp(-0.25 * depth) + 0.28 * exp(-0.0625 * depth));
 		int i = int(D.Sun.w);
 		if (i == F.Counts.z && F.ShadowParams.x > 0.5) sun *= SunShadowTap(p);
 		sun *= CloudShadow(i, p);
@@ -67,5 +68,7 @@ void main() {
 	vec3 glow = texture(tB, g * n).rgb * 2.0 + texture(tC, g * n).rgb * 4.0 + texture(tD, g * n).rgb * 8.0;
 	light += glow * D.Step.y * 0.35;
 	imageStore(uLight, c, vec4(min(light, vec3(6e4)), sun));
-	imageStore(uSky, c, vec4(sky));
+	vec3 tint = vec3(1.0);
+	if (D.Lists.x != 0) { vec4 dye = texelFetch(tE, c, 0); if (dye.w > 1e-3) tint = clamp(dye.rgb / dye.w, vec3(0.0), vec3(1.0)); }
+	imageStore(uSky, c, vec4(tint, sky));
 }

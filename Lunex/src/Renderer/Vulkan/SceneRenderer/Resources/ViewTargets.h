@@ -33,6 +33,7 @@ namespace Lunex::VulkanScene {
 		DynamicBuffer PaintWeights;  // weight paint of a mesh without skeleton: a float per vertex
 		DynamicBuffer Emitters, ShadowEmitters, MeshEmitters;   // of GPU particles; as the last frame left them, those that cast a shadow and those of models
 		DynamicBuffer Gas;                          // GPUGasDomain, one every kGasDomainStride
+		DynamicBuffer Liquid;                          // the same, of the liquids
 		DynamicBuffer Style;                        // values of the user's shaders: the lighting, then each effect
 		DynamicBuffer Water;                        // of each: WaterLook, then its WaterVertex
 		DynamicBuffer ClusterJobs, ClusterViews, ClusterChunks, ClusterLooks;   // of Geometry/ClusterCulling
@@ -65,6 +66,7 @@ namespace Lunex::VulkanScene {
 		FogGrid Fog;                                       // world volume (on demand)
 		CloudView Clouds;                                  // clouds (on demand)
 		Ref<VulkanTexture2D> SceneDepth;                   // of the opaque scene, while water is drawn over it (on demand)
+		Ref<VulkanTexture2D> LiquidDistance[2], LiquidNearest, LiquidThickness;   // the drops of a liquid (on demand)
 		Ref<VulkanTexture2D> DecalNormals;                 // NormalRough before the decals (on demand)
 		Ref<VulkanTexture2D> Flare, Blur;                  // lens flare, depth of field (and motion blur)
 		Ref<VulkanTexture2D> GodRays;                      // light shafts (half resolution, on demand)
@@ -112,6 +114,7 @@ namespace Lunex::VulkanScene {
 		void EnsureGI();
 		void EnsureVolume();
 		void EnsureOcclusion();
+		void EnsureLiquid();
 		void EnsureDecalNormals();
 		// Copies HDR into the scene color and builds its mips
 		void CopyHDRToSceneColor(VkCommandBuffer cmd);

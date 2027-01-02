@@ -64,7 +64,7 @@ namespace Lunex::Nature {
 		part.Id = FreeId(*this);
 		part.On = Find(on) ? on : 0;
 		part.Name = name.empty() ? KindName(kind) : name;
-		if (part.On) part.Set(P::Place, Find(on)->Is == Kind::Rock || Find(on)->Is == Kind::Crystal || Find(on)->Is == Kind::Model ? Place::Surface : Place::Along);
+		if (part.On && kind != Kind::Lichen) part.Set(P::Place, Find(on)->Is == Kind::Rock || Find(on)->Is == Kind::Crystal || Find(on)->Is == Kind::Model ? Place::Surface : Place::Along);
 		Parts.push_back(std::move(part));
 		return Parts.back();
 	}
@@ -93,7 +93,8 @@ namespace Lunex::Nature {
 		Part* part = Find(id);
 		if (!part || (on && !Find(on)) || In(Family(*this, id), on)) return false;
 		part->On = on;
-		if (!on) part->Set(P::Place, Place::Ground);
+		if (part->Is == Kind::Lichen) {}   // (all over it)
+		else if (!on) part->Set(P::Place, Place::Ground);
 		else if (part->As<Place>(P::Place) == Place::Ground) part->Set(P::Place, Find(on)->Is == Kind::Rock ? Place::Surface : Place::Along);
 		Sort(Parts);
 		return true;

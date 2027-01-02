@@ -9,7 +9,8 @@ struct TracedGas {   // some of DomainData (raster/gas/gas_common.glsl), and whe
 	vec4 Step;
 	ivec4 Counts;
 	vec4 Smoke, Fire, Look, Sun;
-	ivec4 Own;
+	ivec4 Own, Lists;
+	vec4 Ramp[5];
 	uint64_t Bricks, Pad;
 };
 const int MAX_GAS = 8;
@@ -94,7 +95,8 @@ vec3 gasSegment(vec3 o, vec3 d, float tmax, float fire, float steps, out float T
 			vec3 flames = Emission(q) * share;
 			if (sigma > 1e-3 || flames.r > 1e-4) {
 				vec4 l = textureLod(uGas[nonuniformEXT(i * 3 + 1)], g * n, 0.0);
-				vec3 S = GD[i].Smoke.rgb * stops.x * (sun * l.w + sky * textureLod(uGas[nonuniformEXT(i * 3 + 2)], g * n, 0.0).r + l.rgb) + flames;
+				vec4 open = textureLod(uGas[nonuniformEXT(i * 3 + 2)], g * n, 0.0);   // w share of the sky, xyz color of the smoke
+				vec3 S = GD[i].Smoke.rgb * open.rgb * stops.x * (sun * l.w + sky * open.w + l.rgb) + flames;
 				float through = exp(-sigma * dt);
 				light += T * S * (sigma > 1e-3 ? (1.0 - through) / sigma : dt);
 				T *= through;

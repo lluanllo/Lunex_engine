@@ -19,13 +19,22 @@ void main() {
 	// (a brick on its way out is emptied in both images)
 	if (BrickAge(brick) < 3u || texelFetch(tD, c / 2, 0).w > 0.5) { imageStore(uOut, c, vec4(0.0)); return; }
 	vec3 from = Back(tB, g, k);
+	// The front of a blast: what it goes over is thrown outwards at once
+	float front = 0.0, dust = 0.0;
+	for (int s = 0; s < D.Lists.y; s++) {
+		vec3 way;
+		float there = ShockAt(s, g, way);
+		from -= way * there * D.Shocks[s].Power.x * k;
+		front = max(front, there);
+		dust += there * D.Shocks[s].Power.z;
+	}
 	// (what comes in through an open side is clean air)
 	if (any(lessThan(from, vec3(0.0))) || any(greaterThan(from, vec3(D.Size.xyz)))) { imageStore(uOut, c, vec4(0.0)); return; }
 	if (PP.P.x == 0) { imageStore(uOut, c, texture(tA, from * n)); return; }
 
 	vec4 q = texelFetch(tC, c, 0);
 	vec4 again = texture(tC, (g + k * VelocityAt(tB, g + 0.5 * k * VelocityAt(tB, g))) * n);
-	vec4 better = q + 0.5 * (texelFetch(tA, c, 0) - again);
+	vec4 better = front > 0.02 ? q : q + 0.5 * (texelFetch(tA, c, 0) - again);
 	vec3 corner = from * 2.0 - 0.5;
 	ivec3 i = ivec3(floor(corner));
 	vec4 lo = vec4(1e9), hi = vec4(-1e9);
@@ -40,7 +49,9 @@ void main() {
 	float burnt = 0.0;
 	if (q.y > 1e-4 && q.x > D.Burn.x) {
 		// (it catches within a little over the ignition temperature, not all at once)
-		burnt = q.y * (1.0 - exp(-D.Burn.y * dt)) * smoothstep(D.Burn.x, D.Burn.x * 1.3 + 0.02, q.x);
+		// (where there is a lot of it there is little air: it burns from the outside in)
+		float air = mix(1.0, 1.0 / (1.0 + 1.6 * q.y * q.y + 0.25 * q.z), D.Detail.z);
+		burnt = q.y * (1.0 - exp(-D.Burn.y * air * dt)) * smoothstep(D.Burn.x, D.Burn.x * 1.3 + 0.02, q.x);
 		q.y -= burnt;
 		q.x += burnt * D.Burn.z;
 		q.z += burnt * D.Burn.w;
@@ -48,16 +59,24 @@ void main() {
 	q.w = burnt / max(dt, 1e-4);
 	// Radiation goes with the fourth power of the temperature, and the air around takes the rest
 	q.x = q.x > 1e-3 ? pow(pow(q.x, -3.0) + 3.0 * D.Grow.y * dt, -1.0 / 3.0) * exp(-0.25 * D.Grow.y * dt) : 0.0;
-	q.z *= exp(-D.Grow.z * dt);
+	q.z = max(q.z * exp(-D.Grow.z * dt) - D.Detail.w * dt, 0.0);
+	// Dust that it lifts from the ground
+	if (dust > 0.01) {
+		ivec3 below = ivec3(floor(g - D.Up.xyz * 1.5));
+		bool floor_ = below.y < 0 ? (D.Counts.z & 4) == 0 : all(greaterThanEqual(below, ivec3(0))) && all(lessThan(below, D.Size.xyz)) && texelFetch(tD, below, 0).w > 0.5;
+		if (floor_) q.z += dust * dt * (0.4 + 1.2 * Noise(g * 0.9 + D.Step.z));
+	}
 	q.y *= exp(-0.05 * dt);
-	// It thins out before an open side: the end of the box is not seen
-	float edge = 1.0;
+	// It thins out before an open side, the faster it goes the sooner: the end of the box is not seen
+	float edge = 1.0, rate = 10.0;
+	vec3 speed = abs(VelocityAt(tB, g)) * k / dt;   // cells per second
 	for (int a = 0; a < 3; a++) {
-		float width = max(float(D.Size[a]) * 0.12, 2.0);
+		float width = max(float(D.Size[a]) * 0.16, 2.0);
+		if ((D.Counts.z & (3 << (2 * a))) != 0) rate = max(rate, 7.0 * speed[a] / width);
 		if ((D.Counts.z & (1 << (2 * a))) != 0) edge = min(edge, g[a] / width);
 		if ((D.Counts.z & (2 << (2 * a))) != 0) edge = min(edge, (float(D.Size[a]) - g[a]) / width);
 	}
-	q.xyz *= exp(-10.0 * dt * (1.0 - smoothstep(0.0, 1.0, edge)));
+	q.xyz *= exp(-rate * dt * (1.0 - smoothstep(0.0, 1.0, edge)));
 	q = min(q, vec4(8.0, 8.0, 32.0, 64.0));
 	if (any(isnan(q))) q = vec4(0.0);
 	imageStore(uOut, c, q);

@@ -68,6 +68,7 @@ namespace Lunex::Nature {
 			glm::mat3 Joints;                  // the directions it breaks along
 			RockForm Form;
 			float Soft, Warp, Rough, RoughScale;
+			float Cell = 0.0f;                 // of the grid it is asked on: nothing thinner than that
 			glm::vec3 Bed;                     // up, across the layers
 
 			Field(const Part& part, uint64_t key) : Of(part) {
@@ -211,6 +212,24 @@ namespace Lunex::Nature {
 					const float soft = 1.0f - glm::mix(hard, over, Smooth(0.86f, 1.0f, in)), groove = std::exp(-std::pow(std::min(in, 1.0f - in) * 11.0f, 2.0f));
 					d += Of.Get(P::StrataDepth) * std::min(Size * 0.16f, thick * 0.75f) * (soft * (0.75f + 0.4f * Noise(at * (5.0f / Size), Seed + 52u)) + 0.35f * groove);
 				}
+				// Three families of fractures: two upright that cross and one lying. Each block sits a little in or out
+				if (const float joints = Of.Get(P::Joints); joints > 0.0f) {
+					const float apart = Size * Of.Get(P::JointSpacing), turn = glm::radians(Of.Get(P::JointTurn)), lean = glm::radians(Of.Get(P::JointLean));
+					const glm::vec3 q = p + apart * 0.12f * glm::vec3(Noise(p * (1.6f / apart), Seed + 140u), Noise(p * (1.6f / apart) + 7.0f, Seed + 141u), Noise(p * (1.6f / apart) + 15.0f, Seed + 142u));
+					const auto upright = [&](float a) { return glm::vec3(std::cos(a) * std::cos(lean), std::sin(lean), std::sin(a) * std::cos(lean)); };
+					const glm::vec3 sets[3] = { upright(turn), upright(turn + glm::radians(75.0f)), Bed };
+					int block[3];
+					float nearest = FLT_MAX;
+					for (int i = 0; i < 3; i++) {
+						const float at = glm::dot(q, sets[i]) / (apart * (1.0f + 0.23f * i)) + 0.37f * i;
+						block[i] = static_cast<int>(std::floor(at));
+						nearest = std::min(nearest, std::min(at - block[i], block[i] + 1.0f - at) * apart);
+					}
+					// (towards the fracture both sides come to the same: it would be a step that no grid can follow)
+					const float wide = std::max(apart * 0.07f * joints, Cell * 1.1f);
+					d += joints * std::min(apart * 0.16f, Size * 0.07f) * (LatticeValue(block[0], block[1], block[2], Seed + 143u) - 0.4f) * Smooth(0.0f, std::max(apart * 0.14f, Cell * 2.5f), nearest);
+					d = std::max(d, std::min(wide - nearest, d + Size * 0.12f * joints));
+				}
 				if (const float run = Of.Get(P::Erosion); run > 0.0f) {
 					const glm::vec3 q(p.x * 9.0f / Size, p.y * 0.9f / Size, p.z * 9.0f / Size);
 					const float furrow = 1.0f - std::abs(Noise(q, Seed + 60u));
@@ -253,8 +272,16 @@ namespace Lunex::Nature {
 				else if (vein) *vein = 0.0f;
 				return d;
 			}
+			// How easily it wears there, 0..1: the soft beds more
+			float Softness(const glm::vec3& p) const {
+				const float layers = Of.Get(P::Strata);
+				if (layers <= 0.5f) return 0.6f;
+				const float y = glm::dot(p, Bed) * layers / (2.0f * Half.y) + 100.0f;
+				const float uneven = y + 0.32f * std::sin(y * 2.1f + Seed % 7) + 0.2f * std::sin(y * 0.77f);
+				return 0.35f + 0.65f * (1.0f - LatticeValue(static_cast<int>(std::floor(uneven)), 0, 0, Seed + 51u));
+			}
 			// The most that all that can move the skin of the base from where it is
-			float Reach() const { return Warp * 1.8f + Size * (0.2f * Rough + 0.16f * Of.Get(P::StrataDepth) * (Of.Get(P::Strata) > 0.5f) + 0.08f * Of.Get(P::Erosion) + 0.2f * std::abs(Of.Get(P::VeinWidth)) + 0.19f * Of.Get(P::Flakes) + 0.07f * Of.Get(P::Chips)); }
+			float Reach() const { return Warp * 1.8f + Size * (0.2f * Rough + 0.16f * Of.Get(P::StrataDepth) * (Of.Get(P::Strata) > 0.5f) + 0.08f * Of.Get(P::Erosion) + 0.2f * std::abs(Of.Get(P::VeinWidth)) + 0.19f * Of.Get(P::Flakes) + 0.07f * Of.Get(P::Chips) + 0.19f * Of.Get(P::Joints)); }
 		};
 
 		// Slices of the work, each one for whoever is free
@@ -269,8 +296,9 @@ namespace Lunex::Nature {
 		}
 
 		Stone Carve(const Part& part, uint64_t key, int cells, const std::function<bool()>& stop) {
-			const Field field(part, key);
+			Field field(part, key);
 			const float large = 2.0f * std::max({ field.Half.x, field.Half.y, field.Half.z }), step = large / cells, margin = step * 2.5f + field.Warp + (part.Get(P::VeinDepth) > 0 ? field.Size * part.Get(P::VeinWidth) * 2.5f : 0.0f) + field.Size * 0.1f * field.Rough;
+			field.Cell = step;
 			const glm::vec3 low = -field.Half - margin;
 			const glm::ivec3 n = glm::min(glm::ivec3(glm::ceil((field.Half + margin) * 2.0f / step)) + 1, glm::ivec3(260));
 			const auto at = [&](int x, int y, int z) { return static_cast<size_t>(z) * n.x * n.y + static_cast<size_t>(y) * n.x + x; };
@@ -390,6 +418,29 @@ namespace Lunex::Nature {
 			}
 			each([&](int i) { normals[i] = Unit(normalAt(points[i], step * 0.45f).first, normals[i]); });
 
+			// Worn edges: what sticks out moves towards its neighbours, more where the stone is soft
+			if (const float wear = part.Get(P::Wear); wear > 0.0f) {
+				std::vector<glm::vec3> moved = points;
+				for (int pass = 0; pass < 6; pass++) {
+					each([&](int i) {
+						const uint32_t many = start[i + 1] - start[i];
+						if (!many) return;
+						glm::vec3 middle(0.0f);
+						for (uint32_t k = start[i]; k < start[i + 1]; k++) middle += points[next[k]];
+						middle /= static_cast<float>(many);
+						const float sticks = Smooth(0.01f, 0.25f, glm::dot(points[i] - middle, normals[i]) / step);
+						moved[i] = glm::mix(points[i], middle, wear * sticks * field.Softness(points[i]));
+					});
+					points = moved;
+				}
+				std::vector<glm::vec3> sum(count, glm::vec3(0.0f));
+				for (size_t i = 0; i < indices.size(); i += 3) {
+					const glm::vec3 n = glm::cross(points[indices[i + 1]] - points[indices[i]], points[indices[i + 2]] - points[indices[i]]);
+					for (int k = 0; k < 3; k++) sum[indices[i + k]] += n;
+				}
+				each([&](int i) { normals[i] = Unit(glm::mix(normals[i], Unit(sum[i], normals[i]), wear), normals[i]); });
+			}
+
 			// Hollows and edges, from how the skin bends around a point; then a little further out
 			std::vector<float> bend(count), blurred(count);
 			each([&](int i) {
@@ -433,7 +484,7 @@ namespace Lunex::Nature {
 		const Stone* stone = nullptr;
 		if (made < kVariants) {
 			const float share = amount > 1 || part.On ? std::pow(static_cast<float>(std::max(amount, 4)), -0.33f) : 1.0f;
-			const int cells = std::clamp(static_cast<int>(52.0f * std::sqrt(part.Get(P::Detail) * w.Of.Detail) * share), 9, 220);
+			const int cells = std::clamp(static_cast<int>(72.0f * std::sqrt(part.Get(P::Detail) * w.Of.Detail) * share), 9, 220);
 			w.Stones.push_back({ part.Id, Carve(part, site.Key, cells, w.Stop) });
 			stone = &w.Stones.back().second;
 		}

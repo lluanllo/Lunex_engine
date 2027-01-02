@@ -12,6 +12,8 @@
 #include "Terrain/Brushes/SculptStroke.h"
 
 #include <array>
+#include <functional>
+#include <string>
 
 namespace Lunex {
 
@@ -33,6 +35,12 @@ namespace Lunex {
 		// The mode holds while the scene is edited and the active entity can still be sculpted / posed
 		void Validate(bool editing, Entity active);
 		static bool CanEnter(InteractionMode mode, Entity entity);
+
+		// Paints that vertex group of a mesh (made when it has none of that name, every vertex with `fresh`), for what uses
+		// it: FinishPainting goes back to `user`
+		void PaintGroup(Entity mesh, const std::string& group, float fresh, Entity user);
+		void FinishPainting();
+		std::function<void(Entity)> OnSelect;   // (of the editor: selects it)
 
 		Terrain::BrushType GetBrushType() const { return m_Current; }
 		void SelectBrush(Terrain::BrushType type) { m_Current = type; m_Preset = -1; }
@@ -61,6 +69,7 @@ namespace Lunex {
 		SculptSession();
 
 		InteractionMode m_Mode = InteractionMode::Object;
+		Entity m_PaintsFor;
 		Terrain::BrushType m_Current = Terrain::BrushType::Draw, m_BeforeMask = Terrain::BrushType::Draw;
 		int m_Preset = -1;
 		std::vector<float> m_Stored;

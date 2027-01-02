@@ -13,7 +13,8 @@ namespace Lunex {
 	}
 
 	bool HairCombSession::CanComb(Entity entity) {
-		if (!entity || !entity.HasComponent<HairComponent>()) return false;
+		// (one from a .luhair is combed in the Hair Studio: here it would be lost)
+		if (!entity || !entity.HasComponent<HairComponent>() || !entity.GetComponent<HairComponent>().Asset.empty()) return false;
 		return HairSystem::SkinOf(entity.GetScene()->GetParent(entity)) != nullptr;
 	}
 
@@ -54,6 +55,7 @@ namespace Lunex {
 
 		if (skinChanged) {
 			HairSystem::SkinFor(entity, m_Skin);
+			m_Outside = Nature::HairOutside(Nature::SeatsOf(m_Skin, 4000), 0.0015f * m_Skin.Meter);
 			m_Model = model;
 			m_Weights = weights;
 			m_HostWorld = hostWorld;
@@ -79,6 +81,7 @@ namespace Lunex {
 			part.Guides.push_back(m_Groom.Guides[g]);
 			stroke.Lengths.push_back(m_Lengths[g]);
 		}
+		if (m_Outside) stroke.Outside = std::cref(m_Outside);
 		if (!Nature::Brush(part, stroke)) return false;
 		for (size_t i = 0; i < ids.size(); i++) m_Groom.Guides[ids[i]] = part.Guides[i];
 		return true;

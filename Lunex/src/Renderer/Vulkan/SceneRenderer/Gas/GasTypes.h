@@ -9,6 +9,7 @@
 #include "Physics/Fields/ForceField.h"
 #include "Renderer/Gas/GasGrid.h"
 #include "Renderer/Gas/GasSolids.h"
+#include "Simulation/SimTypes.h"
 
 #include <glm/glm.hpp>
 #include <vulkan/vulkan.h>
@@ -20,15 +21,15 @@
 namespace Lunex::VulkanScene {
 
 	constexpr int kMaxGasDomains = 8;    // the nearest ones
-	constexpr int kMaxGasSources = 16, kMaxGasSolids = 64, kMaxGasFields = 8;   // of a domain
+	constexpr int kMaxGasSources = 16, kMaxGasSolids = 64, kMaxGasFields = 8, kMaxGasShapes = 96, kMaxGasShocks = 2;   // of a domain
 
 	struct GPUGasSource {
-		enum Kind { Sphere, Box, Disc, Particles };
+		enum Kind { Sphere, Box, Disc, Particles, Graph };   // Graph: shapes of a simulation graph
 		glm::mat4 ToShape{ 1.0f };
-		glm::vec4 Shape{ 0.0f }, Feed{ 0.0f }, Velocity{ 0.0f }, Noise{ 0.0f };
+		glm::vec4 Shape{ 0.0f }, Feed{ 0.0f }, Velocity{ 0.0f }, Noise{ 0.0f }, Tint{ 1.0f, 1.0f, 1.0f, 0.0f };
 	};
 	struct GPUGasSolid {
-		enum Kind { Sphere, Box, Cylinder = 3, Motion = 4 };   // Motion: how the voxels of a mesh inside of its box move
+		enum Kind { Sphere, Box, Cylinder = 3, Motion = 4, Graph = 5 };   // Motion: how the voxels of a mesh inside of its box move
 		glm::mat4 ToShape{ 1.0f };
 		glm::vec4 Shape{ 0.0f }, Velocity{ 0.0f }, Spin{ 0.0f }, Middle{ 0.0f };
 	};
@@ -39,11 +40,17 @@ namespace Lunex::VulkanScene {
 		glm::ivec4 Counts{ 0 };
 		glm::vec4 Smoke{ 0.0f }, Fire{ 0.0f }, Look{ 0.0f }, Sun{ 0.0f };
 		glm::ivec4 Own{ -1 };
+		glm::vec4 Detail{ 0.0f }, More{ 0.0f, 0.25f, 0.0f, 0.0f };
+		glm::ivec4 Lists{ 0 };
+		glm::vec4 Ramp[5]{};
+		struct { glm::vec4 Middle{ 0.0f }, Power{ 0.0f }; } Shocks[kMaxGasShocks];
+		glm::vec4 Liquid[6]{};                     // of a liquid (raster/liquid/liquid_common.glsl)
 		GPUGasSource Sources[kMaxGasSources];
 		GPUGasSolid Solids[kMaxGasSolids];
 		ForceField::Shape Fields[kMaxGasFields];   // Own.y of them
+		Sim::ShapeOp Shapes[kMaxGasShapes];
 	};
-	static_assert(sizeof(GPUGasDomain) == 336 + 128 * (kMaxGasSources + kMaxGasSolids + kMaxGasFields), "std430 layout of raster/gas/gas_common.glsl");
+	static_assert(sizeof(GPUGasDomain) == 624 + 144 * kMaxGasSources + 128 * (kMaxGasSolids + kMaxGasFields) + 112 * kMaxGasShapes, "std430 layout of raster/gas/gas_common.glsl");
 	constexpr uint32_t kGasDomainStride = (sizeof(GPUGasDomain) + 255) / 256 * 256;   // (each one is bound alone)
 
 	// What the path tracer takes of a domain (pathtracer/lib/gas.glsl)
@@ -53,13 +60,14 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Step{ 0.0f };
 		glm::ivec4 Counts{ 0 };
 		glm::vec4 Smoke{ 0.0f }, Fire{ 0.0f }, Look{ 0.0f }, Sun{ 0.0f };
-		glm::ivec4 Own{ -1 };
+		glm::ivec4 Own{ -1 }, Lists{ 0 };
+		glm::vec4 Ramp[5]{};
 		VkDeviceAddress Bricks = 0, Pad = 0;
 	};
-	static_assert(sizeof(GPUTracedGas) == 208);
+	static_assert(sizeof(GPUTracedGas) == 304);
 	struct TracedGas {
 		std::vector<GPUTracedGas> Domains;
-		std::vector<VkImageView> Images;   // three of each one: medium, light, share of the sky
+		std::vector<VkImageView> Images;   // three of each one: medium, light, color of the smoke and share of the sky
 		uint64_t State = 0;                // another when any of them moved
 	};
 

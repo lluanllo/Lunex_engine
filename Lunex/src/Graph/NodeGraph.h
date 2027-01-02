@@ -48,7 +48,11 @@ namespace Lunex::Graph {
 		Pose,       // a skeleton pose (animation graphs)
 		Transition, // state machine wiring: state -> transition -> state (animation graphs)
 		Behavior,   // a node and its children (behavior trees)
-		Sound       // what is heard (sound graphs)
+		Sound,      // what is heard (sound graphs)
+		Form,       // a shape (simulation graphs, and the three below)
+		Feed,       // what gives gas or liquid
+		Pull,       // a force
+		Matter      // the gas or the liquid
 	};
 
 	enum class PinKind : uint8_t { Input = 0, Output };

@@ -5,9 +5,14 @@
 #include "Editor/Sculpt/SculptSession.h"
 #include "Nature/Grown.h"
 #include "Nature/NatureAsset.h"
+#include "Panels/ContentBrowser/AssetFileOperations.h"
+#include "Panels/Hair/HairStudioPanel.h"
 #include "Panels/Nature/ScanPicker.h"
+#include "Project/Project.h"
 #include "Scene/Components.h"
+#include "Scene/Components/HairAsset.h"
 #include "Scene/Scene.h"
+#include "Scene/Systems/HairSystem.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
 #include "UI/Controls/VertexGroupField.h"
@@ -16,6 +21,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <span>
 
 // Hair: what grows on the mesh of the parent
@@ -43,6 +49,55 @@ namespace Lunex::Inspectors {
 			}();
 			return presets;
 		}
+
+		// Writes what grows now as a .luhair, and wears it
+		void SaveAsHairstyle(Entity entity, HairComponent& c) {
+			Nature::HairSkin skin;
+			if (!Project::GetActive() || !HairSystem::SkinFor(entity, skin)) { LNX_LOG_WARN("A hairstyle is saved from hair on a mesh, in a project"); return; }
+
+			std::string name = entity.GetName();
+			for (char& ch : name) if (static_cast<unsigned char>(ch) < 32 || std::string_view("<>:\"/\\|?*.").find(ch) != std::string_view::npos) ch = '_';
+			if (name.empty()) name = "Hairstyle";
+
+			HairAsset asset;
+			asset.Path = AssetFiles::UniquePath(Project::GetActiveAssetDirectory() / "Hair", name, kHairExtension);
+			asset.Name = asset.Path.stem().string();
+			asset.Style = c.Style;
+			asset.Physics = c.Physics;
+			asset.Material = c.Material;
+			asset.Head = Nature::HeadOf(skin);
+			asset.Meter = skin.Meter;
+			Entity host = entity.GetScene()->GetParent(entity);
+			const auto& mesh = host.GetComponent<MeshComponent>();
+			const std::string& model = mesh.MeshAssetPath.empty() ? mesh.FilePath : mesh.MeshAssetPath;
+			if (!model.empty()) asset.Model = Project::StoredAssetPath(model);
+
+			// Its vertex groups are not saved: what they did goes into the guides
+			Nature::HairGroom groom = c.Style.Groom ? *c.Style.Groom : Nature::MakeGroom(c.Style, skin);
+			const float full = c.Style.Length * skin.Meter;
+			if (!c.Style.LengthGroup.empty() && full > 0.0f) {
+				const std::vector<float> lengths = Nature::LengthsOf(groom, c.Style, skin);
+				for (size_t g = 0; g < groom.Guides.size(); g++) groom.Guides[g].Length *= lengths[g] / full;
+			}
+			if (!c.Style.DensityGroup.empty() && groom.Reach <= 0.0f && !groom.Guides.empty()) {
+				const auto grows = [&](uint32_t v) { return v >= skin.Density.size() || skin.Density[v] > 0.0f; };
+				double area = 0.0;
+				for (size_t i = 0; i + 2 < skin.Indices.size(); i += 3) {
+					const uint32_t* of = &skin.Indices[i];
+					if (grows(of[0]) || grows(of[1]) || grows(of[2])) area += glm::length(glm::cross(skin.Positions[of[1]] - skin.Positions[of[0]], skin.Positions[of[2]] - skin.Positions[of[0]])) * 0.5;
+				}
+				groom.Reach = 1.3f * static_cast<float>(std::sqrt(area / groom.Guides.size()));
+			}
+			if (!groom.Guides.empty()) asset.Style.Groom = std::make_shared<const Nature::HairGroom>(std::move(groom));
+
+			if (!asset.Save()) { LNX_LOG_ERROR("Cannot create {0}", asset.Path.string()); return; }
+			LNX_LOG_INFO("Hairstyle saved: {0}", asset.Path.string());
+			c.Asset = Project::StoredAssetPath(asset.Path);
+			c.Placed = {};
+			// (the guides have its lengths now: not twice)
+			c.Style.LengthGroup.clear();
+			c.Style.LengthInvert = false;
+		}
 	}
 
 	void DrawHair(Entity entity, InspectorContext&) {
@@ -53,7 +108,33 @@ namespace Lunex::Inspectors {
 			Entity host = entity.GetScene()->GetParent(entity);
 			ComponentDrawer::BeginIndent();
 			if (!c.Trouble.empty()) TextWrapped(c.Trouble, TextVariant::Warning);
+			ComponentDrawer::EndIndent();
 
+			const auto windAndSize = [&] {
+				PropertySlider("Wind", c.Wind, 0.0f, 3.0f, "%.2f", "How much the air moves it. There is always a breeze; a Force Field of wind gives it more");
+				if (c.Shown) ImGui::TextDisabled("%zu triangles", c.Shown->Triangles);
+				else if (c.Trouble.empty()) ImGui::TextDisabled("Growing...");
+			};
+
+			ComponentDrawer::DrawSectionHeader("", "Hairstyle");
+			ComponentDrawer::BeginIndent();
+			PropertyAssetPath("Asset", c.Asset, { kHairExtension });
+			if (!c.Asset.empty()) {
+				PropertyVec3("Move", c.Placed.Move, 0.01f, "In radii of the head");
+				PropertyVec3("Turn", c.Placed.Turn, 1.0f, "Degrees");
+				PropertySlider("Size", c.Placed.Size, 0.2f, 3.0f);
+				ImGui::TextDisabled("The rest comes from the file");
+				if (ButtonBlock("Edit In Hair Studio", ButtonVariant::Primary)) HairStudioPanel::Open(Project::ResolveAssetPath(c.Asset));
+				if (ButtonBlock("Make Its Own")) c.Asset.clear();
+				windAndSize();
+				ComponentDrawer::EndIndent();
+				return;
+			}
+			if (ButtonBlock("Save As Hairstyle...")) SaveAsHairstyle(entity, c);
+			ComponentDrawer::EndIndent();
+			if (!c.Asset.empty()) return;
+
+			ComponentDrawer::BeginIndent();
 			std::vector<std::string> names{ "Choose..." };
 			for (const Preset& one : Presets()) names.push_back(one.Name);
 			int preset = 0;
@@ -83,9 +164,9 @@ namespace Lunex::Inspectors {
 			ComponentDrawer::BeginIndent();
 			PropertyInt("Number", s.Count, s.Count > 5000 ? 100.0f : 10.0f, 0, 200000, "Hairs, without their children");
 			PropertyInt("Seed", s.Seed, 0.1f, 0, 99999);
-			VertexGroupField("Density", s.DensityGroup, &s.DensityInvert, host, "Vertex group of the mesh: where it grows, and how much");
+			VertexGroupField("Density", s.DensityGroup, &s.DensityInvert, host, "Vertex group of the mesh: where it grows, and how much", entity);
 			PropertySlider("Length", s.Length, 0.005f, 3.0f, "%.3f m");
-			VertexGroupField("Length Group", s.LengthGroup, &s.LengthInvert, host, "Vertex group of the mesh: how long it gets");
+			VertexGroupField("Length Group", s.LengthGroup, &s.LengthInvert, host, "Vertex group of the mesh: how long it gets", entity, 1.0f);
 			PropertySlider("Random Length", s.LengthVary, 0.0f, 1.0f);
 			if (s.Is == HairShape::Strands) {
 				float millimeters = s.Width * 1000.0f;
@@ -132,6 +213,21 @@ namespace Lunex::Inspectors {
 				ComponentDrawer::EndIndent();
 			}
 
+			if (s.Is == HairShape::Strands || s.Is == HairShape::Cards) {
+				ComponentDrawer::DrawSectionHeader("", "Locks");
+				ComponentDrawer::BeginIndent();
+				PropertyInt("Locks", s.Locks, 1.0f, 0, 1000, "Gathers it in this many locks: dreadlocks, braids. 0: none");
+				if (s.Locks > 0) {
+					PropertyEnum("Lock Is", s.LockIs, { "Loose", "Braid", "Rope", "Dreadlock" });
+					float millimeters = s.LockWidth * 1000.0f;
+					if (PropertySlider("Lock Width", millimeters, 0.5f, 60.0f, "%.1f mm")) s.LockWidth = millimeters * 0.001f;
+					PropertySlider("Lock Tip", s.LockTip, 0.0f, 1.5f);
+					PropertySlider("Lock Turns", s.LockTurns, 0.0f, 40.0f, "%.1f");
+					PropertySlider("Lock Fuzz", s.LockFuzz, 0.0f, 1.0f);
+				}
+				ComponentDrawer::EndIndent();
+			}
+
 			ComponentDrawer::DrawSectionHeader("", "Physics");
 			ComponentDrawer::BeginIndent();
 			Nature::HairPhysics& p = c.Physics;
@@ -144,6 +240,12 @@ namespace Lunex::Inspectors {
 				PropertyCheckbox("Collides", p.Collide, "With the skin it grows on and with the bodies of the scene");
 				PropertyInt("Strands", p.Strands, 0.5f, 1, Nature::kMostHairStrands, "How many are simulated: the rest goes with the nearest ones");
 				PropertyInt("Joints", p.Joints, 0.05f, 2, Nature::kMostHairJoints, "Parts of each one: more bend better");
+				PropertySlider("Follow", p.Follow, 0.0f, 1.0f, "%.2f", "How much of what the head moves takes it at once. Less: it is left behind and swings more");
+				PropertySlider("Together", p.Together, 0.0f, 1.0f, "%.2f", "How much the strands side by side go as one");
+				ImGui::TextDisabled("What Moves");
+				VertexGroupField("Held Group", p.HoldGroup, &p.HoldInvert, host, "Vertex group: where hair gel holds it", entity);
+				PropertySlider("Held At Root", p.HoldRoot, 0.0f, 1.0f, "%.2f", "1: it goes with the head as one thing. 0: free");
+				PropertySlider("Held At Tip", p.HoldTip, 0.0f, 1.0f, "%.2f", "1: it goes with the head as one thing. 0: free");
 			}
 			ComponentDrawer::EndIndent();
 
@@ -164,9 +266,7 @@ namespace Lunex::Inspectors {
 				PropertySlider("Soft", s.Soft, 0.0f, 1.0f, "%.2f", "Takes the light as the skin under it, and not each one its own");
 				PropertySlider("Flexible", s.Sway, 0.0f, 1.0f, "%.2f", "How far the wind takes the tips, in lengths");
 			}
-			PropertySlider("Wind", c.Wind, 0.0f, 3.0f, "%.2f", "How much the air moves it. There is always a breeze; a Force Field of wind gives it more");
-			if (c.Shown) ImGui::TextDisabled("%zu triangles", c.Shown->Triangles);
-			else if (c.Trouble.empty()) ImGui::TextDisabled("Growing...");
+			windAndSize();
 			ComponentDrawer::EndIndent();
 		});
 	}

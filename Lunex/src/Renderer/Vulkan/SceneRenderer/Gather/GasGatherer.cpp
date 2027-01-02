@@ -2,6 +2,7 @@
 #include "GasGatherer.h"
 
 #include "Renderer/Vulkan/SceneRenderer/Gas/GasSimulation.h"
+#include "Renderer/Vulkan/SceneRenderer/Liquid/LiquidSimulation.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Renderer/Particles/ParticleProgram.h"
 #include "Renderer/Quality.h"
@@ -10,6 +11,7 @@
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
+#include "Simulation/SimTypes.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -204,7 +206,74 @@ namespace Lunex::VulkanScene {
 			out.Data.Counts.y = static_cast<int>(out.Solids.size());
 		}
 
-		GPUGasDomain Describe(const GasDomainComponent& c, const GasGrid& grid, const glm::mat3& axes) {
+		// What feeds it, what stands in it and what pushes it in its simulation graph. `local`: from the graph's meters to the world
+		void AddGraph(const Sim::Frame& graph, const glm::mat4& local, bool feeds, GasDomain& out) {
+			const glm::mat4 fromGrid = glm::inverse(local) * out.Data.ToWorld;
+			const glm::mat3 axes(glm::normalize(glm::vec3(local[0])), glm::normalize(glm::vec3(local[1])), glm::normalize(glm::vec3(local[2])));
+			const glm::mat3 toGrid = glm::transpose(glm::mat3(out.Data.ToWorld) / out.Grid.CellSize) * axes;
+			const float meter = std::min(glm::length(glm::vec3(local[0])), std::min(glm::length(glm::vec3(local[1])), glm::length(glm::vec3(local[2]))));
+			int used = 0;
+			const auto shapes = [&](const Sim::Shape& shape) {
+				const int first = used;
+				if (used + static_cast<int>(shape.Ops.size()) > kMaxGasShapes) return -1;
+				for (const Sim::ShapeOp& op : shape.Ops) {
+					Sim::ShapeOp& g = out.Data.Shapes[used++];
+					g = op;
+					g.ToShape = op.ToShape * fromGrid;
+					if (static_cast<int>(op.Size.w) <= Sim::ShapeOp::Torus) { g.Mix.w *= meter; g.Extra = glm::vec4(toGrid * glm::vec3(op.Extra) * meter, op.Extra.w); }
+					g.Mix.x *= meter;
+				}
+				return first;
+			};
+			for (const Sim::Emitter& e : graph.Emitters) {
+				if (!feeds || !e.Feeds || out.Sources.size() >= kMaxGasSources) continue;
+				const int first = shapes(*e.Where);
+				if (first < 0) continue;
+				GPUGasSource& g = out.Data.Sources[out.Sources.size()];
+				const glm::vec3 middle = (e.Where->Min + e.Where->Max) * 0.5f, half = glm::max((e.Where->Max - e.Where->Min) * 0.5f, glm::vec3(1e-3f));
+				g.ToShape = glm::translate(glm::mat4(1.0f), -middle) * fromGrid;
+				g.Shape = glm::vec4(half, static_cast<float>(GPUGasSource::Graph));
+				g.Feed = glm::vec4(e.Temperature, e.Fuel, e.Smoke, e.Flow);
+				g.Velocity = glm::vec4(toGrid * e.Velocity * meter, e.Outward * meter);
+				g.Noise = glm::vec4(static_cast<float>(first), static_cast<float>(e.Where->Ops.size()), e.Inherit, 0.0f);
+				g.Tint = glm::vec4(e.Color, e.Spin);
+				// (its own speed is the one of its shapes, and that of the entity it is on)
+				out.Sources.push_back({ -1 - static_cast<int>(out.Sources.size()), glm::mat4(glm::vec4(axes[0], 0.0f), glm::vec4(axes[1], 0.0f), glm::vec4(axes[2], 0.0f), local[3]) });
+				out.Inherit.push_back(e.Inherit);
+				out.Emitters.push_back(0);
+			}
+			out.Data.Lists = glm::ivec4(graph.Colored() ? 1 : 0, 0, graph.FireStops, 0);
+			std::copy(graph.FireRamp.begin(), graph.FireRamp.end(), std::begin(out.Data.Ramp));
+			if (feeds) for (const Sim::Shock& s : graph.Shocks) {
+				if (out.Data.Lists.y >= kMaxGasShocks) break;
+				auto& g = out.Data.Shocks[out.Data.Lists.y++];
+				g.Middle = glm::vec4(glm::vec3(out.Data.ToGrid * local * glm::vec4(s.Middle, 1.0f)), s.Radius * meter);
+				g.Power = glm::vec4(s.Push * meter, s.Thickness * meter, s.Dust, s.Haze);
+			}
+			if (!graph.Drains.Empty())
+				if (const int first = shapes(graph.Drains); first >= 0) { out.Data.Lists.w = first; out.Data.Own.z = static_cast<int>(graph.Drains.Ops.size()); }
+			if (!graph.Obstacles.Empty()) {
+				if (const int first = shapes(graph.Obstacles); first >= 0) {
+					GPUGasSolid& g = out.Data.Solids[0];
+					g.Shape = glm::vec4(0.0f, 0.0f, 0.0f, static_cast<float>(GPUGasSolid::Graph));
+					g.Middle = glm::vec4(static_cast<float>(first), static_cast<float>(graph.Obstacles.Ops.size()), 0.0f, 0.0f);
+					out.Solids.push_back({ -1, glm::mat4(1.0f) });
+					out.Data.Counts.y = 1;
+				}
+			}
+			for (const ForceField::Shape& f : graph.Fields) {
+				if (out.Data.Own.y >= kMaxGasFields) break;
+				ForceField::Shape& g = out.Data.Fields[out.Data.Own.y++];
+				g = f;
+				g.ToArea = f.ToArea * glm::inverse(local);
+				g.Axis = glm::vec4(axes * glm::vec3(f.Axis), f.Axis.w);
+				g.Middle = glm::vec4(glm::vec3(local * glm::vec4(glm::vec3(f.Middle), 1.0f)), f.Middle.w);
+				if (static_cast<int>(f.Axis.w) != static_cast<int>(ForceField::Kind::Thick)) g.Power = glm::vec4(glm::vec3(f.Power) * meter, f.Power.w);
+				g.Gust.y = f.Gust.y / meter;
+			}
+		}
+
+		GPUGasDomain Describe(const GasSettings& c, const GasGrid& grid, const glm::mat3& axes) {
 			GPUGasDomain d;
 			const glm::mat3 toGrid = glm::transpose(axes);
 			d.Size = glm::ivec4(grid.Cells, grid.BrickCount());
@@ -219,29 +288,50 @@ namespace Lunex::VulkanScene {
 			d.Fire = glm::vec4(glm::max(c.FireTint, glm::vec3(0.0f)), std::max(c.FireIntensity, 0.0f));
 			d.Look = glm::vec4(std::clamp(c.FlameTemperature, 500.0f, 12000.0f), std::clamp(c.Anisotropy, -0.9f, 0.9f), 1.0f, 256.0f);
 			d.Sun = glm::vec4(0.0f, 1.0f, 0.0f, -1.0f);
+			d.Detail = glm::max(glm::vec4(c.SwirlLarge, c.Shred, std::min(c.Oxygen, 1.0f), c.ThinFade), 0.0f);
+			d.More = glm::vec4(std::clamp(c.HotDetail, 0.0f, 1.0f), std::clamp(c.Scattering, 0.0f, 1.0f), 0.0f, 0.0f);
 			return d;
+		}
+
+		void DescribeLiquid(const Sim::LiquidSettings& c, int entity, const GasGrid& grid, GPUGasDomain& d) {
+			const float drops = static_cast<float>(std::clamp(static_cast<int>(static_cast<float>(c.Drops) * Quality::Get().GasResolution), 1000, 2000000));
+			d.Liquid[0] = glm::vec4(c.Gravity, std::max(c.Viscosity, 0.0f), std::clamp(c.Friction, 0.0f, 1.0f), drops);
+			d.Liquid[1] = glm::vec4(-glm::log(glm::clamp(c.Color, glm::vec3(0.001f), glm::vec3(0.999f))) / std::max(c.Clarity, 1e-3f), std::clamp(c.Refraction, 1.0f, 3.0f));
+			d.Liquid[2] = glm::vec4(glm::clamp(c.Body, glm::vec3(0.0f), glm::vec3(1.0f)), std::max(c.Cloudiness, 0.0f));
+			d.Liquid[3] = glm::vec4(glm::max(c.Glow, glm::vec3(0.0f)), std::clamp(c.Roughness, 0.0f, 1.0f));
+			// (half a cell apart: this wide, they leave no holes)
+			d.Liquid[4] = glm::vec4(c.Crust > 0.0f ? -1.0f / c.Crust : std::max(c.Foam, 0.0f), std::max(c.FoamLife, 0.02f), static_cast<float>(entity), 0.62f * grid.CellSize * std::clamp(c.DropSize, 0.3f, 3.0f));
+			d.Liquid[5] = glm::max(c.Obstacles, 0.0f);
 		}
 	}
 
-	void GatherGas(Scene& scene, const VulkanRenderView& view, const ViewFrustum& frustum, const GasSimulation& gas, SceneFrameData& data) {
-		if (view.ViewID >= kPreviewFirstView) return;
-		struct Found { GasDomain Domain; entt::entity Entity; Box Bounds; bool Awake; };
+	void GatherGas(Scene& scene, const VulkanRenderView& view, const ViewFrustum& frustum, const GasSimulation& gas, const LiquidSimulation& liquid, SceneFrameData& data) {
+		if (view.ViewID >= kPreviewFirstView && !view.Simulates) return;
+		struct Found { GasDomain Domain; entt::entity Entity; Box Bounds; bool Awake, Liquid; };
 		std::vector<Found> found;
 		for (auto e : scene.GetAllEntitiesWith<TransformComponent, GasDomainComponent>()) {
 			Entity entity{ e, &scene };
 			GasDomainComponent& c = entity.GetComponent<GasDomainComponent>();
 			Placed where;
 			if (c.State.Id == 0 || scene.IsHidden(e) || !Place(scene.GetWorldTransform(entity), where)) continue;
-			c.State.Voxels = gas.GetVoxels(c.State.Id);
-			Found f{ {}, e, {}, gas.IsAwake(c.State.Id) };
+			const Sim::Frame* const graph = c.State.Graph.get();
+			if (!c.Asset.empty() && !graph) continue;
+			const bool flows = graph && graph->Is == Sim::Matter::Liquid;
+			const GasSettings& settings = graph ? graph->Gas : c;
+			// (a graph has its own size, and stands on the entity)
+			const glm::mat4 local = where.Rigid * glm::scale(glm::mat4(1.0f), where.Size);
+			if (graph) { where.Size *= graph->Size; where.Rigid = where.Rigid * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, where.Size.y * 0.5f, 0.0f)); }
+			c.State.Voxels = flows ? liquid.GetDrops(c.State.Id) : gas.GetVoxels(c.State.Id);
+			if (flows) c.State.Pushes = liquid.GetPushes(c.State.Id);
+			Found f{ {}, e, {}, flows ? liquid.IsAwake(c.State.Id) : gas.IsAwake(c.State.Id), flows };
 			GasDomain& out = f.Domain;
 			out.Id = c.State.Id;
 			out.Epoch = c.State.Epoch;
-			out.CastsShadow = c.CastShadow;
+			out.CastsShadow = flows ? graph->Liquid.CastShadow : settings.CastShadow;
 			out.Time = c.State.Time;
 			out.Distance = glm::distance(view.CameraPosition, glm::vec3(where.Rigid[3]));
-			out.Grid = GasGrid::Fit(where.Size, Quality::Scaled(c.Resolution, Quality::Get().GasResolution));
-			out.Data = Describe(c, out.Grid, glm::mat3(where.Rigid));
+			out.Grid = GasGrid::Fit(where.Size, (flows ? 2 : 1) * Quality::Scaled(settings.Resolution, Quality::Get().GasResolution));   // (a liquid has no finer voxels: these are its cells)
+			out.Data = Describe(settings, out.Grid, glm::mat3(where.Rigid));
 			// (whole cells: what is over the size of the entity goes to its sides and its top)
 			const glm::vec3 size = glm::vec3(out.Grid.Cells) * out.Grid.CellSize;
 			const glm::vec3 corner(-0.5f * size.x, -0.5f * where.Size.y, -0.5f * size.z);
@@ -250,12 +340,15 @@ namespace Lunex::VulkanScene {
 			Mesh::TransformAABB(out.Data.ToWorld, glm::vec3(0.0f), glm::vec3(out.Grid.Cells), f.Bounds.Min, f.Bounds.Max);
 			out.Size = std::abs(view.Projection[1][1]) * 0.5f * glm::length(f.Bounds.Max - f.Bounds.Min) /
 				(view.Projection[3][3] != 0.0f ? 1.0f : std::max(glm::distance(view.CameraPosition, (f.Bounds.Min + f.Bounds.Max) * 0.5f), 1e-3f));
-			AddSources(scene, f.Bounds, out);
 			out.Data.Own.y = 0;
-			for (const ForceField& field : data.Fields.Near(ForceField::Gas, f.Bounds.Min, f.Bounds.Max).Items)
+			if (flows) DescribeLiquid(graph->Liquid, static_cast<int>(e), out.Grid, out.Data);
+			if (graph) AddGraph(*graph, local, c.Feeds, out);
+			if (!flows) AddSources(scene, f.Bounds, out);
+			else out.Data.Counts.x = static_cast<int>(out.Sources.size());
+			for (const ForceField& field : data.Fields.Near(flows ? ForceField::Particles : ForceField::Gas, f.Bounds.Min, f.Bounds.Max).Items)
 				if (out.Data.Own.y < kMaxGasFields) out.Data.Fields[out.Data.Own.y++] = field.Data;
 			// (one with no gas and nothing to feed it takes neither time nor memory)
-			if (f.Awake || out.Data.Counts.x > 0) found.push_back(std::move(f));
+			if (f.Awake || out.Data.Counts.x > 0 || (!flows && out.Data.Lists.y > 0)) found.push_back(std::move(f));
 		}
 		if (found.empty()) return;
 		std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.Domain.Distance < b.Domain.Distance; });
@@ -265,33 +358,35 @@ namespace Lunex::VulkanScene {
 		std::vector<Obstacle> obstacles;
 		bool looked = false;
 		for (auto f = found.rbegin(); f != found.rend(); ++f) {   // the farthest first
-			GasDomain& out = data.Gas.emplace_back(std::move(f->Domain));
+			GasDomain& out = (f->Liquid ? data.Liquids : data.Gas).emplace_back(std::move(f->Domain));
 			out.Visible = frustum.IntersectsAABB(f->Bounds.Min, f->Bounds.Max);
 			// (its axes are as long as a cell)
 			if (sun >= 0) out.Data.Sun = glm::vec4(glm::transpose(glm::mat3(out.Data.ToWorld) / out.Grid.CellSize) * -glm::normalize(glm::vec3(data.Lights[sun].DirType)), static_cast<float>(sun));
 			if (const auto own = data.GasLightOf.find(out.Id); own != data.GasLightOf.end()) out.Data.Own.x = own->second;
 			// The particles it carries (the nearest domain, the last one here, wins)
-			for (ParticleEmitter& emitter : data.Emitters) {
+			if (!f->Liquid) for (ParticleEmitter& emitter : data.Emitters) {
 				const glm::vec3 at(emitter.Data.World[3]);
 				if (emitter.Data.GasPull.x <= 0.0f || !Touch(f->Bounds, at, at)) continue;
 				emitter.Gas = out.Id;
 				emitter.Data.ToGas = out.Data.ToGrid;
 				emitter.Data.Gas = glm::vec4(glm::vec3(out.Grid.Cells), out.Grid.CellSize);
 			}
-			if (!Entity{ f->Entity, &scene }.GetComponent<GasDomainComponent>().Collide) continue;
+			const auto& owner = Entity{ f->Entity, &scene }.GetComponent<GasDomainComponent>();
+			if (!(owner.State.Graph ? owner.State.Graph->Gas.Collide : owner.Collide)) continue;
 			if (!looked) { obstacles = FindObstacles(scene); looked = true; }
 			AddSolids(obstacles, f->Bounds, out);
 		}
 	}
 
 	void GatherGasLights(Scene& scene, const VulkanRenderView& view, const GasSimulation& gas, SceneFrameData& data) {
-		if (view.ViewID >= kPreviewFirstView) return;
+		if (view.ViewID >= kPreviewFirstView && !view.Simulates) return;
 		for (auto e : scene.GetAllEntitiesWith<TransformComponent, GasDomainComponent>()) {
 			const GasDomainComponent& c = Entity{ e, &scene }.GetComponent<GasDomainComponent>();
-			const GasGlow* glow = c.LightIntensity > 0.0f && !scene.IsHidden(e) ? gas.GetGlow(c.State.Id) : nullptr;
+			const GasSettings& settings = c.State.Graph ? c.State.Graph->Gas : c;
+			const GasGlow* glow = settings.LightIntensity > 0.0f && !scene.IsHidden(e) ? gas.GetGlow(c.State.Id) : nullptr;
 			if (!glow) continue;
 			// (the smoke keeps part of what the fire gives off)
-			const glm::vec3 color = glow->Color * c.LightIntensity * 0.6f;
+			const glm::vec3 color = glow->Color * settings.LightIntensity * 0.6f;
 			const float power = std::max(color.r, std::max(color.g, color.b));
 			if (!(power > 1e-3f)) continue;
 			const float range = std::clamp(std::sqrt(power / 0.02f), 1.0f, 60.0f);
@@ -300,9 +395,9 @@ namespace Lunex::VulkanScene {
 			l.PosRange = glm::vec4(glow->Position + glm::vec3(0.0f, 0.4f * glow->Radius, 0.0f), range);
 			l.DirType = glm::vec4(0.0f, -1.0f, 0.0f, 1.0f);
 			l.Color = glm::vec4(color / power, power * std::max(range * range * 0.01f, 1.0f));
-			l.Cone = glm::vec4(1.0f, 0.0f, -1.0f, c.LightShadows ? 0.0f : 1.0f);
+			l.Cone = glm::vec4(1.0f, 0.0f, -1.0f, settings.LightShadows ? 0.0f : 1.0f);
 			const int index = static_cast<int>(data.Lights.size());
-			if (c.LightShadows && view.Shadows) data.LocalCandidates.push_back({ index, glm::distance(glm::vec3(l.PosRange), view.CameraPosition), 0.0f, static_cast<int>(e) });
+			if (settings.LightShadows && view.Shadows) data.LocalCandidates.push_back({ index, glm::distance(glm::vec3(l.PosRange), view.CameraPosition), 0.0f, static_cast<int>(e) });
 			data.GasLightOf[c.State.Id] = index;
 			data.Lights.push_back(l);
 		}

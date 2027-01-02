@@ -4,6 +4,7 @@
 #include "Scripting/ScriptBuild.h"
 #include "Nature/Looks.h"
 #include "Nature/NatureAsset.h"
+#include "Scene/Components/HairAsset.h"
 #include "Plugins/PluginManager.h"
 #include "Renderer/Textures/TextureDiskCache.h"
 #include "Resources/Mesh/ModelCache.h"
@@ -516,7 +517,7 @@ namespace Lunex::GameExporter {
 			}
 		}
 
-		if (std::any_of(files.Files.begin(), files.Files.end(), [](const fs::path& file) { return Lower(file.extension().string()) == Nature::kAssetExtension; }))
+		if (std::any_of(files.Files.begin(), files.Files.end(), [](const fs::path& file) { const std::string ext = Lower(file.extension().string()); return ext == Nature::kAssetExtension || ext == kHairExtension; }))
 			AddFolder(files, engineMount, engineDir / Nature::kMossScan, engineDir, false);
 
 		if (profile.IncludeCache) AddCache(files, projectMount, projectDir, profile.KeepImages);   // (after the scan: they point nowhere)

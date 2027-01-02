@@ -35,7 +35,7 @@ namespace Lunex::VulkanScene {
 		const auto add = [&](const glm::vec3& p, float radius) { const glm::vec3 q = onto(p); low = glm::min(low, q - radius); high = glm::max(high, q + radius); };
 		for (const ParticleEmitter& e : data->Emitters)
 			if (e.CastsShadow && e.Distance - e.Reach < kFarthest) add(glm::vec3(e.Data.World[3]), e.Reach);
-		for (const GasDomain& g : data->Gas) {
+		for (const auto* domains : { &data->Gas, &data->Liquids }) for (const GasDomain& g : *domains) {
 			if (!g.CastsShadow || g.Distance > kFarthest) continue;
 			for (int i = 0; i < 8; i++) add(glm::vec3(g.Data.ToWorld * glm::vec4(glm::vec3(i & 1, i >> 1 & 1, i >> 2) * glm::vec3(g.Grid.Cells), 1.0f)), 0.0f);
 		}

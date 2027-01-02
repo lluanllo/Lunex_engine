@@ -23,11 +23,29 @@ namespace Lunex::Nature {
 		glm::vec3 Root{ 0.0f }, Normal{ 0, 1, 0 };
 		float Length = 1.0f;                       // times that of the style and its group
 		std::array<glm::vec3, kGuideSteps> Ways;   // of each part of it, from the root
+		float Gel = 0.0f;                          // 0..1: what has it does not move on its own
+		uint8_t Tie = 0;                           // the hair here is gathered in Ties[Tie - 1]. 0: it is loose
 		bool operator==(const HairGuide&) const = default;
 	};
 
+	enum class Weave : uint8_t { Loose, Braid, Twist, Dreadlock, Bun };
+
+	// Hair gathered at a point, and the tail that leaves from it. In the space of the mesh
+	struct HairTie {
+		Weave Is = Weave::Loose;
+		glm::vec3 Point{ 0.0f }, Out{ 0, 0, -1 };                  // where it is tied, and the way it leaves
+		std::array<glm::vec3, 3> Path{};                           // the tail goes through them, from Point
+		float Width = 0.02f, Belly = 0.3f, Tip = 0.35f;            // HairWeave.h
+		float Turns = 6.0f, Fuzz = 0.1f;
+		float Gel = 0.0f;                                          // of the tail
+		bool operator==(const HairTie&) const = default;
+	};
+	inline constexpr size_t kMostTies = 32;
+
 	struct HairGroom {
 		std::vector<HairGuide> Guides;
+		std::vector<HairTie> Ties;
+		float Reach = 0.0f;                        // hair grows only this near to a guide. 0: everywhere
 		bool operator==(const HairGroom&) const = default;
 
 		// For the scene file. Reading it back moves things less than anyone sees
@@ -63,7 +81,8 @@ namespace Lunex::Nature {
 	// Its points, kGuideSteps + 1. `length`: of the hair where Length is 1
 	std::array<glm::vec3, kGuideSteps + 1> PointsOf(const HairGuide& guide, float length);
 
-	enum class Comb : uint8_t { Comb, Lengthen, Shorten, Smooth, Puff, Flatten };
+	// Gather: into the tie of the stroke. Let: out of any
+	enum class Comb : uint8_t { Comb, Lengthen, Shorten, Smooth, Puff, Flatten, Gel, Wash, Gather, Let, Cut };   // Cut: where the brush passes; Shorten: in proportion
 
 	struct HairStroke {
 		Comb Tool = Comb::Comb;
@@ -71,6 +90,8 @@ namespace Lunex::Nature {
 		std::function<float(const glm::vec3&)> Reaches;             // 0..1, how much the brush touches a point
 		std::function<glm::vec3(const glm::vec3&)> Moves;           // Comb: what the brush moved there
 		std::vector<float> Lengths;                                 // of each guide, were its Length 1
+		uint8_t Tie = 0;                                            // Gather: HairGuide::Tie
+		std::function<glm::vec3(const glm::vec3&)> Outside;         // where a point that went into the skin comes out (HairOutside). None: only what is at the root counts
 	};
 	// A dab. False: it touched nothing
 	bool Brush(HairGroom& groom, const HairStroke& stroke);

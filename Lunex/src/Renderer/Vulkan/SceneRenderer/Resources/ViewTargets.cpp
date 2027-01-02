@@ -91,6 +91,7 @@ namespace Lunex::VulkanScene {
 		UpscaleValid = false;
 		SceneColor.reset();
 		SceneDepth.reset();
+		for (auto* t : { &LiquidDistance[0], &LiquidDistance[1], &LiquidNearest, &LiquidThickness }) t->reset();
 		DecalNormals.reset();
 		Bloom.clear();
 		Flare.reset();
@@ -158,6 +159,13 @@ namespace Lunex::VulkanScene {
 	void ViewTargets::EnsureOcclusion() {
 		if (Occlusion[0]) return;
 		for (auto& t : Occlusion) t = Target(Width, Height, RHI::TextureFormat::R16F);
+	}
+
+	void ViewTargets::EnsureLiquid() {
+		if (SizeIs(LiquidNearest, Width, Height)) return;
+		for (auto& t : LiquidDistance) t = Target(Width, Height, RHI::TextureFormat::R32F);
+		LiquidNearest = Target(Width, Height, RHI::TextureFormat::Depth32F);
+		LiquidThickness = Target(std::max(1u, Width / 2), std::max(1u, Height / 2), RHI::TextureFormat::RG16F);
 	}
 
 	void ViewTargets::EnsureDecalNormals() {

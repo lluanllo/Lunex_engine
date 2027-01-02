@@ -99,8 +99,8 @@ namespace Lunex::Inspectors {
 				Entity of = ps.SurfaceEntity ? scene->GetEntityByUUID(ps.SurfaceEntity)
 					: entity.HasComponent<MeshComponent>() ? entity : scene->GetParent(entity);
 				if (!of || !of.HasComponent<MeshComponent>()) TextWrapped("No mesh to emit from: choose an entity with one.", TextVariant::Warning);
-				VertexGroupField("Density Group", ps.DensityGroup, &ps.DensityInvert, of, "Vertex group: how many are born where. A skinned mesh emits from its rest pose, moved by the entity");
-				VertexGroupField("Size Group", ps.SizeGroup, nullptr, of, "Vertex group: scales the size at birth");
+				VertexGroupField("Density Group", ps.DensityGroup, &ps.DensityInvert, of, "Vertex group: how many are born where. A skinned mesh emits from its rest pose, moved by the entity", entity);
+				VertexGroupField("Size Group", ps.SizeGroup, nullptr, of, "Vertex group: scales the size at birth", entity, 1.0f);
 				PropertySlider("Angle", ps.ConeAngle, 0.0f, 90.0f, "%.0f deg", "Spread around the normal of the surface (a skinned mesh emits from its rest pose)");
 			}
 			else if (ps.Shape == PSC::EmitterShape::Box) PropertyVec3("Size", ps.BoxSize, 0.05f);

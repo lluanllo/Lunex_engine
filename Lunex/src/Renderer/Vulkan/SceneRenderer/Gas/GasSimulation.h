@@ -10,11 +10,10 @@
  * Shaders: raster/gas.
  */
 
-#include "Renderer/Vulkan/SceneRenderer/Gas/GasTypes.h"
+#include "Renderer/Vulkan/SceneRenderer/Gas/DomainSolids.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/Image3D.h"
 
-#include <atomic>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -48,27 +47,17 @@ namespace Lunex::VulkanScene {
 
 	private:
 		static constexpr int kLevels = GasGrid::kLevels;
-		enum Program { Bricks, Solids, Faces, Curl, Velocity, Splat, Source, Divergence, Pressure, Project, Advect, Glow, Light, kPrograms };
-
-		struct VoxelJob {
-			std::vector<GasSolidMesh> Meshes;
-			std::vector<std::shared_ptr<const Model>> KeepAlive;
-			glm::ivec3 Cells{ 0 };
-			std::vector<uint32_t> Bits;
-			std::atomic<bool> Done{ false };
-			uint64_t Key = 0;
-		};
+		enum Program { Bricks, Solids, Faces, Curl, Velocity, Splat, Source, Divergence, Pressure, Project, Advect, Dye, Glow, Light, kPrograms };
 
 		struct Volume {
 			GasGrid Grid;
 			std::unique_ptr<Image3D> Medium[3];              // [0] now, [1] the next one, [2] halfway
 			std::unique_ptr<Image3D> Velocity[2], Curl, Solid, Pressure[kLevels], Right[kLevels], Faces[kLevels];
 			std::unique_ptr<Image3D> Light, Sky, Glow[3];
-			Buffer Bricks, SolidBits;
+			std::unique_ptr<Image3D> Dye[2];                 // color of its smoke, when it has several
+			Buffer Bricks;
+			DomainSolids Solids;
 			Buffer Splats;                                   // of the particles, when a source has them
-			uint64_t SolidKey = 0;                           // what SolidBits holds
-			std::shared_ptr<VoxelJob> Job;
-			std::unordered_map<int, glm::mat4> Placed;       // entity -> where it was at the last step
 			Buffer Readback[kFramesInFlight];
 			uint64_t ReadbackStep[kFramesInFlight] = {};     // the step it was asked after (0: not asked)
 			uint32_t Epoch = 0;
@@ -93,10 +82,8 @@ namespace Lunex::VulkanScene {
 		void ReadBack(Volume& v, uint32_t slot);
 		// Its gas can be read as the last frame left it. Null: there is none
 		Volume* Settled(const GasDomain& domain);
-		void UpdateSolidVoxels(Volume& v, GasDomain& domain);
 		// The particles of its sources, as they are now. False: nothing feeds it
 		bool FindParticles(PassContext& pc, Volume& v, GasDomain& domain);
-		void Moves(Volume& v, GasDomain& domain, float seconds);
 		void Step(PassContext& pc, const Active& a, bool first);
 		void LightUp(PassContext& pc, const Active& a, uint32_t slot);
 		VkDescriptorSet MakeSet(PassContext& pc, const Active& a, const Images& images, bool depth = false);

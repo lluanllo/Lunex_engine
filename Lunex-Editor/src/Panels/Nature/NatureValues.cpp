@@ -39,6 +39,8 @@ namespace Lunex {
 			switch (id) {
 				case P::Tint: case P::Cross: return !part.Scan.empty();
 				case P::Place: return host != nullptr;
+				case P::Crown: return !host;
+				case P::CrownWidth: case P::CrownHeight: case P::CrownBase: case P::CrownFill: case P::CrownRough: return !host && part.Get(P::Crown) > 0.0f;
 				case P::Group: case P::Turn: case P::Arrange: return host && !surface;
 				case P::From: case P::To: return host && place != Place::Tip;
 				case P::AngleEnd: return host && place != Place::Tip;
@@ -67,6 +69,10 @@ namespace Lunex {
 				case P::HoleSize: return part.Get(P::Holes) > 0.0f;
 				case P::RoughSize: return part.Get(P::Rough) > 0.0f;
 				case P::VeinWidth: case P::VeinDepth: return part.Get(P::Veins) > 0.0f;
+				case P::Underside: return pattern == Pattern::Leaf || !part.Scan.empty();
+				case P::UnderRough: return part.Get(P::Underside) > 0.0f;
+				case P::JointSpacing: case P::JointTurn: case P::JointLean: return part.Get(P::Joints) > 0.0f;
+				case P::CompassWay: return part.Get(P::Compass) > 0.0f;
 				case P::GlowAt: case P::Pulse: return part.Get(P::Glow) > 0.0f;
 				default: return true;
 			}
@@ -75,13 +81,14 @@ namespace Lunex {
 		// The values that matter most of each kind
 		bool Basic(Kind kind, P id) {
 			static const std::vector<P> table[] = {
-				{ P::Amount, P::From, P::To, P::Angle, P::Length, P::Radius, P::TipRadius, P::Bend, P::Wander, P::Light, P::Hollow, P::Knots },
+				{ P::Amount, P::From, P::To, P::Angle, P::Length, P::Radius, P::TipRadius, P::Bend, P::Wander, P::Light, P::Hollow, P::Knots, P::Crown, P::CrownWidth, P::CrownHeight, P::CrownBase, P::CrownFill, P::CrownRough },
 				{ P::Amount, P::Length, P::Width, P::Angle, P::Outline, P::Weight, P::Curl, P::Fold, P::SizeVary, P::Cross, P::Tint, P::Translucent },
 				{ P::Amount, P::Length, P::Width, P::Form, P::Thick, P::Sink, P::SizeVary, P::Ribs, P::Lumps, P::Roughness },
 				{ P::Amount, P::Radius, P::Length, P::Width, P::Lift, P::Curl, P::Ragged, P::Thick, P::SizeVary },
 				{ P::Amount, P::Length, P::Width, P::Depth, P::RockForm, P::Fused, P::Cuts, P::Edge, P::Rough, P::Cracks, P::Strata, P::Growth },
 				{ P::Amount, P::Length, P::Radius, P::Habit, P::Sides, P::TipLength, P::Uneven, P::Angle, P::SizeVary, P::Translucent, P::Glow },
 				{ P::Amount, P::Length, P::Area, P::Angle, P::SizeVary, P::Sink, P::FacingUp },
+				{ P::LichenForm, P::Colonies, P::Across, P::SizeVary, P::UpperSide, P::Compass, P::CompassWay, P::Lowest, P::Cups, P::Reach, P::Shuffle },
 			};
 			static_assert(std::size(table) == static_cast<size_t>(Kind::Count), "a list for each kind");
 			const auto& list = table[static_cast<int>(kind)];
@@ -183,7 +190,7 @@ namespace Lunex {
 			UI::Color3 c(part.Colors[which]);
 			if (UI::PropertyColor(label, c, help)) { part.Colors[which] = c; Changed(); }
 		};
-		if (part.Material.empty() && part.Is != Kind::Crystal && part.Is != Kind::Model && Wanted("Photo")
+		if (part.Material.empty() && part.Is != Kind::Crystal && part.Is != Kind::Model && part.Is != Kind::Lichen && Wanted("Photo")
 			&& m_Photos.Row("Photo", part.Scan, part.Is != Kind::Leaf, "A real leaf, bark or stone, with its outline and its relief. None: the engine draws it")) {
 			// (a leaf has the shape of the one it was cut from)
 			if (const auto scan = Nature::FindScan(part.Scan); scan && !scan->Skin) part.Set(P::Width, scan->Wide).Set(P::Stalk, 0.0f);
@@ -193,6 +200,8 @@ namespace Lunex {
 			const Pattern pattern = part.As<Pattern>(P::Pattern);
 			const bool plant = pattern == Pattern::Leaf || pattern == Pattern::Petal || pattern == Pattern::Needles || pattern == Pattern::Flesh || pattern == Pattern::Crystal;
 			color("Color", 0, "Its main colour");
+			if (part.Is == Kind::Lichen) { color("Cups", 1, "Its cups and discs"); color("Underside", 2, "Under its lobes and straps"); }
+			if (part.Is == Kind::Leaf && part.Get(P::Underside) > 0.0f) color("Underside Color", 2, "Of its lower face");
 			if (plant) color(pattern == Pattern::Petal ? "Heart" : pattern == Pattern::Flesh ? "Spots" : pattern == Pattern::Crystal ? "Milky" : "Other Tone", 1, "Leaves go from one to the other; the base of a petal, the spots of a mushroom, the root of a crystal");
 			else if (part.Get(P::Growth) > 0.0f) color("Moss Or Snow", 1, "What grows on it");
 			if (part.Is == Kind::Stem || part.Is == Kind::Rock || part.Is == Kind::Plate || (part.Is == Kind::Body && part.As<BodyForm>(P::Form) == BodyForm::Cap) || pattern == Pattern::Ore)
@@ -299,7 +308,7 @@ namespace Lunex {
 		if (part.Is == Kind::Model) DrawModel(part);
 
 		struct Group { const char* Name; bool Open; Icon Symbol; };
-		constexpr Group groups[] = { { "Place", true, Icon::Move }, { "Shape", true, Icon::Scale }, { "Wood", false, Icon::Branch }, { "Relief", false, Icon::TriangleGroups }, { "Veins", false, Icon::Link }, { "Look", true, Icon::Palette }, { "Detail", false, Icon::Wireframe } };
+		constexpr Group groups[] = { { "Place", true, Icon::Move }, { "Shape", true, Icon::Scale }, { "Crown", false, Icon::Branch }, { "Wood", false, Icon::Branch }, { "Growth", false, Icon::Branch }, { "Lichen", true, Icon::Child }, { "Relief", false, Icon::TriangleGroups }, { "Veins", false, Icon::Link }, { "Look", true, Icon::Palette }, { "Detail", false, Icon::Wireframe } };
 		const bool searching = m_Filter[0] != 0;
 		for (const Group& group : groups) {
 			const std::string_view name = group.Name;
@@ -308,7 +317,7 @@ namespace Lunex {
 				return name == i.Group && i.For(part.Is) && Matters(recipe, part, i.Id) && (searching ? Wanted(i.Label) : !m_Simple || Basic(part.Is, i.Id));
 			};
 			const auto params = Params();
-			const bool curve = !searching && !m_Simple && ((name == "Place" && part.On) || (name == "Shape" && (part.Is == Kind::Stem || (part.Is == Kind::Body && part.As<BodyForm>(P::Form) == BodyForm::Drawn))));
+			const bool curve = !searching && !m_Simple && ((name == "Place" && part.On && part.Is != Kind::Lichen) || (name == "Shape" && (part.Is == Kind::Stem || (part.Is == Kind::Body && part.As<BodyForm>(P::Form) == BodyForm::Drawn))));
 			const bool any = std::any_of(params.begin(), params.end(), shows);
 			if (look ? searching && !any && !Wanted("Photo") && !Wanted("Color") && !Wanted("Material") : !any && !curve) continue;
 			if (searching) ImGui::SetNextItemOpen(true);

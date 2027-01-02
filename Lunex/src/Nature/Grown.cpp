@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Grown.h"
+#include "Hair.h"
 
 #include "Assets/Materials/MaterialAsset.h"
 #include "Core/JobSystem/JobSystem.h"
@@ -89,7 +90,7 @@ namespace Lunex::Nature {
 				// (its first level says how large its pieces are)
 				const std::shared_ptr<const Scan> scan = FindScan(part->Scan);
 				const bool stem = part->Is == Kind::Stem;
-				if (!s.Thin && (!stem || HasLeaves(recipe, part->Id))) meshes.back()->SetFoliage(CreateRef<Foliage>(Foliage{ s.Far.Levels.front().Error * (stem ? 6.0f : 2.5f), scan && scan->Mask ? scan->Cover : 1.0f, stem ? 1.6f : 1.0f }));
+				if (!s.Thin && part->Is != Kind::Lichen && (!stem || HasLeaves(recipe, part->Id))) meshes.back()->SetFoliage(CreateRef<Foliage>(Foliage{ s.Far.Levels.front().Error * (stem ? 6.0f : 2.5f), scan && scan->Mask ? scan->Cover : 1.0f, stem ? 1.6f : 1.0f }));
 			}
 			slots.push_back(static_cast<uint32_t>(slots.size()));
 			// (the colors of rocks and crystals say something else)
@@ -105,6 +106,26 @@ namespace Lunex::Nature {
 			grown->Materials.push_back(material ? material : MaterialOf(*part, s.Of));
 		}
 		if (!meshes.empty()) grown->Shown = Model::CreateFromMeshes(std::move(meshes), std::move(slots));
+		return grown;
+	}
+
+	Ref<Grown> Finish(HairGrowth&& growth, const Grown* before) {
+		std::vector<std::pair<uint32_t, Skin>> surfaces;
+		for (const Surface& s : growth.Made.Surfaces) surfaces.push_back({ s.Part, s.Of });
+		Ref<Grown> grown = Finish(growth.Of, std::move(growth.Made), before);
+		if (!grown->Shown || growth.Bones.empty()) return grown;
+		const auto& meshes = grown->Shown->GetMeshes();
+		for (size_t m = 0; m < meshes.size(); m++) {
+			const size_t s = std::find(surfaces.begin(), surfaces.end(), grown->Parts[m]) - surfaces.begin();
+			if (s >= growth.Bones.size() || growth.Bones[s].size() != meshes[m]->GetVertices().size()) continue;
+			std::vector<glm::ivec4> ids[2];
+			std::vector<glm::vec4> shares[2];
+			for (int k = 0; k < 2; k++) {
+				for (const auto& one : growth.Bones[s]) ids[k].push_back(one[k]);
+				for (const auto& one : growth.Weights[s]) shares[k].push_back(one[k]);
+			}
+			meshes[m]->SetBoneData(ids[0], shares[0], ids[1], shares[1]);
+		}
 		return grown;
 	}
 

@@ -7,7 +7,10 @@ layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D uOut;
 layout(set = 1, binding = 9, std430) readonly buffer SolidVoxels { uint Bits[]; };   // of the meshes, one per cell
 
+#include "gas_shapes.glsl"
+
 bool Inside(GasSolid s, vec3 g) {
+	if (s.Shape.w > 4.5) { vec3 speed; return ShapesAt(int(s.Middle.x), int(s.Middle.y), g, speed) < 0.0; }
 	vec3 p = (s.ToShape * vec4(g, 1.0)).xyz;
 	// (thinner than a cell: still a wall)
 	vec3 half_ = max(s.Shape.xyz, vec3(D.Step.y * 0.51));
@@ -26,7 +29,8 @@ void main() {
 	for (int i = 0; i < D.Counts.y; i++) {
 		GasSolid s = D.Solids[i];
 		// (4: not a wall, only how fast the cells of a mesh go)
-		if ((s.Shape.w > 3.5 && found.w == 0.0) || !Inside(s, g)) continue;
+		if ((s.Shape.w > 3.5 && s.Shape.w < 4.5 && found.w == 0.0) || !Inside(s, g)) continue;
+		if (s.Shape.w > 4.5) { found = vec4(0.0, 0.0, 0.0, 1.0); continue; }
 		found = vec4(s.Velocity.xyz + cross(s.Spin.xyz, (g - s.Middle.xyz) * D.Step.y), 1.0);
 	}
 	imageStore(uOut, c, found);

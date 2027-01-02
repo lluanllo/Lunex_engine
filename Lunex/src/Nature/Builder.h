@@ -51,10 +51,14 @@ namespace Lunex::Nature {
 	// The largest piece of each part, for the handles of the panel
 	struct Grip { uint32_t Part = 0; glm::vec3 Base{ 0.0f }, Along{ 0, 1, 0 }, Side{ 1, 0, 0 }; float Length = 0.0f, Width = 0.0f; };
 
+	// Where a colony of lichen grew
+	struct LichenColony { uint32_t Part = 0; glm::vec3 At{ 0.0f }; float Radius = 0.0f; };
+
 	struct Shape {
 		std::vector<Surface> Surfaces;
 		std::vector<Grip> Grips;
 		std::vector<Segment> Trunks;           // of the stems on the ground
+		std::vector<LichenColony> Colonies;
 		std::vector<glm::vec3> Walls;          // three by three: of the hollow ones, coarse, for the collision
 		std::vector<std::pair<uint32_t, uint32_t>> Pieces;   // Id of a part, and how many it has
 		glm::vec3 Min{ 0.0f }, Max{ 0.0f };

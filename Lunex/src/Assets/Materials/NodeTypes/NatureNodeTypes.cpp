@@ -18,14 +18,14 @@ namespace Lunex::MaterialGraph::NodeTypes {
 				F("Size", 1.0f, 0.05f, 10.0f), F("Needles", 14.0f, 2.0f, 60.0f), F("Roughness", 0.8f, 0.0f, 1.0f) };
 			n.Properties["Pattern"] = "Bark";
 		});
-		surface.Enums = { { "Pattern", { "Bark", "Smooth Bark", "Wood", "Cut Wood", "Leaf", "Petal", "Needles", "Flesh", "Gills", "Stone", "Layered Stone", "Crystal", "Ore", "Bands" } } };
+		surface.Enums = { { "Pattern", { "Bark", "Smooth Bark", "Wood", "Cut Wood", "Leaf", "Petal", "Needles", "Flesh", "Gills", "Stone", "Layered Stone", "Crystal", "Ore", "Bands", "Lichen" } } };
 		surface.PinVisible = [](const Node& n, const Pin& p) {
 			const std::string pattern = Prop(n, "Pattern", "Bark");
 			const bool stone = pattern == "Stone" || pattern == "Layered Stone";
 			if (p.Name == "Needles") return pattern == "Needles";
 			if (p.Name == "Vein") return stone;
-			if (p.Name == "Second") return pattern == "Leaf" || pattern == "Petal" || pattern == "Needles" || pattern == "Flesh" || pattern == "Crystal" || pattern == "Bands";
-			if (p.Name == "Inside") return stone || pattern == "Bark" || pattern == "Smooth Bark" || pattern == "Wood" || pattern == "Cut Wood" || pattern == "Gills" || pattern == "Ore" || pattern == "Bands";
+			if (p.Name == "Second") return pattern == "Leaf" || pattern == "Petal" || pattern == "Needles" || pattern == "Flesh" || pattern == "Crystal" || pattern == "Bands" || pattern == "Lichen";
+			if (p.Name == "Inside") return stone || pattern == "Bark" || pattern == "Smooth Bark" || pattern == "Wood" || pattern == "Cut Wood" || pattern == "Gills" || pattern == "Ore" || pattern == "Bands" || pattern == "Lichen";
 			return true;
 		};
 		surface.Description = "Bark, leaves, stone, crystal... Height is in meters (a Bump with Distance 1). Marks: its veins, cracks or spots. Light: how much light gets there, for Ambient Occlusion";

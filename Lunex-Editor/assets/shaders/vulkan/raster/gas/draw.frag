@@ -69,7 +69,8 @@ void main() {
 		vec3 fire = Emission(q);
 		if (sigma > 1e-3 || fire.r > 1e-4) {
 			vec4 l = texture(tB, g * n);
-			vec3 S = D.Smoke.rgb * stops.x * (sunLight * l.w + ambient * texture(tC, g * n).r + l.rgb) + fire;
+			vec4 sky = texture(tC, g * n);
+			vec3 S = D.Smoke.rgb * sky.rgb * stops.x * (sunLight * l.w + ambient * sky.w + l.rgb) + fire;
 			float through = exp(-sigma * dt);
 			float seen = T * (sigma > 1e-3 ? (1.0 - through) / sigma : dt);
 			light += S * seen;
@@ -81,6 +82,19 @@ void main() {
 			if (T < 0.004) { T = 0.0; break; }
 		}
 		t += dt;
+	}
+	// The front of a blast: a thin skin of mist, brighter where it is seen from the side
+	for (int s = 0; s < D.Lists.y; s++) {
+		vec4 power = D.Shocks[s].Power;
+		if (power.w <= 0.0) continue;
+		float R = D.Shocks[s].Middle.w, thick = max(power.y, D.Step.y);
+		vec3 to = (D.ToWorld * vec4(D.Shocks[s].Middle.xyz, 1.0)).xyz - eye;
+		float along = dot(to, rd), miss = sqrt(max(dot(to, to) - along * along, 0.0));
+		float side = sqrt(max(R * R - miss * miss, 0.04 * thick * R)), edge = miss > R ? exp(-pow((miss - R) / (0.5 * thick), 2.0)) : 1.0;
+		float crossings = (along - side > 0.0 && along - side < surface ? 1.0 : 0.0) + (along + side > 0.0 && along + side < surface ? 1.0 : 0.0);
+		float seen = 1.0 - exp(-0.12 * power.w * edge * crossings * min(R / side, 8.0));
+		light += T * seen * (sunLight + ambient);
+		T *= 1.0 - seen;
 	}
 	if (T > 0.9995 && max(light.r, max(light.g, light.b)) < 1e-4) discard;
 #ifdef LNX_STYLE_SMOKE

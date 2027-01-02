@@ -6,6 +6,7 @@
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 #include "Scene/Systems/WaterSystem.h"
+#include "Simulation/SimTypes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -108,6 +109,31 @@ namespace Lunex {
 			if (loud <= 0.0f && !fire.Sound.Voice) continue;
 			burning.push_back({ e, at, loud, size, loud / (1.0f + glm::distance(at, ear)) });
 		}
+		// The ones of a simulation graph: a bang for each shock wave, and one fire for all its emitters
+		for (auto e : scene.GetAllEntitiesWith<GasDomainComponent, TransformComponent>()) {
+			const auto& domain = Entity{ e, &scene }.GetComponent<GasDomainComponent>();
+			if (!domain.State.Graph) continue;
+			const auto [known, fresh] = m_Fires.try_emplace(e);
+			Fire& fire = known->second;
+			if (fresh) fire.Blasts = domain.State.Blasts;
+			if (domain.State.Blasts != fire.Blasts) {
+				fire.Blasts = domain.State.Blasts;
+				if (domain.Sound > 0.0f && !scene.IsHidden(e)) m_Bangs.push_back({ domain.State.BlastAt, domain.Sound, domain.State.BlastSize, glm::distance(domain.State.BlastAt, ear) / kSpeedOfSound });
+			}
+			const glm::mat4 world = scene.GetWorldTransform({ e, &scene });
+			const float scale = glm::length(glm::vec3(world[1]));
+			glm::vec3 at(0.0f);
+			float fuel = 0.0f, size = 0.0f;
+			for (const Sim::Emitter& emitter : domain.State.Graph->Emitters) {
+				if (!emitter.Feeds || !domain.Feeds || scene.IsHidden(e) || emitter.Fuel * emitter.Flow <= 0.2f) continue;
+				const glm::vec3 wide = emitter.Where->Max - emitter.Where->Min;
+				if (emitter.Fuel > fuel) { fuel = emitter.Fuel; at = (emitter.Where->Max + emitter.Where->Min) * 0.5f; size = std::clamp(std::cbrt(wide.x * wide.y * wide.z) * scale, 0.05f, 6.0f); }
+			}
+			const float loud = fuel > 0.0f ? domain.Sound * std::clamp(0.3f + 0.45f * size, 0.3f, 1.4f) * std::clamp(fuel, 0.3f, 1.2f) : 0.0f;
+			if (loud <= 0.0f && !fire.Sound.Voice) continue;
+			const glm::vec3 there(world * glm::vec4(at, 1.0f));
+			burning.push_back({ e, there, loud, std::max(size, 0.05f), loud / (1.0f + glm::distance(there, ear)) });
+		}
 		std::sort(burning.begin(), burning.end(), [](const Burning& a, const Burning& b) { return a.Heard > b.Heard; });
 		for (size_t i = 0; i < burning.size(); i++) {
 			const Burning& b = burning[i];
@@ -115,7 +141,7 @@ namespace Lunex {
 			Follow(m_Fires[b.Of].Sound, "Fire.synth", b.At, i < kMostFires ? b.Loud : 0.0f, std::clamp(std::pow(b.Size, -0.18f), 0.65f, 1.35f), 0.8f + b.Size, 18.0f + 14.0f * b.Size, ear, dt);
 		}
 		for (auto it = m_Fires.begin(); it != m_Fires.end();) {
-			if (view.contains(it->first)) { ++it; continue; }
+			if (view.contains(it->first) || (scene.GetAllEntitiesWith<GasDomainComponent>().contains(it->first) && Entity{ it->first, &scene }.GetComponent<GasDomainComponent>().State.Graph)) { ++it; continue; }
 			if (it->second.Sound.Voice) AudioEngine::Stop(it->second.Sound.Voice, 0.3f);
 			it = m_Fires.erase(it);
 		}

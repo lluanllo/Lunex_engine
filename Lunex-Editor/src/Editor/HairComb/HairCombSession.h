@@ -11,6 +11,7 @@
  */
 
 #include "Nature/Hair.h"
+#include "Nature/HairFit.h"
 #include "Scene/Entity.h"
 
 #include <glm/glm.hpp>
@@ -75,6 +76,7 @@ namespace Lunex {
 		// What the copy was made from. m_Style.Groom is the last one published or taken
 		Nature::HairStyle m_Style;
 		Nature::HairSkin m_Skin;
+		Nature::HairOutside m_Outside;
 		Ref<Model> m_Model;
 		uint64_t m_Weights = 0;
 		glm::mat4 m_HostWorld{ 0.0f };

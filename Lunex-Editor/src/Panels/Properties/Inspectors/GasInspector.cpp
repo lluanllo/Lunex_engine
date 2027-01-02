@@ -1,13 +1,19 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "Panels/Simulation/SimulationPanel.h"
+#include "Project/Project.h"
 #include "RHI/RHI.h"
 #include "Renderer/Gas/GasGrid.h"
 #include "Renderer/Quality.h"
 #include "Scene/Components.h"
+#include "Simulation/SimAsset.h"
+#include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PropertyFields.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/LunexUI.h"
 
+#include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
 
 #include <cstdio>
@@ -53,10 +59,95 @@ namespace Lunex::Inspectors {
 		}
 	}
 
+	namespace {
+		void OpenSimulation(GasDomainComponent& d, const std::filesystem::path& path) {
+			if (path.empty()) return;
+			d.Asset = Project::StoredAssetPath(path);
+			d.Values.clear();
+			d.Restart();
+			SimulationPanel::Open(path);
+		}
+
+		// The file, and what can be done with it
+		void AssetRow(Entity entity, GasDomainComponent& d) {
+			using namespace UI;
+			const std::string before = d.Asset;
+			PropertyAssetPath("Asset", d.Asset, { Sim::kAssetExtension });
+			if (d.Asset != before) { d.Values.clear(); d.Restart(); }
+			if (!d.Asset.empty()) {
+				if (ButtonBlock("Open Simulation", ButtonVariant::Primary)) SimulationPanel::Open(Project::ResolveAssetPath(d.Asset));
+			}
+			else if (ButtonBlock("Edit As Nodes", ButtonVariant::Primary)) {
+				const std::filesystem::path path = SimulationPanel::CreateFromDomain(entity);
+				if (!path.empty()) SimulationPanel::Open(path);
+			}
+			if (Button("New Simulation...", ButtonVariant::Default, ButtonSize::Small)) ImGui::OpenPopup("##newsimulation");
+			if (ImGui::BeginPopup("##newsimulation")) {
+				for (const Sim::Preset& preset : Sim::Presets()) {
+					if (ImGui::MenuItem(preset.Name))
+						OpenSimulation(d, SimulationPanel::CreateIn(SimulationPanel::ProjectFolder(), preset.Name, preset.Name));
+					ImGui::SetItemTooltip("%s", preset.Help);
+				}
+				ImGui::EndPopup();
+			}
+		}
+
+		bool ParameterField(const Graph::InterfaceSocket& socket, glm::vec4& value) {
+			const std::string id = "##" + socket.Name;
+			const bool ranged = socket.Range.y > socket.Range.x;
+			const float low = ranged ? socket.Range.x : 0.0f, high = ranged ? socket.Range.y : 0.0f;
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			switch (socket.Type) {
+				case Graph::PinType::Float: return ImGui::DragFloat(id.c_str(), &value.x, 0.01f, low, high);
+				case Graph::PinType::Int: {
+					int v = static_cast<int>(std::round(value.x));
+					if (!ImGui::DragInt(id.c_str(), &v, 0.1f, static_cast<int>(low), static_cast<int>(high))) return false;
+					value.x = static_cast<float>(v);
+					return true;
+				}
+				case Graph::PinType::Bool: {
+					bool v = value.x != 0.0f;
+					if (!UI::Checkbox(id, v)) return false;
+					value.x = v ? 1.0f : 0.0f;
+					return true;
+				}
+				case Graph::PinType::Vec3: return ImGui::DragFloat3(id.c_str(), glm::value_ptr(value), 0.01f);
+				case Graph::PinType::Color: return ImGui::ColorEdit4(id.c_str(), glm::value_ptr(value), ImGuiColorEditFlags_Float);
+				default: return false;
+			}
+		}
+
+		// With a file: what this entity changes of it
+		void DrawSimulation(Entity entity, GasDomainComponent& d) {
+			using namespace UI;
+			if (Button("Replay", ButtonVariant::Primary, ButtonSize::Small)) RestartWithSources(entity);
+			ImGui::SetItemTooltip("Empties the box and starts again");
+			PropertySlider("Speed", d.TimeScale, 0.0f, 2.0f, "%.2f", "Slower looks bigger");
+			PropertyCheckbox("On", d.Feeds, "Off: it gives nothing until a script starts it");
+			PropertySlider("Sound", d.Sound, 0.0f, 2.0f, "%.2f", "How loud its fire and its blasts are (0: silent)");
+			if (const auto asset = Sim::SimAsset::GetOrLoad(Project::ResolveAssetPath(d.Asset)); asset && asset->Graph)
+				for (const Graph::InterfaceSocket& socket : asset->Graph->GetInterfaceInputs()) {
+					const auto own = d.Values.find(socket.Name);
+					const bool changed = own != d.Values.end();
+					glm::vec4 value = changed ? own->second : socket.Default;
+					BeginPropertyRow(socket.Name, changed ? "Changed on this entity (right-click the name to reset)" : nullptr);
+					if (ParameterField(socket, value)) d.Values[socket.Name] = value;
+					EndPropertyRow();
+					if (changed && ContextMenu::BeginForLastItem(("##reset" + socket.Name).c_str())) {
+						if (ContextMenu::Item("Reset to the graph's default", Icon::Undo)) d.Values.erase(socket.Name);
+						ContextMenu::End();
+					}
+				}
+			for (const auto& [node, error] : d.State.Errors) TextWrapped("! " + error, TextVariant::Warning);
+		}
+	}
+
 	void DrawGasDomain(Entity entity, InspectorContext&) {
 		using namespace UI;
 		ComponentDrawer::Draw<GasDomainComponent>("Gas Domain", entity, [&](GasDomainComponent& d) {
-			if (RHI::GetCurrentAPI() != RHI::GraphicsAPI::Vulkan) TextWrapped("Fire and smoke are simulated on Vulkan only: OpenGL does not show them.", TextVariant::Warning);
+			if (RHI::GetCurrentAPI() != RHI::GraphicsAPI::Vulkan) TextWrapped("Fire, smoke and liquids are simulated on Vulkan only: OpenGL does not show them.", TextVariant::Warning);
+			AssetRow(entity, d);
+			if (!d.Asset.empty()) { DrawSimulation(entity, d); return; }
 			if (Button("Replay", ButtonVariant::Primary, ButtonSize::Small)) RestartWithSources(entity);
 			ImGui::SetItemTooltip("Empties the box and starts every source again");
 			SameLine();
@@ -87,6 +178,7 @@ namespace Lunex::Inspectors {
 			PropertyFloat("Soot", d.Soot, 0.01f, 0.0f, 10.0f, "Smoke the fuel leaves as it burns");
 			PropertyFloat("Expansion", d.Expansion, 0.02f, 0.0f, 50.0f, "How much the gas grows where it burns: what makes an explosion");
 			PropertyFloat("Cooling", d.Cooling, 0.01f, 0.0f, 20.0f, "How fast the hot gas goes out");
+			PropertySlider("Oxygen", d.Oxygen, 0.0f, 1.0f, "%.2f", "1: what is thick with fuel burns only where the air reaches it");
 			ComponentDrawer::EndIndent();
 
 			ComponentDrawer::DrawSectionHeader("", "Motion");
@@ -94,11 +186,15 @@ namespace Lunex::Inspectors {
 			PropertySlider("Lift", d.Lift, -1.0f, 3.0f, "%.2f", "How much the hot gas rises");
 			PropertySlider("Smoke Weight", d.SmokeWeight, 0.0f, 1.0f, "%.2f", "How much the smoke falls");
 			PropertySlider("Swirl", d.Swirl, 0.0f, 2.0f, "%.2f", "Keeps the small eddies alive");
+			PropertySlider("Large Swirl", d.SwirlLarge, 0.0f, 2.0f, "%.2f", "The same for larger eddies");
+			PropertySlider("Only Where Hot", d.HotDetail, 0.0f, 1.0f, "%.2f", "1: swirl and turbulence only where it is hot");
+			PropertyFloat("Shred", d.Shred, 0.05f, 0.0f, 100.0f, "Tears the edges of the smoke (m/s2)");
 			PropertyFloat("Turbulence", d.Turbulence, 0.05f, 0.0f, 100.0f, "Stirs the gas (m/s2)");
 			PropertyFloat("Turbulence Size", d.TurbulenceSize, 0.01f, 0.02f, 20.0f, "Meters");
 			PropertyVec3("Wind", d.Wind, 0.02f, "Meters per second");
 			PropertyFloat("Air Drag", d.AirDrag, 0.01f, 0.0f, 20.0f, "How fast the gas takes the speed of the wind");
 			PropertyFloat("Smoke Fade", d.SmokeFade, 0.005f, 0.0f, 10.0f, "Share of the smoke that goes away each second");
+			PropertyFloat("Thin Smoke Fade", d.ThinFade, 0.005f, 0.0f, 10.0f, "Thin smoke goes first: crisper edges");
 			ComponentDrawer::EndIndent();
 
 			ComponentDrawer::DrawSectionHeader("", "Look");
@@ -106,6 +202,7 @@ namespace Lunex::Inspectors {
 			PropertyColor("Smoke Color", d.SmokeColor, "Share of the light it scatters (darker: it absorbs more)");
 			PropertyFloat("Smoke Density", d.SmokeDensity, 0.05f, 0.0f, 200.0f, "Light it stops per meter");
 			PropertySlider("Anisotropy", d.Anisotropy, -0.9f, 0.9f, "%.2f", "Above 0 it glows toward the light behind it");
+			PropertySlider("Deep Light", d.Scattering, 0.0f, 1.0f, "%.2f", "Light that goes deep into thick smoke");
 			PropertyFloat("Flame Temperature", d.FlameTemperature, 5.0f, 600.0f, 10000.0f, "Kelvin of the flame: its color");
 			FlameBar(d);
 			PropertyColor("Fire Tint", d.FireTint, "Over the color of the temperature");

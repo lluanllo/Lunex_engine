@@ -22,7 +22,7 @@ namespace YAML { class Emitter; class Node; }
 
 namespace Lunex::Nature {
 
-	enum class Kind : uint8_t { Stem, Leaf, Body, Plate, Rock, Crystal, Model, Count };
+	enum class Kind : uint8_t { Stem, Leaf, Body, Plate, Rock, Crystal, Model, Lichen, Count };
 
 	// Every number a part may have. Which ones mean something for a kind, their limits and their names: Params()
 	enum class P : uint8_t {
@@ -45,20 +45,33 @@ namespace Lunex::Nature {
 		// Crystals
 		Habit, Sides, TipLength, Uneven, Steps,
 		// How it looks
-		Tint, Pattern, PatternSize, Relief, Roughness, Translucent, Glow, GlowAt, Pulse, Growth,
+		Tint, Pattern, PatternSize, Relief, Roughness, Silk, Translucent, Glow, GlowAt, Pulse, Growth,
+		// Growth of trees
+		Collar, Pipe, LightSeek, Dead,
+		// The other face of a leaf
+		Underside, UnderRough,
+		// Fractures and wear of rocks
+		Joints, JointSpacing, JointTurn, JointLean, Wear,
+		// Lichens
+		LichenForm, Colonies, Across, UpperSide, Compass, CompassWay, Lowest, Cups, Reach, Shuffle,
+		// What is born under this height does not grow: cattle eat it
+		Browse,
+		// The shape the crown is kept in (Parts/Crown.h)
+		Crown, CrownWidth, CrownHeight, CrownBase, CrownFill, CrownRough,
 		Detail,
 		Count
 	};
 	inline constexpr size_t kParams = static_cast<size_t>(P::Count);
 
+	enum class CrownShape { None, Dome, Sphere, Cone, Column, Vase, Umbrella };
 	enum class Place { Ground, Along, Tip, Surface };
 	enum class Arrange { Spiral, TwoRows, Random };
 	enum class StemEnd { Point, Round, Sawn, Broken };
-	enum class Outline { Strip, Oval, Lance, Drop, Heart, Disc, Fan, Needle, Lobed, Hand, Petal, Spoon };
+	enum class Outline { Strip, Oval, Lance, Drop, Heart, Disc, Fan, Needle, Lobed, Hand, Petal, Spoon, Elliptic };
 	enum class BodyForm { Ball, Drawn, Cap, Cup, Shelf };
 	enum class RockForm { Boulder, Pebble, Shard, Slab, Cliff, Column, Spire };
 	enum class Habit { Quartz, Double, Blade, Cube, Octahedron, Shard };
-	enum class Pattern { Bark, SmoothBark, Wood, Leaf, Petal, Flesh, Stone, Layers, Crystal, Ore, Needles, Bands };
+	enum class Pattern { Bark, SmoothBark, Wood, Leaf, Petal, Flesh, Stone, Layers, Crystal, Ore, Needles, Bands, Lichen };
 	enum class GlowAt { All, Tips, Veins, Spots, Edges };
 
 	struct ParamInfo {

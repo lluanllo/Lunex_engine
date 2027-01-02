@@ -10,6 +10,11 @@ namespace Lunex {
 #define LNX_COPY(Field) Field = other.Field;
 		LNX_GAS_DOMAIN_FIELDS(LNX_COPY)
 #undef LNX_COPY
+		Asset = other.Asset;
+		Values = other.Values;
+		Feeds = other.Feeds;
+		Sound = other.Sound;
+		State.Graph.reset();
 		State.Epoch++;
 		State.Time = 0.0;
 		return *this;

@@ -1,5 +1,10 @@
 #include "stpch.h"
+#include "Nature/HairPresets.h"
 #include "Nature/Presets.h"
+#include "Panels/Hair/HairStudioPanel.h"
+#include "Panels/Simulation/SimulationPanel.h"
+#include "Simulation/SimAsset.h"
+#include "Scene/Components/HairAsset.h"
 #include "Panels/Nature/NaturePanel.h"
 #include "EntityCreateMenu.h"
 #include "InterfaceElements.h"
@@ -308,6 +313,25 @@ namespace Lunex {
 					if (!path.empty()) c.Created = c.Operations.CreateNatureEntity(path);
 				} });
 
+			// On the mesh that is selected, or on a ball
+			for (const Nature::HairPreset& preset : Nature::HairPresets())
+				items.push_back({ "Hair", preset.Name, preset.Help, Icon::Wind, kPath, [&c, &preset] {
+					const std::filesystem::path folder = Project::GetActiveAssetDirectory() / "Hair";
+					std::filesystem::path path = folder / (std::string(preset.Name) + kHairExtension);
+					if (!std::filesystem::exists(path)) path = HairStudioPanel::CreateIn(folder, preset.Name, preset.Name);
+					if (path.empty()) return;
+					Entity host = c.Selection.GetActive();
+					if (host && host.HasComponent<HairComponent>()) host = c.World.GetParent(host);
+					if (!host || !host.HasComponent<MeshComponent>()) {
+						host = MeshEntity(c.World, c.Operations, "Head", ModelType::Sphere);
+						auto& at = host.GetComponent<TransformComponent>();
+						at.Translation = c.At + glm::vec3(0.0f, 0.1f, 0.0f);
+						at.Scale = glm::vec3(0.2f);
+					}
+					c.Created = c.Operations.CreateHairEntity(host, path);
+					c.Placed = true;
+				} });
+
 			items.push_back({ "Terrain", "Terrain", "Flat ground to sculpt and paint", Icon::Raster, kPath, [&c] { c.Created = TerrainActions::Create(c.World, c.Operations.UniqueName("Terrain")); } });
 			// Blender's A.N.T. Landscape: a terrain shaped by a preset's geometry nodes
 			for (const Terrain::TerrainPreset& preset : Terrain::Presets::All())
@@ -340,8 +364,27 @@ namespace Lunex {
 
 		void AddEffects(std::vector<PickerItem>& items, Creation& c) {
 			const char* fire = "Fire And Smoke";
+			const auto simulations = [&](bool liquids) {
+				if (!Project::GetActive()) return;
+				for (const Sim::Preset& preset : Sim::Presets())
+					if ((std::string_view(preset.Group) == "Liquids") == liquids) items.push_back({ liquids ? "Liquids" : fire, preset.Name, preset.Help, Icon::Burst, kFire, [&c, &preset] {
+						// (one file of each preset: the next ones are more of the same)
+						const std::filesystem::path folder = SimulationPanel::ProjectFolder();
+						std::filesystem::path path = folder / (std::string(preset.Name) + Sim::kAssetExtension);
+						if (!std::filesystem::exists(path)) path = SimulationPanel::CreateIn(folder, preset.Name, preset.Name);
+						if (path.empty()) return;
+						c.Created = c.Operations.CreateSimulationEntity(path, c.At);
+						c.Placed = true;
+					} });
+			};
+			simulations(false);
+			// (the ones no simulation takes the place of)
+			const auto replaced = [](std::string_view name) {
+				for (const Sim::Preset& sim : Sim::Presets()) if (name == sim.Name) return Project::GetActive() != nullptr;
+				return false;
+			};
 			for (const auto& preset : GasPresets::All())
-				items.push_back({ fire, preset.Name, preset.Help, Icon::EntityParticles, kFire, [&c, &preset] {
+				if (!replaced(preset.Name)) items.push_back({ fire, preset.Name, preset.Help, Icon::EntityParticles, kFire, [&c, &preset] {
 					GasPresets::Setup setup;
 					preset.Fill(setup);
 					c.Created = GasEffect(c.World, c.Operations, preset.Name, setup, c.At);
@@ -352,6 +395,7 @@ namespace Lunex {
 			items.push_back({ fire, "Fire On Selection", "The selected mesh in flames", Icon::EntityParticles, kFire, [&c, active] { c.Created = FireOn(c.World, c.Operations, active); c.Placed = true; }, nullptr, mesh });
 			items.push_back({ fire, "Empty Gas Domain", "The box of voxels alone, to put sources in it", Icon::BoxSelect, kFire, [&c] { c.Created = GasEffect(c.World, c.Operations, "Gas Domain", {}, c.At); c.Placed = true; } });
 			items.push_back({ fire, "Gas Source", "Feeds the gas domains it is in", Icon::EntityPointLight, kFire, [&c] { c.Created = With<GasSourceComponent>(c.World, c.Operations, "Gas Source"); } });
+			simulations(true);
 
 			items.push_back({ "Particles", "Particle System", "One emitter, from the start", Icon::EntityParticles, k2D, [&c] { c.Created = With<ParticleSystemComponent>(c.World, c.Operations, "Particle System"); } });
 			for (const auto& preset : ParticlePresets::All())

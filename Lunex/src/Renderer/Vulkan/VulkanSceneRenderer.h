@@ -51,6 +51,8 @@ namespace Lunex {
 		uint32_t Width = 1, Height = 1;
 		// 0 = editor viewport, 1 = camera preview (separate targets)
 		uint32_t ViewID = 0;
+		// A preview (RenderPreview) whose scene has fire or liquids of its own: they are moved and drawn in it too
+		bool Simulates = false;
 		bool DrawGrid = true;
 		bool DrawSky = true;
 		// Depth of field (radius of the lens in world units, 0 = everything in focus)

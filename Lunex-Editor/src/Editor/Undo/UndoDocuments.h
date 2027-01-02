@@ -22,6 +22,7 @@ namespace Lunex {
 	namespace AI { class BehaviorTree; }
 	namespace Nature { class NatureAsset; }
 	class DataTableAsset;
+	class HairAsset;
 	namespace Cinematics { class Sequence; }
 
 	namespace UndoDocuments {
@@ -30,6 +31,7 @@ namespace Lunex {
 		void TrackTable(const Ref<DataTableAsset>& table);
 		void TrackBehavior(const Ref<AI::BehaviorTree>& tree, std::function<void()> onRestored);
 		void TrackNature(const Ref<Nature::NatureAsset>& asset, std::function<void()> onRestored);
+		void TrackHair(const Ref<HairAsset>& asset, std::function<void()> onRestored);
 		void TrackSequence(const Ref<Cinematics::Sequence>& sequence, std::function<void()> onRestored);
 		void TrackAudio(const Ref<AudioAsset>& asset, std::function<void()> onRestored);
 		void TrackMusic(const Ref<MusicAsset>& asset, std::function<void()> onRestored);

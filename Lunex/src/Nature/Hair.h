@@ -10,6 +10,7 @@
 #include "Builder.h"
 #include "HairChains.h"
 #include "HairGuides.h"
+#include "HairWeave.h"
 
 #include <glm/glm.hpp>
 
@@ -46,6 +47,11 @@ namespace Lunex::Nature {
 		int Children = 0;
 		float ChildRadius = 0.02f;             // meters
 		float Clump = 0.4f;                    // how much they close at the tip
+		// Gathered in locks all over it: dreadlocks, braids. Each one grows as its middle hair does
+		int Locks = 0;
+		Weave LockIs = Weave::Dreadlock;
+		float LockWidth = 0.008f;              // meters, its radius
+		float LockTip = 0.7f, LockTurns = 3.0f, LockFuzz = 0.12f;
 		// Look (strands; cards take the picture, tinted)
 		glm::vec3 Root{ 0.09f, 0.045f, 0.02f }, Tip{ 0.32f, 0.18f, 0.09f };
 		float Tint = 0.0f;
@@ -62,7 +68,7 @@ namespace Lunex::Nature {
 		std::vector<glm::vec3> Positions, Normals;
 		std::vector<uint32_t> Indices;
 		float Meter = 1.0f;                    // what a meter of the style is in this mesh
-		std::vector<float> Density, Length;    // by vertex, 0..1; empty: 1
+		std::vector<float> Density, Length, Hold;   // by vertex, 0..1; empty: 1
 		// Of a skinned one: its hair goes with its bones
 		std::vector<std::array<glm::ivec4, 2>> Bones;
 		std::vector<std::array<glm::vec4, 2>> Weights;

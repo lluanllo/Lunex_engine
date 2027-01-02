@@ -435,7 +435,7 @@ namespace Lunex {
 		s_Data.TransformBuffer.Transform = transform;
 		s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
 		s_Data.TransformBuffer.EntityID = entityID;
-		s_Data.TransformBuffer.Skinned = mesh.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : SkinningBuffer::UploadWind(mesh);
+		s_Data.TransformBuffer.Skinned = SkinningBuffer::UploadFor(mesh, bones);
 		s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
 		s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(DeferredRendererData::TransformData));
 	}

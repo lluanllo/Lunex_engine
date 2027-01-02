@@ -57,6 +57,9 @@ namespace Lunex {
 		// the viewport. Null for skinned models (the renderer reads their bones)
 		std::shared_ptr<const std::vector<std::pair<uint64_t, std::vector<float>>>> StaticValues() const;
 
+		// Gives the mesh that group, and makes it the active one. A new one has `fresh` in every vertex. False when it cannot
+		static bool MakeGroup(Entity entity, const std::string& group, float fresh = 0.0f);
+
 		void Begin(Entity entity);
 		void End();
 		bool IsActive() const { return static_cast<bool>(m_Entity); }

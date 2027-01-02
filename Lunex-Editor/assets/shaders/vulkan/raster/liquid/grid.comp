@@ -1,0 +1,168 @@
+// Compute:
+// The steps over the cells, one for each STEP_ define
+#version 450
+#define LIQUID_DROPS readonly
+#include "liquid_common.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(push_constant) uniform Params { ivec4 First; ivec4 What; } PP;
+
+bool Known(vec4 u, int a) { return (int(u.w) >> a & 1) != 0; }
+bool Held(vec4 u, int a) { return (int(u.w) >> (a + 3) & 1) != 0; }
+// Speed of the solid in a cell (0 for the walls of the box)
+vec3 SolidSpeed(ivec3 c) { return InBox(c) ? texelFetch(tE, c, 0).xyz : vec3(0.0); }
+float Density(ivec3 c) { return float(Left[At(c) * kLeft + 7]) / (kFixed * kFull); }
+
+#ifdef STEP_KIND
+// What each cell is
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(c, GridSize()))) return;
+	float kind = !InBox(c) ? KindOutside(c) : texelFetch(tE, c, 0).w > 0.5 ? kSolid : Left[At(c) * kLeft + 6] > 0 ? kLiquid : kAir;
+	Cell[At(c)] = vec2(0.0, kind);
+	if (kind != kLiquid) return;
+	for (int a = 0; a < 3; a++) {
+		uint x = uint(c[a]);
+		if (x < S.Lo[a]) atomicMin(S.Lo[a], x);
+		if (x > S.Hi[a]) atomicMax(S.Hi[a], x);
+	}
+}
+#endif
+
+#ifdef STEP_SPEED
+// The speed the drops left, what pushes it, and the solids
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(c, GridSize()))) return;
+	int i = At(c), bits = 0;
+	vec3 u = vec3(0.0);
+	for (int a = 0; a < 3; a++) {
+		int w = Left[i * kLeft + 2 * a + 1];
+		if (w <= 0) continue;
+		u[a] = float(Left[i * kLeft + 2 * a]) / float(w);
+		bits |= 1 << a;
+	}
+	if (bits != 0) {
+		if (D.Own.y > 0) {
+			FieldEffect field = kNoEffect;
+			vec3 at = (D.ToWorld * vec4(vec3(c) + 0.5, 1.0)).xyz;
+			for (int f = 0; f < D.Own.y; f++) AddField(D.Fields[f], at, field);
+			mat3 axes = mat3(D.ToWorld) / D.Step.y;
+			// (the air takes the drops in it along, and only ruffles what is deep)
+			u = transpose(axes) * FieldMove(field, axes * u, mix(4.0, 0.15, clamp(Density(c) * 1.5, 0.0, 1.0)), D.Step.x);
+		}
+		u -= D.Up.xyz * D.Liquid[0].x * D.Step.x;
+		// (viscosity starts from here)
+		if (D.Liquid[0].y > 0.0) for (int a = 0; a < 3; a++) Left[i * kLeft + 2 * a] = int(u[a] * float(Left[i * kLeft + 2 * a + 1]));
+	}
+	float here = Cell[i].y;
+	for (int a = 0; a < 3; a++) {
+		ivec3 b = c - Axis(a);
+		float there = KindAt(b);
+		if (here != kSolid && there != kSolid) continue;
+		u[a] = there == kSolid ? SolidSpeed(b)[a] : SolidSpeed(c)[a];
+		bits |= 9 << a;
+	}
+	U[i] = vec4(u, float(bits));
+}
+#endif
+
+#ifdef STEP_THICK
+// Viscosity: each face drags the ones next to it. Jacobi steps from U to U2 and back; U2 starts as it was
+vec4 Read(int i) { return PP.What.x == 0 ? U[i] : U2[i]; }
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID), n = GridSize();
+	if (any(greaterThanEqual(c, n))) return;
+	int i = At(c);
+	vec4 u = Read(i);
+	float k = D.Liquid[0].y * D.Step.x / (D.Step.y * D.Step.y);
+	for (int a = 0; a < 3; a++) {
+		if (!Known(u, a) || Held(u, a)) continue;
+		// (what it was before: STEP_SPEED left it there)
+		int w = Left[i * kLeft + 2 * a + 1];
+		if (w <= 0) continue;
+		float was = float(Left[i * kLeft + 2 * a]) / float(w);
+		float sum = 0.0, count = 0.0;
+		for (int s = 0; s < 6; s++) {
+			ivec3 q = c + Axis(s >> 1) * ((s & 1) * 2 - 1);
+			if (any(lessThan(q, ivec3(0))) || any(greaterThanEqual(q, n))) { if (s >> 1 != a) count += 1.0; continue; }   // (a wall: still)
+			vec4 v = Read(At(q));
+			if (!Known(v, a)) continue;
+			sum += v[a];
+			count += 1.0;
+		}
+		u[a] = (was + k * sum) / (1.0 + k * count);
+	}
+	if (PP.What.x == 0) U2[i] = u; else U[i] = u;
+}
+#endif
+
+#ifdef STEP_DIVERGENCE
+// What goes out of each cell, less what it has to let go because it is too full
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (!InBox(c)) return;
+	int i = At(c);
+	if (Cell[i].y != kLiquid) { Press[i] = 0.0; return; }
+	float out_ = 0.0, walls = 0.0, airs = 0.0;
+	int around = 0;   // bits of the six around it: 1.. liquid, 64.. solid
+	for (int a = 0; a < 3; a++) {
+		ivec3 e = Axis(a);
+		out_ += U[At(c + e)][a] - U[i][a];
+		for (int s = -1; s <= 1; s += 2) {
+			float k = KindAt(c + e * s);
+			int bit = 1 << (2 * a + (s > 0 ? 1 : 0));
+			around |= k == kLiquid ? bit : k == kSolid ? bit << 6 : 0;
+			walls += k == kSolid ? 1.0 : 0.0;
+			airs += k == kAir ? 1.0 : 0.0;
+		}
+	}
+	// (next to a wall part of the weight of its drops is lost in it)
+	float over = Density(c) / (1.0 - 0.125 * min(walls, 4.0)) - 1.0;
+	over = airs > 0.0 ? max(over, 0.0) : over < 0.0 ? min(over + 0.08, 0.0) : over;
+	Cell[i].y = kAround + float(around);
+	Press[i] *= 0.98;   // (in a box without air nothing says how high it is: it would drift)
+	Cell[i].x = out_ - clamp(over, -0.35, 1.0) * D.Step.y * min(12.0, 0.25 / D.Step.x);
+}
+#endif
+
+#ifdef STEP_PRESSURE
+// Half of the cells of a chessboard towards the pressure that lets nothing in or out
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	c.yz += ivec2(S.Lo[1], S.Lo[2]);
+	c.x = (int(S.Lo[0]) & ~1) + c.x * 2 + ((c.y + c.z + PP.What.x) & 1);
+	if (!InBox(c)) return;
+	int i = At(c);
+	vec2 cell = Cell[i];
+	if (cell.y < kAround) return;
+	int around = int(cell.y - kAround);
+	ivec3 n = GridSize(), step_ = ivec3(1, n.x, n.x * n.y);
+	float sum = 0.0, count = 6.0 - float(bitCount(around >> 6));
+	for (int a = 0; a < 3; a++) {
+		if ((around >> (2 * a) & 1) != 0) sum += Press[i - step_[a]];
+		if ((around >> (2 * a + 1) & 1) != 0) sum += Press[i + step_[a]];
+	}
+	if (count < 0.5) { Press[i] = 0.0; return; }
+	Press[i] += (float(PP.What.y) * 0.001) * ((sum - cell.x) / count - Press[i]);
+}
+#endif
+
+#ifdef STEP_PROJECT
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(c, GridSize()))) return;
+	int i = At(c);
+	vec4 u = U[i];
+	int bits = int(u.w);
+	float here = KindAt(c), p = here == kLiquid ? Press[i] : 0.0;
+	for (int a = 0; a < 3; a++) {
+		if (Held(u, a)) continue;
+		ivec3 b = c - Axis(a);
+		float there = KindAt(b);
+		if (here != kLiquid && there != kLiquid) continue;
+		u[a] -= p - (there == kLiquid ? Press[At(b)] : 0.0);
+		bits |= 1 << a;
+	}
+	U[i] = vec4(u.xyz, float(bits));
+}
+#endif

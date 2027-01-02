@@ -36,6 +36,8 @@ namespace Lunex::AssetFileTypes {
 			{ { "NAV MESH",  Icon::EntityMesh,        Color(0.20f, 0.80f, 0.45f) }, { ".lunav" } },
 			{ { "GEOMETRY",  Icon::EntityMesh,        Color(0.00f, 0.62f, 0.50f) }, { ".lugeo" } },
 			{ { "NATURE",    Icon::Child,             Color(0.36f, 0.72f, 0.28f) }, { ".lunature" } },
+			{ { "HAIR",      Icon::Wind,              Color(0.78f, 0.52f, 0.30f) }, { ".luhair" } },
+			{ { "SIMULATION", Icon::Burst,            Color(0.96f, 0.46f, 0.18f) }, { ".lusim" } },
 			{ { "PARTICLES", Icon::EntityParticles,   Color(0.76f, 0.34f, 0.80f) }, { ".luparticle" } },
 			{ { "HDRI",      Icon::EntityEnvironment, Color(0.30f, 0.36f, 0.80f) }, { ".hdr", ".hdri", ".exr" } },
 			{ { "TEXTURE",   Icon::AssetImage,        Color(0.92f, 0.42f, 0.36f) }, { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".ktx", ".ktx2" } },
@@ -70,6 +72,8 @@ namespace Lunex::AssetFileTypes {
 			{ { "data", "table" }, ".ludata" },
 			{ { "geometrynodes", "procedural" }, ".lugeo" },
 			{ { "nature", "plant", "tree", "rock", "vegetation", "foliage" }, ".lunature" },
+			{ { "hair", "groom", "beard", "fur" }, ".luhair" },
+			{ { "simulation", "smoke", "fire", "explosion" }, ".lusim" },
 			{ { "particle", "vfx", "effect" }, ".luparticle" },
 			{ { "hdri", "skybox", "environment", "sky" }, ".hdr" },
 		};

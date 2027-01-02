@@ -103,7 +103,24 @@ namespace Lunex {
 		if (mode == InteractionMode::HairComb) { if (comb.GetEntity() != active) comb.Begin(active); }
 		else if (comb.IsActive()) comb.End();
 		if (mode == InteractionMode::Sculpt && !StoredShape(active)) KeepShape(active);
+		if (mode != InteractionMode::WeightPaint) m_PaintsFor = {};
 		m_Mode = mode;
+	}
+
+	void SculptSession::PaintGroup(Entity mesh, const std::string& group, float fresh, Entity user) {
+		const bool isNew = !mesh.HasComponent<SkinWeightsComponent>() || mesh.GetComponent<SkinWeightsComponent>().Weights.FindGroup(group) < 0;
+		if (!WeightPaintSession::MakeGroup(mesh, group, fresh)) return;
+		// (a new one that is full is painted by taking away: the first stroke has to do something)
+		if (isNew) WeightPaintSession::Get().Brush().Weight = fresh > 0.5f ? 0.0f : 1.0f;
+		if (OnSelect) OnSelect(mesh);
+		SetMode(InteractionMode::WeightPaint, mesh);
+		m_PaintsFor = user;
+	}
+
+	void SculptSession::FinishPainting() {
+		const Entity user = m_PaintsFor, mesh = WeightPaintSession::Get().GetEntity();
+		SetMode(InteractionMode::Object, mesh);
+		if (user && user != mesh && OnSelect) OnSelect(user);
 	}
 
 	void SculptSession::Validate(bool editing, Entity active) {

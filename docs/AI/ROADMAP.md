@@ -23,6 +23,10 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | S | Trazado de rayos en tiempo real, hasta poder jugar TOLLWORKS con él | R | en curso |
 | T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | hecho |
 | U | Naturaleza procedural: un panel propio para plantas, flores, rocas, acantilados y cristales | I, R | hecho: panel, 53 recetas con fotografías, materiales, niveles, vóxeles, viento, nodo de geometría y colisión |
+| V | Peluquería: panel Hair Studio, `.luhair` y otra física del pelo | U | en curso |
+| W | Gases con nodos, al nivel de EmberGen | N | pendiente, diseñado |
+| X | Líquidos libres con nodos | W | pendiente, diseñado |
+| Y | Naturaleza, segunda vuelta: encinas, líquenes, corteza y hojas de cerca | U | pendiente, diseñado |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
 
@@ -191,3 +195,83 @@ Pedido el 2026-12-27: crear dentro de Lunex cualquier planta y lo que deja en el
 **Se acepta cuando:** en el panel se hacen, sin tocar código ni importar nada, una brizna de hierba, un helecho, una flor, un roble, una secuoya, un tronco caído con la corteza suelta, una roca, una pared de acantilado, un racimo de cuarzo, una veta que brilla y una planta alienígena; se pinta un bosque con ellos y se mueve con el viento, con su coste medido en Vulkan y visto en OpenGL y en el trazador.
 
 **2026-12-28:** el desarrollo queda en pausa a petición de quien desarrolla Lunex, mientras lo prueba todo.
+
+## V. Peluquería: panel, `.luhair` y física del pelo
+
+Pedido el 2027-01-02: un panel para hacer peinados sobre un modelo o una esfera, con coletas, rastas y lo que haga falta, guardarlos y usarlos en otros modelos; decir qué se mueve y qué no (gomina, degradados); y una física que no parezca sacar energía de la nada, que siga los movimientos y que se comporte como un grupo.
+
+**Física** (`Nature/HairChains`), en la CPU, con pasos cortos:
+
+- La cabeza lleva consigo parte del pelo (`Follow`): se mueven a la vez la posición de ahora y la anterior, así que no nace velocidad. Lo demás es inercia.
+- La velocidad sale una sola vez, después de todas las correcciones, y se le quita lo que la corrección de longitud le dio (Müller, "Fast Simulation of Inextensible Hair and Fur"). Los choques quitan lo que va hacia dentro y rozan; no rebotan.
+- **Grupo:** una rejilla con la densidad y la velocidad de los mechones. Cada uno tiende a la velocidad de los de su lado y se aparta solo si hay más densidad que en reposo.
+- **Cuerpo:** cápsulas de los huesos de quien lo lleva.
+- **Qué se mueve:** `Hold` de 0 a 1 por punto = grupo de vértices x curva de raíz a punta x gomina pintada. Con 1 va rígido con la cabeza.
+- Se prueba con números: sin viento ni movimiento la energía nunca sube.
+
+**Peinado** (`.luhair`): superficie de origen (modelo o esfera), estilo, guías (raíz, dirección por tramos, largo, cantidad, gomina), recogidos y material. Los recogidos no tocan las guías, se aplican encima y se pueden quitar: **coleta, trenza, rasta y moño**, cada uno con su punto de atado, su curva, su grosor y las guías que recoge. Las rastas también se hacen de toda la cabeza (mechones por zona).
+
+**Pasar a otro modelo:** se ajusta por el tamaño y el sitio de la zona con pelo, cada raíz va al punto más cercano de la piel nueva y gira con ella; encima hay mover, girar y escalar.
+
+**Panel Hair Studio:** vista propia con cielo y cámara, modelo o esfera, pinceles (añadir, quitar, peinar, agarrar, alargar, cortar, suavizar, ahuecar, aplanar, gomina), simetría, recogidos, prueba de movimiento (girar, sacudir, viento) y biblioteca de peinados.
+
+**Grupos de vértices:** el menú de modo ofrece pintar en cualquier malla, y el campo Density del pelo crea, pinta y usa el grupo sin salir de él.
+
+**Se acepta cuando:** en el panel se hacen una melena, una coleta, una trenza, rastas y un corte con gomina; se guardan, se ponen en otro personaje y se mueven bien al andar y girar, con su coste medido.
+
+**Estado (2027-01-02):** hecho. Sus límites están en [KNOWN_LIMITATIONS](KNOWN_LIMITATIONS.md).
+
+## W. Simulación de gases con nodos
+
+Pedido el 2027-01-02: fuego, humo y explosiones con un editor de nodos al nivel de EmberGen. El componente de ahora (un dominio con deslizadores) se queda corto.
+
+**Lo que ya hay y se conserva:** el simulador de `SceneRenderer/Gas` (ladrillos activos, MacCormack, multigrid, combustión con expansión, obstáculos, campos) y el lienzo de nodos compartido (`UI/Graph/NodeGraphEditor`, `Graph/NodeGraph`).
+
+**Decisiones**
+
+- **Un asset `.lusim`** con un grafo. El registro de nodos es uno para gases y líquidos: comparten formas, fuerzas, obstáculos, curvas y exportación; cambia el nodo Simulation.
+- **El grafo no compila shaders.** Se evalúa en la CPU en cada instante y da los datos del dominio (`GPUGasDomain`): mover un valor se ve en el siguiente cuadro. Solo las formas necesitan más: una lista corta de operaciones (esfera, caja, cápsula, toro, cilindro, cono, malla; unir, restar, cortar, mezclar, cáscara, ruido) que `source.comp` recorre.
+- **Cadena:** Shape -> Emitter -> Simulation <- Force, Collider; Simulation -> Shading -> Output. Una fuerza unida a un Emitter actúa solo dentro de su forma; unida a Simulation, en todo el dominio.
+- **Nodos:** formas (Primitive, Burst, Mesh, Noise, Transform, Blend, Modifier), emisores (Volume, Particles), fuerzas (Point, Line, Vortex, Noise, Wind, Vorticles), Collider, Simulation, Combustion, Dissipation, Vorticity, Shading, Light, moduladores (Curve, Oscillator, Envelope, Random, Math, Time) y Output. Cualquier número acepta un modulador: así se anima.
+- **El componente** elige un `.lusim` y puede cambiar sus parámetros expuestos, como los nodos de geometría. Sin archivo sigue como hasta ahora: las escenas de antes no cambian. "Edit As Nodes" convierte un dominio y sus fuentes en un grafo.
+- **El panel Simulation:** vista propia con su cámara, lienzo, detalles y línea de tiempo (reproducir, parar, reiniciar, un paso, bucle, semilla); biblioteca de efectos con imagen.
+- **Mejoras del simulador**, cada una medida contra la de antes: oxígeno y extinción, vorticidad a dos escalas con máscaras, desgarro, disipación por campo, varias octavas de dispersión de la luz, resplandor de la llama en el humo y onda de choque analítica (distorsión, polvo y empuje; no se resuelve la onda compresible).
+- **Exportar:** flipbook con color, vectores de movimiento, normales y luz en seis direcciones.
+
+**Se acepta cuando:** en el panel se hace desde cero una hoguera, una explosión con onda y polvo, un misil con estela y un humo de colores, sin tocar código; se usan en una escena del sandbox en raster y path tracer, y el coste por efecto queda medido.
+
+**Estado (2027-01-02):** hecho, menos exportar flipbooks.
+
+## X. Líquidos libres con nodos
+
+Hoy el agua es una altura por punto (lagos, ríos, chorros): no salpica, no llena un vaso ni rompe sobre sí misma.
+
+- **Solver nuevo en GPU:** partículas con rejilla (APIC con mezcla FLIP), sobre la misma rejilla escalonada, ladrillos y multigrid del gas. Corrección de densidad para no perder volumen. Viscosidad implícita y tensión superficial.
+- **Presupuesto:** de 200 a 500 mil partículas en vivo. Ninguna fuente publicada fiable da más a 60 fps en una tarjeta concreta, así que el límite se fija midiendo.
+- **Superficie en pantalla:** profundidad de las partículas, filtro de rango estrecho, grosor, refracción y absorción con el sombreado del agua que ya existe. Espuma, salpicaduras y burbujas aparte, según el aire atrapado, la cresta y la energía.
+- **Nodos:** los de W más Liquid Simulation, Drain, Appearance (color, índice, rugosidad, viscosidad) y Whitewater.
+- **Con la escena:** choca con los cuerpos y los empuja, y flotan en él.
+- **Explosiones en el agua (pedido el 2027-01-02, con imagen de referencia):** bola de fuego del gas, corona de chorros de agua pulverizada (niebla blanca y pesada que sube y cae), disco de espuma que se abre y ola en anillo. La onda de choque de una simulación empuja las superficies de agua de la escena (`WaterField`): cráter, ola y espuma. Efecto «Water Blast» en la biblioteca.
+
+**Se acepta cuando:** se llena un vaso, se rompe una presa contra pilares con espuma, y cae miel, en el sandbox y con su coste medido.
+
+**Estado (2027-01-02):** hecho, con las explosiones en el agua. Solo en Vulkan.
+
+## Y. Naturaleza, segunda vuelta
+
+Pedido el 2027-01-02: modelos y generación más precisos, líquenes como los de las encinas y texturas con más detalle.
+
+- **Encina** (*Quercus rotundifolia*): de 8 a 12 m, tronco corto y grueso, copa ancha, redonda y densa; hojas de 1,2 a 6,5 x 1 a 2,5 cm, verde oscuro con brillo por arriba y fieltro gris por abajo; bellotas de 15 a 35 mm con cúpula hasta la mitad; corteza en placas pequeñas casi cuadradas. Más alcornoque y quejigo.
+- **Líquenes** por forma, con datos de especies de encinar:
+  - Costra (*Lecanora*, *Lecidella*): manchas de 1 a 5 cm con discos, dentro del material (color, rugosidad y relieve).
+  - Hoja (*Xanthoria* naranja, *Parmelina* gris azulada, *Flavoparmelia* verde amarillenta): rosetas de lóbulos con los bordes levantados, en geometría.
+  - Arbusto (*Evernia*, *Ramalina*): cintas ramificadas que cuelgan y se mueven con el viento.
+  - Crecen por agregación sobre la superficie (Desbenoit, Galin y Akkouche, 2004): cada colonia compite por el sitio, con la luz y la humedad. Musgo abajo y a la sombra, hoja en el tronco medio y encima de las ramas, arbusto en las ramas altas, costra en la corteza joven.
+- **Árboles:** reparto de la luz entre yemas (Palubicki y otros, 2009) con sombra en vóxeles y poda de lo que no recibe; grosores por suma de áreas; horquillas unidas sin costura; ramillas densas, algunas secas.
+- **Materiales de cerca:** mosaico hexagonal sin repetición (Mikkelsen, 2022), mezcla por altura, detalle fino que se va con la distancia, máscaras de cavidad y arista, y cara y envés distintos en las hojas.
+- **Rocas:** bloques cortados por familias de fracturas, estratos con dureza distinta y desgaste de las aristas.
+- **Fotografías:** solo CC0. No hay atlas libre de encina ni de líquenes: los líquenes se generan y la hoja se adapta de una parecida, y así se dice.
+
+**Se acepta cuando:** una encina con líquenes aguanta la cámara a 30 cm del tronco y a 50 m, en raster y path tracer, con su coste medido.
+
+**Estado (2027-01-02):** hecho, menos el alcornoque y el quejigo. La hoja de la encina es la foto de una de laurel, teñida. Encina sola en escena, vista de 960 px de ancho, una medida de cada: 3,2 a 4,6 ms de GPU en raster y 4,9 a 9,7 en path tracer (RTX 4070 Laptop).
